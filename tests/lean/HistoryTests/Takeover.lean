@@ -2,7 +2,7 @@ import QuorumKit.HistoryChecks.Consensus
 import QuorumKit.Paxos.History
 
 /-!
-# Can the new cashier tell an empty order from a hole?
+# Can the new leader tell an empty command from a hole?
 
 Follow `HoleBeforeAChosenSlot` in tests/cpp/paxos/driver_smoke.cpp.
 A proposes Shirley in slot one and the empty string in slot two.
@@ -13,17 +13,17 @@ namespace HistoryTests.Takeover
 open QuorumKit.Paxos QuorumKit.Paxos.History
 
 private abbrev Command := Option String
-private abbrev Shop := State Command
+private abbrev Cluster := State Command
 private def group := Configuration.majority [0, 1, 2]
-private def start : Shop := {}
+private def start : Cluster := {}
 
 -- Each constructor below checks the actual successful transition. A
 -- fallback image on a failed request cannot satisfy its save premise.
-private def prepare (state : Shop) (peer : Peer) (b : Ballot) : Shop :=
+private def prepare (state : Cluster) (peer : Peer) (b : Ballot) : Cluster :=
   let disk := (state.logs peer).disk
   state.promise group peer b ((disk.prepare b).getD disk)
 
-private def accept (state : Shop) (peer : Peer) (s : Slot) (v : Vote Command) : Shop :=
+private def accept (state : Cluster) (peer : Peer) (s : Slot) (v : Vote Command) : Cluster :=
   let disk := (state.logs peer).disk
   state.vote peer s v ((disk.accept s v).getD disk)
 
@@ -32,10 +32,10 @@ private def b := prepare a 1 1
 private def first : Replies Command := [(0, {}), (1, {})]
 private def leader := b.enter 0 (.leading 1 first)
 private def lost : Vote Command := ⟨1, some "Shirley"⟩
-private def order : Vote Command := ⟨1, some ""⟩
+private def clearName : Vote Command := ⟨1, some ""⟩
 private def one := accept leader 0 1 lost
-private def two := accept one 0 2 order
-private def sold := accept two 1 2 order
+private def two := accept one 0 2 clearName
+private def bothVoted := accept two 1 2 clearName
 
 private theorem ready : Reached group leader := by
   have valid : (Native.group 3 2 2).valid = true := by
@@ -51,16 +51,16 @@ private theorem ready : Reached group leader := by
   simp [first] at member
   rcases member with rfl | rfl <;> exact List.mem_cons_self
 
-private theorem voted : Reached group sold := by
+private theorem voted : Reached group bothVoted := by
   have skipped : Reached group one := .step ready
     (.issue 1 lost _ first (some "Shirley") (by decide) rfl rfl rfl)
   have sent : Reached group two := .step skipped
-    (.issue 2 order _ first (some "") (by decide) rfl rfl rfl)
-  exact .step sent (.accept 1 2 order _ (by decide) List.mem_cons_self rfl)
+    (.issue 2 clearName _ first (some "") (by decide) rfl rfl rfl)
+  exact .step sent (.accept 1 2 clearName _ (by decide) List.mem_cons_self rfl)
 
-private def c := prepare sold 2 3
+private def c := prepare bothVoted 2 3
 private def promise := prepare c 1 3
-private def table : Replies Command := [(1, (sold.logs 1).disk), (2, (sold.logs 2).disk)]
+private def table : Replies Command := [(1, (bothVoted.logs 1).disk), (2, (bothVoted.logs 2).disk)]
 private def takeover := promise.enter 2 (.leading 3 table)
 private def noop : Vote Command := ⟨3, none⟩
 private def recovered : Vote Command := ⟨3, some ""⟩
@@ -72,7 +72,7 @@ private def done := accept later 1 1 noop
 private theorem prepared : Reached group takeover := by
   have opened : Reached group c := .step voted (.promise 2 3 _ (by decide) (.inl rfl) rfl)
   have promised : Reached group promise := .step opened
-    (.promise 1 3 _ (by decide) (.inr ⟨(sold.logs 2).disk, List.mem_cons_self⟩) rfl)
+    (.promise 1 3 _ (by decide) (.inr ⟨(bothVoted.logs 2).disk, List.mem_cons_self⟩) rfl)
 
   have sent : promise.Genuine 3 table := by
     intro row member
@@ -101,7 +101,7 @@ example : (done.logs 1).disk.accept 1 lost = none := by rfl
 
 -- A reply from the old ballot cannot turn two copies of B into a quorum.
 example : Native.chosen 3 2 2 (replyMask (supporters recovered
-    [(0, order), (1, recovered), (1, recovered)])) = false := by decide
+    [(0, clearName), (1, recovered), (1, recovered)])) = false := by decide
 
 -- The first and last voters use different bits in the largest group.
 example : replyMask [0, 63, 63] = 0x8000000000000001 := by decide
@@ -133,27 +133,27 @@ example : complete.execution.Applied [none, some ""] := (printed.sound complete)
 
 -- A learned the empty string at ballot one. B has overwritten its
 -- vote. The proof record still lets us compare the two choices.
-private theorem earlier : Delivery group done [(2, order)] [] := by
-  refine .hear .empty [(0, order), (1, order)] ?_ rfl
+private theorem earlier : Delivery group done [(2, clearName)] [] := by
+  refine .hear .empty [(0, clearName), (1, clearName)] ?_ rfl
   intro r member
   simp at member
   rcases member with rfl | rfl <;> decide
 
-example : order.value = recovered.value := by
-  have old := (earlier.sound complete).1 2 order List.mem_cons_self
+example : clearName.value = recovered.value := by
+  have old := (earlier.sound complete).1 2 clearName List.mem_cons_self
   have new := (heard.sound complete).1 2 recovered List.mem_cons_self
   exact complete.execution.agreement old new
 
 -- Compare the two learners' answers after recovery.
-#guard (QuorumKit.HistoryChecks.Consensus.check [noop.value, order.value]
-  [⟨1, order.value⟩, ⟨2, recovered.value⟩]).isNone
+#guard (QuorumKit.HistoryChecks.Consensus.check [noop.value, clearName.value]
+  [⟨1, clearName.value⟩, ⟨2, recovered.value⟩]).isNone
 
 -- Both learners can announce the slot before either prints the log.
--- C tried a no-op in slot two. The first cashier proposed the empty string.
+-- C tried a no-op in slot two. The first leader proposed the empty string.
 example : QuorumKit.Specification.Consensus (complete.execution.Offered 2)
-    [⟨"Bo", some ""⟩, ⟨"Ada", some ""⟩] := by
+    [⟨"Bob", some ""⟩, ⟨"Alice", some ""⟩] := by
   apply complete.consensus
-  refine .tell (.tell .empty "Ada" _ (by decide) ?_) "Bo" _ (by decide) ?_
+  refine .tell (.tell .empty "Alice" _ (by decide) ?_) "Bob" _ (by decide) ?_
   · exact ⟨_, _, 1, earlier, List.mem_cons_self⟩
   · exact ⟨_, _, 3, heard, List.mem_cons_self⟩
 
@@ -165,7 +165,7 @@ example : QuorumKit.Specification.PrefixAgreement [[], [none, some ""]] := by
   · exact ⟨_, earlier⟩
   · exact ⟨_, printed⟩
 
--- A crash leaves the earlier evidence intact. A must start a new ballot.
+-- A crash leaves the saved votes in the history. A must start a new ballot.
 example : Delivery group (done.enter 0 .idle) [(1, noop), (2, recovered)] [none, some ""] :=
   printed.keep (.restart 0)
 
@@ -173,11 +173,11 @@ example : Reached group (done.enter 0 .idle) := .step complete (.restart 0)
 example : ((done.enter 0 .idle).logs 0).disk.prepare 1 = none := rfl
 example : State.owner group 4 = 0 := rfl
 
--- A no-op closes a slot. An empty order earns a receipt.
-private def receipts (till : List String) (command : Command) : List String :=
+-- A no-op closes a slot. An empty command earns a receipt.
+private def receipts (book : List String) (command : Command) : List String :=
   match command with
-  | none => till
-  | some order => order :: till
+  | none => book
+  | some name => name :: book
 
 private def emptyTill : Checkpoint (List String) := ⟨0, []⟩
 private def closedHole : Checkpoint (List String) := ⟨1, []⟩
@@ -185,7 +185,7 @@ private def paid : Checkpoint (List String) := ⟨2, [""]⟩
 
 private theorem saved : Published group done receipts [] paid := ⟨_, _, printed, rfl⟩
 
--- The empty order cannot earn the first receipt until the no-op is in place.
+-- The empty command cannot earn the first receipt until the no-op is in place.
 example : ¬ Delivery group done [(2, recovered)] [some ""] := by
   intro delivery
   obtain ⟨_, chosen⟩ := (delivery.sound complete).2 0 (some "") rfl
@@ -201,7 +201,7 @@ private def waiting := trim emptyTill (repeatOrder.logs 1).disk
 example : ((waiting.accept 2 recovered).map (·.install closedHole)).map
     (fun localDisk => localDisk.suffix.accepted 2) = some (some recovered) := rfl
 
-example : (disk.install closedHole).accept 1 ⟨4, some "Bo"⟩ = none := rfl
+example : (disk.install closedHole).accept 1 ⟨4, some "Bob"⟩ = none := rfl
 example : (disk.install closedHole).suffix.accepted 2 = some recovered := rfl
 example : (disk.install paid).suffix.accepted 2 = none := rfl
 example : (disk.install paid).suffix.promised = 3 := rfl

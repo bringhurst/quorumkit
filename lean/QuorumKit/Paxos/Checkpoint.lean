@@ -1,10 +1,10 @@
 import QuorumKit.Paxos.Acceptor
 
 /-!
-# Can C sell the telescope again?
+# Can C reuse slot 1 for another fee?
 
-A and B chose Ada in slot 1. Both saved the till and erased that vote.
-C wakes up with a higher ballot and asks B to vote for Bo in slot 1.
+A and B recorded Alice's fee in slot 1. Both saved the book and erased the vote.
+C wakes up with a higher ballot and asks B to vote for Bob in slot 1.
 Try the slot check before looking up B's last vote.
 
 See van Renesse and Altınbüken, *Paxos Made Moderately Complex*, §4.2.
@@ -14,7 +14,7 @@ Our cut names the last closed slot. The first open slot is cut + 1.
 namespace QuorumKit.Paxos
 
 /-- Work in one fixed group with one application format. The state
-includes the answers to repeated orders. Only this part can travel. -/
+includes the answers to repeated requests. Only this part can travel. -/
 structure Checkpoint (σ : Type) where
   cut : Slot
   state : σ

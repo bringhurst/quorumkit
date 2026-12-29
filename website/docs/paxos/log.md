@@ -4,21 +4,28 @@ sidebar_label: Takeover and fresh reads
 
 # What if slot 2 arrives first?
 
-[A drawing](./index.md) settles one question. Tomorrow we want to take
-orders all day. Give each order a place in the log, called a *slot*. A single
-promise covers every slot. The proposer picks the highest reported vote
-**separately for each slot**. This is [Multi-Paxos, §3][simple].
+The Registry has received a correction to the goose field. The new
+name is the empty string. The clerk has checked. That is the entire
+correction.
 
-Suppose we know the name in slot 2 and have a hole in slot 1. Our receipt
-shows the previous name. What could we print? Wait for slot 1. If a new
-leader finds no vote there in its prepare quorum, it can propose a no-op.
-That fills the hole and leaves the sign alone.
+The front desk has to print the **previous** name on the receipt. It
+knows the empty string won slot 2. It has heard nothing about slot 1.
+What goes on the receipt?
 
-[Follow the printer][delivery]. It can hear the answer to any slot.
-It prints only the next one. That gives [the log proof][log] a consecutive
-list of chosen values starting at slot 1. Agreement in each slot gives
-us the same [prefix property][prefix] we use for [Raft](../raft/index.md).
-A shorter list matches the beginning of a longer one.
+[A drawing](./index.md) settles one question. Give each correction
+its own drawing and number the results from 1. Each position in that
+log is a *slot*. In [Multi-Paxos, §3][simple] one promise covers the
+whole log. The proposer picks the highest reported vote **separately
+for each slot**.
+
+[Follow the printer][delivery]. It waits for slot 1. A new leader that
+finds no vote there in its prepare quorum can fill the gap with a no-op.
+The no-op leaves the old name alone. The empty string clears it.
+
+Printing in sequence gives [the log proof][log] a list of chosen values
+starting at slot 1. Agreement at each slot gives the same [prefix
+property][prefix] as [Raft](../raft/index.md). A shorter list matches
+the beginning of a longer one.
 
 ## What survives the takeover?
 
@@ -54,7 +61,7 @@ and watch C ask for it again.
 
 ### Which packet reaches B first?
 
-Leave A's first order in the network. Give C ballot 3 and send its
+Leave A's first proposal in the network. Give C ballot 3 and send its
 prepare to B. Now cut B's power once. Will the first slot hold Shirley
 or a no-op? Will the second slot still run an empty command?
 
@@ -64,9 +71,9 @@ cmake --build build/drawing --target paxos_holes
 ```
 
 [The search][holes] starts after A and B have chosen the empty command
-in slot 2. A has heard the answer. Its two announcements, the order for
+in slot 2. A has heard the answer. Its two announcements, the proposal for
 Shirley at B and C's prepare at B can arrive in any order. If B saves
-Shirley first, A and B have chosen her. B must tell C about that vote
+Shirley first, A and B have chosen that name. B must tell C about that vote
 even if B restarts before answering either leader. If B promises ballot
 3 first, C can fill the hole with a no-op.
 
@@ -94,30 +101,35 @@ recovers both slots from a retry delivered in reverse order.
 
 ## How fresh is the balance?
 
-Ada has her receipt. Bo asks how much is left in the till. A hasn't
-heard about Ada's sale. Can A give Bo the old balance?
+Open a fee book for certified copies. Alice has a receipt when Bob
+asks for the balance. The north office A has yet to hear about the
+charge. Can it answer Bob from its local copy?
 
-Try a rule in [the Lean model][read-test]. When Bo asks, mark the next
-unused slot in the current ballot. Give Bo a ticket with that ballot
-and slot. Wait for that exact marker to win and for the till to apply
-through it. A hole and an empty order each have [their own tag][entry].
-Neither can finish Bo's read.
+Give Bob a ticket. It names the group, the current ballot and the next
+unused slot. A proposes a read marker there. Wait for that exact marker
+to win and apply the log through it. A hole and an empty command each
+have [their own tag][entry]. Neither can finish the read.
 
 ```sh
 lake build HistoryTests.ReadMarker
 ```
 
-Suppose Ada's receipt already covered the slot on Bo's ticket.
-Agreement says that slot already held Bo's marker. [Follow the marker][marker]
-back through every takeover. The owner of the original ballot must
-have saved it in that slot. We checked that slot on the owner's disk
-when Bo asked. It was empty.
+[The test][read-test] uses one voter and a name field so you can see
+which command ran. The voter saves Steve in slot 1. It marks slot 2
+and restarts. The new ballot is 2. The marker still belongs to ballot 1.
+Can the voter use it for a new read?
 
-So Ada's entire prefix comes before the marker. [The read proof][read]
-allows the learner to apply more orders in the step that releases the
-marker. Give Bo the state at the end of that step. The host must start
-a new ticket after each invocation and match it in the same group.
-A lost ballot can leave Bo waiting. A local reading could still be old.
+Now suppose Alice's receipt already covered the slot on Bob's ticket.
+Agreement says the slot already held his marker. [Follow the marker][marker]
+through every takeover to its first owner. That owner must have saved it
+in the ticket slot. We checked the owner's disk when Bob asked. The slot
+was empty.
+
+So Alice's entire prefix precedes Bob's marker. [The read proof][read]
+allows the learner to apply more charges in the step that releases it.
+Give Bob the state at the end of that step. Start a new ticket for each
+call and match the whole ticket. A lost ballot can leave Bob waiting.
+A local reading could still be old.
 
 How much of this log can B [replace with a checkpoint](./checkpoint.md)?
 

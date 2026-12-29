@@ -4,7 +4,7 @@ import QuorumKit.Paxos.Native
 /-!
 # Where did A's vote go?
 
-In a five-door shop, A alone can choose Ada if the next cashier needs
+With five desks, A alone can record a fee if the next leader needs
 all five promises. Deliver A's promise after A saves a checkpoint. The
 reply can still carry the vote. What matters is the cut at send time.
 See Howard, Malkhi and Spiegelman, *Flexible Paxos*, §3.
@@ -15,7 +15,7 @@ namespace QuorumKit.Paxos.History
 variable {α σ : Type} {group : Configuration} {state : State α} {b : Ballot}
 
 /-- The proof records every vote in the promise. Only the cut and the
-votes above it travel to the next cashier. -/
+votes above it travel to the next leader. -/
 def offers (rows : Replies α) (copies : Peer → Checkpoint σ) (b : Ballot) : List (Offer α) :=
   rows.map fun (peer, full) => (trim (copies peer) full).offer peer b
 
@@ -37,7 +37,7 @@ theorem source {table : List (Offer α)} (needed : 0 < Offer.greatest table) :
   | none => simp [found] at needed
   | some _ => exact List.max?_mem found
 
-/-- The host sends the cuts in table order. If the local till is behind,
+/-- The host sends the cuts in table order. If the local copy is behind,
 the returned index names the first copy that closes every reported slot.
 This works for both count quorums and named voting sets. -/
 theorem checkpoint_source (table : List (Offer α)) (here : UInt64) (cuts : Array UInt64)
@@ -96,15 +96,15 @@ variable [DecidableEq α] {update : σ → α → σ} {initial : σ}
 
 /-- The common peer has either closed this slot or reported a vote at
 least as recent as the one that won. The cut case names the chosen
-value in the orders that produced the checkpoint. -/
+value in the commands that produced the checkpoint. -/
 theorem intersect (run : Reached group state) {i : Nat} {v : Vote α}
     (chosen : run.execution.Chosen (i + 1) v) (higher : v.ballot < b)
     (enough : group.prepareCount ≤ group.count (rows.map Prod.fst))
     (sent : state.Genuine b rows)
     (saved : ∀ p ∈ rows.map Prod.fst, Published group state update initial (copies p)) :
     ∃ row ∈ offers rows copies b, (i + 1, v) ∈ (state.logs row.peer).votes ∧
-      ((i + 1 ≤ row.cut ∧ ∃ known orders, Delivery group state known orders ∧
-        copies row.peer = ⟨orders.length, orders.foldl update initial⟩ ∧ orders[i]? = some v.value) ∨
+      ((i + 1 ≤ row.cut ∧ ∃ known commands, Delivery group state known commands ∧
+        copies row.peer = ⟨commands.length, commands.foldl update initial⟩ ∧ commands[i]? = some v.value) ∨
        (row.cut < i + 1 ∧ ∃ w, row.suffix.accepted (i + 1) = some w ∧ v.ballot ≤ w.ballot ∧ w.ballot < b)) := by
   obtain ⟨voters, quorum, voted⟩ := chosen
   obtain ⟨p, asked, member⟩ := Configuration.intersect run.valid enough quorum
@@ -112,14 +112,14 @@ theorem intersect (run : Reached group state) {i : Nat} {v : Vote α}
   have vote := voted _ member
   refine ⟨(trim (copies peer) full).offer peer b, List.mem_map.mpr ⟨(peer, full), present, rfl⟩, vote, ?_⟩
   by_cases closed : i + 1 ≤ (copies peer).cut
-  · obtain ⟨known, orders, applied, same⟩ := saved peer asked
-    have inside : i < orders.length := by
+  · obtain ⟨known, commands, applied, same⟩ := saved peer asked
+    have inside : i < commands.length := by
       rw [same] at closed
       exact closed
     have atSlot := List.getElem?_eq_getElem inside
-    obtain ⟨_, decision⟩ := (applied.sound run).2 i orders[i] atSlot
-    have equal : orders[i] = v.value := run.execution.agreement decision ⟨voters, quorum, voted⟩
-    exact Or.inl ⟨closed, known, orders, applied, same, equal ▸ atSlot⟩
+    obtain ⟨_, decision⟩ := (applied.sound run).2 i commands[i] atSlot
+    have equal : commands[i] = v.value := run.execution.agreement decision ⟨voters, quorum, voted⟩
+    exact Or.inl ⟨closed, known, commands, applied, same, equal ▸ atSlot⟩
 
   have live := Nat.lt_of_not_ge closed
   have report := (run.recorded peer).report (sent (peer, full) present)

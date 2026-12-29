@@ -2,11 +2,11 @@ import QuorumKit.Paxos.Checkpoint
 import QuorumKit.Paxos.History.Delivery
 
 /-!
-# Which copy of the till should C fetch?
+# Which copy of the fee book should C fetch?
 
-B saved Ada's receipt after slot 1. A saved it after replaying the
+B saved Alice's receipt after slot 1. A saved it after replaying the
 same slot in a higher ballot. Predict what happens if C starts with
-B's copy and applies the rest of A's orders. See Chandra, Griesemer
+B's copy and applies the rest of A's commands. See Chandra, Griesemer
 and Redstone, *Paxos Made Live*, §5.5.
 -/
 
@@ -73,18 +73,18 @@ variable [DecidableEq α] {group : Configuration} {state next : State α}
 through the cut, including holes filled with no-ops. -/
 def Published (group : Configuration) (state : State α) (update : σ → α → σ) (initial : σ)
     (copy : Checkpoint σ) : Prop :=
-  ∃ known orders, Delivery group state known orders ∧
-    copy = ⟨orders.length, orders.foldl update initial⟩
+  ∃ known commands, Delivery group state known commands ∧
+    copy = ⟨commands.length, commands.foldl update initial⟩
 
 namespace Published
 
 theorem keep (old : Published group state update initial a) (event : Step group state next) :
     Published group next update initial a := by
-  obtain ⟨known, orders, seen, rfl⟩ := old
-  exact ⟨known, orders, seen.keep event, rfl⟩
+  obtain ⟨known, commands, seen, rfl⟩ := old
+  exact ⟨known, commands, seen.keep event, rfl⟩
 
 /-- A peer may receive two transfers in either order. The later cut
-adds only the intervening orders to the earlier application state. -/
+adds only the intervening commands to the earlier application state. -/
 theorem resume (run : Reached group state) (first : Published group state update initial a)
     (last : Published group state update initial b) (earlier : a.cut ≤ b.cut) :
     ∃ tail : List α, a.cut + tail.length = b.cut ∧ tail.foldl update a.state = b.state ∧

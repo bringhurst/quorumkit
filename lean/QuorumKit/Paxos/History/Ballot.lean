@@ -6,7 +6,7 @@ import QuorumKit.Paxos.Native
 
 A owns 1, 4 and 7. After A hears about 5, the first number it can
 use is 7. Asking for a larger one could waste A's last chance. Asking
-for 6 could give two cashiers the same number. See Lamport, *Paxos
+for 6 could give two peers the same number. See Lamport, *Paxos
 Made Simple*, §2.5. The host saves its promise before the first send
 and includes that promise in the floor after a restart.
 -/

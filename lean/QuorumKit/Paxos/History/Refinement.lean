@@ -1,7 +1,7 @@
 import QuorumKit.Paxos.History.Compaction
 
 /-!
-# Can we replay the shop with a full notebook?
+# Can we replay the log with a full notebook?
 
 B closes slot 1 and votes in slot 2. Leave the first vote in the proof's
 notebook. The installation does nothing there. The second vote must still
@@ -12,77 +12,77 @@ namespace QuorumKit.Paxos.History.Compaction
 open State
 
 variable {α σ : Type} [DecidableEq α] {group : Configuration} {update : σ → α → σ}
-  {initial : σ} {shop next : Shop α σ}
+  {initial : σ} {cluster next : Cluster α σ}
 
-structure Refines (group : Configuration) (update : σ → α → σ) (initial : σ) (shop : Shop α σ) : Prop where
-  reached : Reached group shop.history
-  disk : ∀ p, shop.disk p = trim (shop.disk p).checkpoint (shop.history.logs p).disk
-  current : ∀ p, Published group shop.history update initial (shop.disk p).checkpoint
-  sent : ∀ b p, Published group shop.history update initial (shop.sent b p)
+structure Refines (group : Configuration) (update : σ → α → σ) (initial : σ) (cluster : Cluster α σ) : Prop where
+  reached : Reached group cluster.history
+  disk : ∀ p, cluster.disk p = trim (cluster.disk p).checkpoint (cluster.history.logs p).disk
+  current : ∀ p, Published group cluster.history update initial (cluster.disk p).checkpoint
+  sent : ∀ b p, Published group cluster.history update initial (cluster.sent b p)
 
 namespace Refines
 
-variable (prior : Refines group update initial shop)
+variable (prior : Refines group update initial cluster)
 include prior
 
-private theorem enter {peer phase} (step : Step group shop.history (shop.history.enter peer phase)) :
-    Refines group update initial (shop.enter peer phase) :=
+private theorem enter {peer phase} (step : Step group cluster.history (cluster.history.enter peer phase)) :
+    Refines group update initial (cluster.enter peer phase) :=
   ⟨.step prior.reached step, prior.disk, fun p => (prior.current p).keep step,
     fun b p => (prior.sent b p).keep step⟩
 
 private theorem install {copy : Checkpoint σ} (peer : Peer)
-    (applied : Published group shop.history update initial copy) :
-    Refines group update initial (shop.install peer copy) := by
+    (applied : Published group cluster.history update initial copy) :
+    Refines group update initial (cluster.install peer copy) := by
   refine ⟨prior.reached, ?_, ?_, prior.sent⟩
   · intro p
     by_cases same : p = peer
     · subst p
-      simp only [Shop.install, ↓reduceIte]
+      simp only [Cluster.install, ↓reduceIte]
       rw [prior.disk peer, trim.install]
       rfl
-    · simpa [Shop.install, same] using prior.disk p
+    · simpa [Cluster.install, same] using prior.disk p
   · intro p
     by_cases same : p = peer
     · subst p
-      simp only [Shop.install, ↓reduceIte, Compact.install]
+      simp only [Cluster.install, ↓reduceIte, Compact.install]
       split
       · exact applied
       · exact prior.current peer
-    · simpa [Shop.install, same] using prior.current p
+    · simpa [Cluster.install, same] using prior.current p
 
 private theorem promise {peer b image} (member : peer ∈ group.peers)
-    (sent : peer = owner group b ∨ ∃ full, (b, full) ∈ (shop.history.logs (owner group b)).promises)
-    (saved : (shop.disk peer).prepare b = some image) :
-    Refines group update initial (shop.promise group peer b image) := by
+    (sent : peer = owner group b ∨ ∃ full, (b, full) ∈ (cluster.history.logs (owner group b)).promises)
+    (saved : (cluster.disk peer).prepare b = some image) :
+    Refines group update initial (cluster.promise group peer b image) := by
   rw [prior.disk peer, trim.prepare] at saved
   obtain ⟨full, legal, rfl⟩ := Option.map_eq_some_iff.mp saved
   obtain ⟨_, rfl⟩ := promise_keeps_vote legal
-  have step := Step.promise (state := shop.history) peer b _ member sent legal
+  have step := Step.promise (state := cluster.history) peer b _ member sent legal
 
   refine ⟨.step prior.reached step, ?_, ?_, ?_⟩
   · intro p
     by_cases same : p = peer
     · subst p
-      simp [Shop.promise, State.promise, trim]
-    · simpa [Shop.promise, State.promise, same] using prior.disk p
+      simp [Cluster.promise, State.promise, trim]
+    · simpa [Cluster.promise, State.promise, same] using prior.disk p
   · intro p
     apply Published.keep _ step
-    by_cases same : p = peer <;> simpa [Shop.promise, same, trim] using prior.current p
+    by_cases same : p = peer <;> simpa [Cluster.promise, same, trim] using prior.current p
   · intro ballot p
     apply Published.keep _ step
-    simp only [Shop.promise]
+    simp only [Cluster.promise]
     split
     · exact prior.current peer
     · exact prior.sent ballot p
 
 /-- Both the owner and a remote voter use the same local save. Only
 its justification in the full history differs. -/
-private theorem vote {peer s v image} (saved : (shop.disk peer).accept s v = some image)
-    (justify : ∀ full, (shop.history.logs peer).disk.accept s v = some full →
-      Step group shop.history (shop.history.vote peer s v full)) :
-    Refines group update initial (shop.vote peer s v image) := by
+private theorem vote {peer s v image} (saved : (cluster.disk peer).accept s v = some image)
+    (justify : ∀ full, (cluster.history.logs peer).disk.accept s v = some full →
+      Step group cluster.history (cluster.history.vote peer s v full)) :
+    Refines group update initial (cluster.vote peer s v image) := by
   rw [prior.disk peer] at saved
-  rcases Nat.lt_or_ge (shop.disk peer).checkpoint.cut s with live | closed
+  rcases Nat.lt_or_ge (cluster.disk peer).checkpoint.cut s with live | closed
   case inr =>
     rw [trim.closed _ _ _ closed] at saved
     contradiction
@@ -90,7 +90,7 @@ private theorem vote {peer s v image} (saved : (shop.disk peer).accept s v = som
   rw [trim.accept _ _ _ live] at saved
   obtain ⟨full, legal, rfl⟩ := Option.map_eq_some_iff.mp saved
   have step := justify _ legal
-  have fullImage : full = Shop.record (shop.history.logs peer).disk s v := by
+  have fullImage : full = Cluster.record (cluster.history.logs peer).disk s v := by
     simp [Acceptor.accept] at legal
     exact legal.2.symm
   subst full
@@ -99,13 +99,13 @@ private theorem vote {peer s v image} (saved : (shop.disk peer).accept s v = som
   · intro p
     by_cases same : p = peer
     · subst p
-      simp [Shop.vote, State.vote, trim]
-    · simpa [Shop.vote, State.vote, same] using prior.disk p
+      simp [Cluster.vote, State.vote, trim]
+    · simpa [Cluster.vote, State.vote, same] using prior.disk p
   · intro p
     apply Published.keep _ step
-    by_cases same : p = peer <;> simpa [Shop.vote, same, trim] using prior.current p
+    by_cases same : p = peer <;> simpa [Cluster.vote, same, trim] using prior.current p
 
-theorem advance (event : Event group update initial shop next) : Refines group update initial next := by
+theorem advance (event : Event group update initial cluster next) : Refines group update initial next := by
   cases event with
   | install peer _ applied => exact prior.install peer applied
   | promise _ _ _ member sent saved => exact prior.promise member sent saved
@@ -123,25 +123,25 @@ end Refines
 
 /-- Every compact run has a full history with the same promises and
 suffix votes. Every local or reported checkpoint has a delivery witness. -/
-theorem Run.refines (run : Run group update initial shop) : Refines group update initial shop := by
+theorem Run.refines (run : Run group update initial cluster) : Refines group update initial cluster := by
   induction run with
   | start valid =>
     have empty : Published group (α := α) {} update initial ⟨0, initial⟩ := ⟨[], [], .empty, rfl⟩
     refine ⟨.start valid, ?_, fun _ => empty, fun _ _ => empty⟩
     intro p
-    simp [Shop.start, Journal.start, trim, Acceptor.afterCut]
+    simp [Cluster.start, Journal.start, trim, Acceptor.afterCut]
     funext s
     by_cases positive : 0 < s <;> simp [positive]
   | step _ event ih => exact ih.advance event
 
 /-- A delayed promise carries the cut from its own save. The only event
 that could overwrite that record needs a strictly higher ballot. -/
-theorem Event.frozen (event : Event group update initial shop next)
-    (run : Run group update initial shop) {p b full}
-    (sent : (b, full) ∈ (shop.history.logs p).promises) : next.sent b p = shop.sent b p := by
+theorem Event.frozen (event : Event group update initial cluster next)
+    (run : Run group update initial cluster) {p b full}
+    (sent : (b, full) ∈ (cluster.history.logs p).promises) : next.sent b p = cluster.sent b p := by
   cases event with
   | promise peer ballot image _ _ saved =>
-    simp only [Shop.promise]
+    simp only [Cluster.promise]
     split
     · rename_i same
       obtain ⟨rfl, rfl⟩ := same
@@ -154,45 +154,45 @@ theorem Event.frozen (event : Event group update initial shop next)
 
 /-- A stale installation, a save during transfer and a restart all
 leave the peer at least as far along as it was. -/
-theorem Event.cut (event : Event group update initial shop next) (p : Peer) :
-    (shop.disk p).checkpoint.cut ≤ (next.disk p).checkpoint.cut := by
+theorem Event.cut (event : Event group update initial cluster next) (p : Peer) :
+    (cluster.disk p).checkpoint.cut ≤ (next.disk p).checkpoint.cut := by
   cases event with
   | install peer copy _ =>
     by_cases same : p = peer
     · subst p
-      simp only [Shop.install, ↓reduceIte, Compact.install]
+      simp only [Cluster.install, ↓reduceIte, Compact.install]
       split
       · exact Nat.le_of_lt (by assumption)
       · exact Nat.le_refl _
-    · simp [Shop.install, same]
+    · simp [Cluster.install, same]
   | promise _ _ _ _ _ saved =>
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp saved
-    simp only [Shop.promise]
+    simp only [Cluster.promise]
     split <;> simp_all
   | accept _ _ _ _ _ _ saved | issue _ _ _ _ _ _ _ saved =>
     unfold Compact.accept at saved
     split at saved
     · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp saved
-      simp only [Shop.vote]
+      simp only [Cluster.vote]
       split <;> simp_all
     · contradiction
   | freeze | restart => exact Nat.le_refl _
 
 /-- A choice can outlive every physical copy of its votes. -/
-theorem Event.votes (event : Event group update initial shop next) (peer : Peer) :
-    (shop.history.logs peer).votes ⊆ (next.history.logs peer).votes := by
+theorem Event.votes (event : Event group update initial cluster next) (peer : Peer) :
+    (cluster.history.logs peer).votes ⊆ (next.history.logs peer).votes := by
   cases event <;>
-    simp [Shop.install, Shop.promise, Shop.vote, Shop.enter, State.promise, State.vote, State.enter] <;>
+    simp [Cluster.install, Cluster.promise, Cluster.vote, Cluster.enter, State.promise, State.vote, State.enter] <;>
     split <;> simp_all
 
-theorem Event.keep (event : Event group update initial shop next) {known orders}
-    (printed : Delivery group shop.history known orders) : Delivery group next.history known orders :=
+theorem Event.keep (event : Event group update initial cluster next) {known commands}
+    (printed : Delivery group cluster.history known commands) : Delivery group next.history known commands :=
   printed.keep_votes event.votes
 
 /-- Include deliveries made before a restart or a transfer. The complete
 notebook still contains every vote the learner used. -/
-theorem Run.prefix_agreement (run : Run group update initial shop) {observed : List (List α)}
-    (heard : ∀ xs ∈ observed, ∃ known, Delivery group shop.history known xs) :
+theorem Run.prefix_agreement (run : Run group update initial cluster) {observed : List (List α)}
+    (heard : ∀ xs ∈ observed, ∃ known, Delivery group cluster.history known xs) :
     Specification.PrefixAgreement observed :=
   Delivery.prefix_agreement run.refines.reached heard
 

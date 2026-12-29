@@ -101,12 +101,12 @@ namespace QuorumKit.Paxos.History.Compaction
 open Journal
 
 variable {α σ : Type} [DecidableEq α] {group : Configuration} {update : σ → α → σ}
-  {initial : σ} {shop next : Shop α σ}
+  {initial : σ} {cluster next : Cluster α σ}
 
 /-- Each peer replays only its own changes. A restart or an election
 that freezes a quorum adds nothing to the journal. -/
-theorem Run.replay (run : Run group update initial shop) (p : Peer) :
-    Journal.replay (Journal.start initial) (shop.journal p) = some (shop.disk p) := by
+theorem Run.replay (run : Run group update initial cluster) (p : Peer) :
+    Journal.replay (Journal.start initial) (cluster.journal p) = some (cluster.disk p) := by
   induction run with
   | start => rfl
   | @step before after prior event ih =>
@@ -115,17 +115,17 @@ theorem Run.replay (run : Run group update initial shop) (p : Peer) :
     | install peer copy _ =>
       by_cases same : p = peer
       · subst peer
-        simp only [Shop.install, Shop.append, ↓reduceIte, rotate ih]
+        simp only [Cluster.install, Cluster.append, ↓reduceIte, rotate ih]
         rfl
-      · simpa [Shop.install, Shop.append, same] using ih
+      · simpa [Cluster.install, Cluster.append, same] using ih
     | promise peer b image _ _ saved =>
       by_cases same : p = peer
       · subst peer
-        simp only [Shop.promise, Shop.append, ↓reduceIte, rotate ih]
+        simp only [Cluster.promise, Cluster.append, ↓reduceIte, rotate ih]
         simpa [Journal.replay, Journal.apply] using saved
-      · simpa [Shop.promise, Shop.append, same] using ih
+      · simpa [Cluster.promise, Cluster.append, same] using ih
     | accept _ _ _ _ _ _ saved | issue _ _ _ _ _ _ _ saved =>
-      simp only [Shop.vote, Shop.append]
+      simp only [Cluster.vote, Cluster.append]
       split
       · subst p
         rw [rotate ih]
@@ -134,18 +134,18 @@ theorem Run.replay (run : Run group update initial shop) (p : Peer) :
 
 /-- Keep a base at a publication boundary. The next batch may include
 both a promise and the votes from a takeover. -/
-theorem Run.resume (before : Run group update initial shop) (after : Run group update initial next)
+theorem Run.resume (before : Run group update initial cluster) (after : Run group update initial next)
     {p : Peer} (batches : List (List (Change α σ)))
-    (extendsBy : next.journal p = shop.journal p ++ batches.flatten) :
-    Journal.recover (shop.disk p) batches = some (next.disk p) := by
+    (extendsBy : next.journal p = cluster.journal p ++ batches.flatten) :
+    Journal.recover (cluster.disk p) batches = some (next.disk p) := by
   rw [recover_eq, ← rotate (before.replay p), ← extendsBy]
   exact after.replay p
 
 /-- A promise can reach A after B has restarted. Its ballot still sets
 a floor on every accept B can grant. -/
-theorem Run.promise (run : Run group update initial shop) {p : Peer} {disk : Compact α σ}
-    (opened : Journal.replay (Journal.start initial) (shop.journal p) = some disk)
-    {b image} (sent : (b, image) ∈ (shop.history.logs p).promises) : b ≤ disk.suffix.promised := by
+theorem Run.promise (run : Run group update initial cluster) {p : Peer} {disk : Compact α σ}
+    (opened : Journal.replay (Journal.start initial) (cluster.journal p) = some disk)
+    {b image} (sent : (b, image) ∈ (cluster.history.logs p).promises) : b ≤ disk.suffix.promised := by
   rw [run.replay, Option.some.injEq] at opened
   subst disk
   rw [run.refines.disk p]
@@ -154,11 +154,11 @@ theorem Run.promise (run : Run group update initial shop) {p : Peer} {disk : Com
 /-- After rotation the voter may have no bytes left for an old vote.
 Its checkpoint covers that slot, or the suffix has a vote at least as
 recent. The current promise covers both cases. -/
-theorem Run.vote (run : Run group update initial shop) {p : Peer} {disk : Compact α σ}
-    (opened : Journal.replay (Journal.start initial) (shop.journal p) = some disk)
-    {s v} (sent : (s, v) ∈ (shop.history.logs p).votes) :
+theorem Run.vote (run : Run group update initial cluster) {p : Peer} {disk : Compact α σ}
+    (opened : Journal.replay (Journal.start initial) (cluster.journal p) = some disk)
+    {s v} (sent : (s, v) ∈ (cluster.history.logs p).votes) :
     v.ballot ≤ disk.suffix.promised ∧
-    ((s ≤ disk.checkpoint.cut ∧ Published group shop.history update initial disk.checkpoint) ∨
+    ((s ≤ disk.checkpoint.cut ∧ Published group cluster.history update initial disk.checkpoint) ∨
       ∃ w, disk.suffix.accepted s = some w ∧ v.ballot ≤ w.ballot ∧ (v.ballot = w.ballot → v = w)) := by
   rw [run.replay, Option.some.injEq] at opened
   subst disk
@@ -166,7 +166,7 @@ theorem Run.vote (run : Run group update initial shop) {p : Peer} {disk : Compac
   obtain ⟨w, found, lower, upper, same⟩ := (run.refines.reached.recorded p).covered sent
   rw [run.refines.disk p]
   refine ⟨UInt64.le_trans lower upper, ?_⟩
-  rcases Nat.lt_or_ge (shop.disk p).checkpoint.cut s with live | closed
+  rcases Nat.lt_or_ge (cluster.disk p).checkpoint.cut s with live | closed
   · right
     exact ⟨w, by simp [trim, Acceptor.afterCut, live, found], lower, same⟩
   · exact .inl ⟨closed, run.refines.current p⟩

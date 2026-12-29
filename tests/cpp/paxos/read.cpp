@@ -6,12 +6,12 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// B and C sell Steve while A is cut off. Can A still answer a fresh
-// read? Let A mark the slot that B has already sold. A must wait for
+// B and C save Steve while A is cut off. Can A still answer a fresh
+// read? Let A mark the slot that B has already used. A must wait for
 // another vote. That is exactly the vote it cannot get.
-const Options kA{"moon", 0, {3, 2, 2}};
-const Options kB{"moon", 1, {3, 2, 2}};
-const Options kC{"moon", 2, {3, 2, 2}};
+const Options kA{"file", 0, {3, 2, 2}};
+const Options kB{"file", 1, {3, 2, 2}};
+const Options kC{"file", 2, {3, 2, 2}};
 
 void OpenEmptyBallot(Driver& owner, Peer from, Driver& voter, Peer to) {
   const auto promise = voter.Receive(from, To(owner.Prepare(), to));
@@ -27,15 +27,15 @@ void OldLeader() {
   OpenEmptyBallot(a, 0, b, 1);
   OpenEmptyBallot(b, 1, c, 2);
 
-  const auto sale = b.Submit("Steve");
-  const auto reply = c.Receive(1, To(sale, 2));
+  const auto proposal = b.Submit("Steve");
+  const auto reply = c.Receive(1, To(proposal, 2));
   const auto choice = b.Receive(2, To(reply, 1));
   assert(choice.ready.at(0).command == "Steve");
   assert(a.GetStatus().phase == Phase::kLeader);
   assert(a.GetStatus().delivered == 0);
 
   const auto read = a.BeginReadBarrier();
-  assert((read.started_read == ReadBarrier{"moon", 1, 1}));
+  assert((read.started_read == ReadBarrier{"file", 1, 1}));
   assert(read.submitted == 0 && read.ready.empty());
   const auto reject = c.Receive(0, To(read, 2));
   assert(a.Receive(2, To(reject, 0)).ready.empty());
@@ -55,7 +55,7 @@ void SameSlotDifferentReads() {
   OpenEmptyBallot(a, 0, b, 1);
   const auto old = a.BeginReadBarrier();
 
-  // B marks the same slot. A's first pair of packets never left the shop.
+  // B marks the same slot. A's first pair of packets never left the cluster.
   OpenEmptyBallot(b, 1, c, 2);
   const auto read = b.BeginReadBarrier();
   assert(old.started_read->slot == read.started_read->slot);
@@ -70,7 +70,7 @@ void SameSlotDifferentReads() {
   assert(learned.ready.at(0).barrier != old.started_read);
 }
 
-void WaitForTheSale() {
+void WaitForTheCommand() {
   Notebook first, second, third;
   auto b = Driver::Create(kB, second);
   auto c = Driver::Create(kC, third);
@@ -78,8 +78,8 @@ void WaitForTheSale() {
   {
     auto a = Driver::Create(kA, first);
     OpenEmptyBallot(a, 0, b, 1);
-    const auto sale = a.Submit("");
-    (void)b.Receive(0, To(sale, 1));
+    const auto proposal = a.Submit("");
+    (void)b.Receive(0, To(proposal, 1));
     pending = a.BeginReadBarrier();
     (void)b.Receive(0, To(pending, 1));
   }
@@ -95,7 +95,7 @@ void WaitForTheSale() {
   assert(!ordered.started_read && ordered.ready.size() == 2);
   assert(ordered.ready[0].command == "" && !ordered.ready[0].barrier);
   assert(!ordered.ready[1].command && ordered.ready[1].barrier == pending.started_read);
-  assert((ordered.ready[1].barrier == ReadBarrier{"moon", 2, 1}));
+  assert((ordered.ready[1].barrier == ReadBarrier{"file", 2, 1}));
 
   auto back = Driver::Reopen(kA, first);
   assert(back.Receive(2, To(marker, 0)).ready.empty());
@@ -106,7 +106,7 @@ void WaitForTheSale() {
 
 void SameStep() {
   Notebook disk;
-  const Options options{"moon", 0, {1, 1, 1}};
+  const Options options{"file", 0, {1, 1, 1}};
   {
     auto a = Driver::Create(options, disk);
     (void)a.Prepare();
@@ -121,9 +121,9 @@ void SameStep() {
   auto back = Driver::Reopen(options, disk);
   const auto recovery = back.Prepare();
   assert(!recovery.started_read && recovery.ready.size() == 2);
-  assert((recovery.ready.at(1).barrier == ReadBarrier{"moon", 2, 1}));
+  assert((recovery.ready.at(1).barrier == ReadBarrier{"file", 2, 1}));
   const auto fresh = back.BeginReadBarrier();
-  assert((fresh.started_read == ReadBarrier{"moon", 3, 2}));
+  assert((fresh.started_read == ReadBarrier{"file", 3, 2}));
   assert(fresh.ready.at(0).barrier == fresh.started_read);
 }
 
@@ -133,6 +133,6 @@ void SameStep() {
 int main() {
   quorumkit::paxos::test::OldLeader();
   quorumkit::paxos::test::SameSlotDifferentReads();
-  quorumkit::paxos::test::WaitForTheSale();
+  quorumkit::paxos::test::WaitForTheCommand();
   quorumkit::paxos::test::SameStep();
 }

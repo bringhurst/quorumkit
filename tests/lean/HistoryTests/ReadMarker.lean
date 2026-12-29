@@ -3,7 +3,7 @@ import QuorumKit.Paxos.History
 /-!
 # Does a recovered marker finish a new read?
 
-One cashier sells Steve, marks slot two in ballot one and loses power.
+The front desk saves Steve, marks slot two in ballot one and loses power.
 Prepare ballot two. The vote now carries ballot two. The marker inside
 still carries ballot one. Try using that slot for a new read.
 -/
@@ -12,26 +12,26 @@ namespace HistoryTests.ReadMarker
 open QuorumKit.Paxos QuorumKit.Paxos.History
 
 private abbrev Value := Entry String
-private abbrev Shop := State Value
+private abbrev Cluster := State Value
 private def group := Configuration.majority [0]
-private def start : Shop := {}
+private def start : Cluster := {}
 private def rows : Replies Value := [(0, {})]
 
-private def openBallot (state : Shop) (b : Ballot) : Shop :=
+private def openBallot (state : Cluster) (b : Ballot) : Cluster :=
   let disk := (state.logs 0).disk
   state.promise group 0 b ((disk.prepare b).getD disk)
 
-private def save (state : Shop) (s : Slot) (v : Vote Value) : Shop :=
+private def save (state : Cluster) (s : Slot) (v : Vote Value) : Cluster :=
   let disk := (state.logs 0).disk
   state.vote 0 s v ((disk.accept s v).getD disk)
 
 private def leader := (openBallot start 1).enter 0 (.leading 1 rows)
-private def sale : Vote Value := ⟨1, .command "Steve"⟩
-private def sold := save leader 1 sale
+private def correction : Vote Value := ⟨1, .command "Steve"⟩
+private def corrected := save leader 1 correction
 private def ticket : Vote Value := ⟨1, .barrier 1⟩
-private def marked := save sold 2 ticket
+private def marked := save corrected 2 ticket
 
-private theorem ready : Tagged group sold := by
+private theorem ready : Tagged group corrected := by
   have init : Tagged group start := .start (by decide)
   have opened : Tagged group (openBallot start 1) := init.promise 0 1 _ (by decide) (.inl rfl) rfl
   have active : Tagged group leader := by
@@ -40,20 +40,20 @@ private theorem ready : Tagged group sold := by
     simp [rows] at member
     subst row
     exact List.mem_cons_self
-  exact .issue active 1 sale _ rows (.command "Steve") (by decide) rfl rfl rfl rfl
+  exact .issue active 1 correction _ rows (.command "Steve") (by decide) rfl rfl rfl rfl
 
 private theorem stamped : Tagged group marked :=
   .issue ready 2 ticket _ rows (.barrier 1) (by decide) rfl rfl rfl rfl
 
-private theorem receipt : Delivery group sold [(1, sale)] [sale.value] := by
-  refine .print (.hear .empty [(0, sale)] ?_ rfl) List.mem_cons_self
+private theorem receipt : Delivery group corrected [(1, correction)] [correction.value] := by
+  refine .print (.hear .empty [(0, correction)] ?_ rfl) List.mem_cons_self
   intro r member
   simp at member
   subst r
   exact List.mem_cons_self
 
-private theorem read : Delivery group marked [(2, ticket), (1, sale)] [sale.value, ticket.value] := by
-  have sent : Step group sold marked :=
+private theorem read : Delivery group marked [(2, ticket), (1, correction)] [correction.value, ticket.value] := by
+  have sent : Step group corrected marked :=
     .issue 2 ticket _ rows (.barrier 1) (by decide) rfl rfl rfl
   refine .print (.hear (receipt.keep sent) [(0, ticket)] ?_ rfl) List.mem_cons_self
   intro r member
@@ -61,8 +61,8 @@ private theorem read : Delivery group marked [(2, ticket), (1, sale)] [sale.valu
   subst r
   exact List.mem_cons_self
 
-example : [sale.value] <+: [sale.value, ticket.value].take 1 := by
-  have sent : Step group sold marked :=
+example : [correction.value] <+: [correction.value, ticket.value].take 1 := by
+  have sent : Step group corrected marked :=
     .issue 2 ticket _ rows (.barrier 1) (by decide) rfl rfl rfl
   exact ready.read_after (b := 1) rfl receipt (.step .same sent) read rfl
 
@@ -94,6 +94,6 @@ example : Entry.matchesRead 3 1 2 recovered.value = false := rfl
 example : Entry.matchesRead 2 1 2 (.hole : Value) = false := rfl
 example : Entry.matchesRead 2 1 2 (.command "") = false := rfl
 
-example : [sale.value, recovered.value].foldl (Entry.apply fun _ name => name) "Moon" = "Steve" := rfl
+example : [correction.value, recovered.value].foldl (Entry.apply fun _ name => name) "Gale" = "Steve" := rfl
 
 end HistoryTests.ReadMarker

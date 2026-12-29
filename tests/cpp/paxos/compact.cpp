@@ -8,28 +8,28 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// A and B sell the drawing to Ada and erase their votes. C comes back
-// with an empty till. Can Bo buy slot one? Give C the empty vote table
-// and lose the first reply carrying Ada's receipt. See Compact.select
+// A and B record Alice's fee and erase their votes. The ferry office C
+// missed the fee. Can Bob get slot one? Give C the empty vote table
+// and lose the first reply carrying Alice's receipt. See Compact.select
 // and Paxos Made Moderately Complex, section 4.2.
-const Options kA{"moon", 0, {3, 2, 2}, "till/1"};
-const Options kB{"moon", 1, kA.quorum, "till/1"};
-const Options kC{"moon", 2, kA.quorum, "till/1"};
-const std::string kReceipt = "Ada/1:Steve";
+const Options kA{"fees", 0, {3, 2, 2}, "till/1"};
+const Options kB{"fees", 1, kA.quorum, "till/1"};
+const Options kC{"fees", 2, kA.quorum, "till/1"};
+const std::string kReceipt = "Alice/1:Steve";
 
 struct Drawing {
   Notebook first, second, third;
   Driver a = Driver::Create(kA, first);
   Driver b = Driver::Create(kB, second);
   Driver c = Driver::Create(kC, third);
-  Step order, sold;
+  Step proposal, chosen;
 
   Drawing() {
     const auto promise = b.Receive(0, To(a.Prepare(), 1));
     (void)a.Receive(1, To(promise, 0));
-    order = a.Submit(kReceipt);
-    sold = Choose(order);
-    assert(sold.ready.at(0).command == kReceipt);
+    proposal = a.Submit(kReceipt);
+    chosen = Choose(proposal);
+    assert(chosen.ready.at(0).command == kReceipt);
   }
 
   Step Choose(const Step& proposal) {
@@ -52,13 +52,13 @@ struct Drawing {
 
     // Even a duplicate from the original ballot gets no fresh vote.
     const auto before = second.image;
-    assert(b.Receive(0, To(order, 1)).outgoing.empty());
-    assert(b.Receive(0, To(sold, 1)).ready.empty());
+    assert(b.Receive(0, To(proposal, 1)).outgoing.empty());
+    assert(b.Receive(0, To(chosen, 1)).ready.empty());
     assert(second.image == before);
 
     const auto request = AskB();
     assert(request.outgoing.size() == 1 && c.GetStatus().phase == Phase::kPreparing);
-    Reject<std::logic_error>([&] { (void)c.Submit("Bo"); });
+    Reject<std::logic_error>([&] { (void)c.Submit("Bob"); });
     Reject<std::logic_error>([&] { (void)c.BeginReadBarrier(); });
 
     (void)b.Receive(2, To(request, 1));
@@ -69,7 +69,7 @@ struct Drawing {
     assert(restored.ready.empty() && restored.restored.value().state == kReceipt);
     assert(c.GetStatus().cut == 1 && c.GetStatus().delivered == 1);
     assert(!c.Receive(1, To(page, 2)).restored);
-    assert(c.Submit("Bo").submitted == 2);
+    assert(c.Submit("Bob").submitted == 2);
   }
 
   void PinnedSuffix() {
@@ -79,7 +79,7 @@ struct Drawing {
     b.SaveCheckpoint({1, state});
     a.SaveCheckpoint({2, state});
 
-    // C hears about the marker first. A hole still separates C from Ada.
+    // C hears about the marker first. A hole still separates C from Alice.
     assert(c.Receive(0, To(read, 2)).ready.empty());
     Reject<std::invalid_argument>([&] { c.SaveCheckpoint({2, state}); });
 
@@ -100,7 +100,7 @@ struct Drawing {
     const auto recovered = c.Receive(1, To(end, 2));
     assert(recovered.restored.value().cut == 1 && recovered.restored->state == state);
     assert(recovered.ready.size() == 1 && recovered.ready.front().barrier == mark.started_read);
-    assert(recovered.outgoing.size() == 2 && c.Submit("Bo").submitted == 3);
+    assert(recovered.outgoing.size() == 2 && c.Submit("Bob").submitted == 3);
   }
 
   void OtherSource() {
@@ -136,26 +136,26 @@ struct Drawing {
     b.SaveCheckpoint({1, kReceipt});
     const auto reply = b.Receive(2, To(c.Prepare(), 1));
 
-    assert(c.Receive(0, To(sold, 2)).ready.at(0).slot == 1);
+    assert(c.Receive(0, To(chosen, 2)).ready.at(0).slot == 1);
     c.SaveCheckpoint({1, kReceipt});
 
     assert(c.Receive(1, To(reply, 2)).outgoing.empty());
-    assert(c.Submit("Bo").submitted == 2);
+    assert(c.Submit("Bob").submitted == 2);
   }
 
   void CatchUpDuringCopy() {
-    const auto next = Choose(a.Submit("Bo"));
+    const auto next = Choose(a.Submit("Bob"));
     b.SaveCheckpoint({1, kReceipt});
     const auto page = b.Receive(2, To(AskB(), 1));
 
-    assert(c.Receive(0, To(sold, 2)).ready.at(0).slot == 1);
+    assert(c.Receive(0, To(chosen, 2)).ready.at(0).slot == 1);
     assert(c.Receive(0, To(next, 2)).ready.at(0).slot == 2);
-    c.SaveCheckpoint({2, "Ada and Bo"});
+    c.SaveCheckpoint({2, "Alice and Bob"});
 
     const auto ready = c.Receive(1, To(page, 2));
     assert(!ready.restored && ready.ready.empty() && ready.outgoing.empty());
-    assert(c.GetCheckpoint().value().state == "Ada and Bo");
-    assert(c.Submit("Charlie").submitted == 3);
+    assert(c.GetCheckpoint().value().state == "Alice and Bob");
+    assert(c.Submit("Carol").submitted == 3);
   }
 };
 
@@ -164,22 +164,22 @@ struct Drawing {
 void FetchGreatest(bool tied) {
   const quorumkit_paxos_configuration quorum{3, 3, 2};
   Notebook first, second, third;
-  auto a = Driver::Create({"moon", 0, quorum, "till/1"}, first);
-  auto b = Driver::Create({"moon", 1, quorum, "till/1"}, second);
-  auto c = Driver::Create({"moon", 2, quorum, "till/1"}, third);
+  auto a = Driver::Create({"fees", 0, quorum, "till/1"}, first);
+  auto b = Driver::Create({"fees", 1, quorum, "till/1"}, second);
+  auto c = Driver::Create({"fees", 2, quorum, "till/1"}, third);
 
   const auto prepare = a.Prepare();
   (void)a.Receive(1, To(b.Receive(0, To(prepare, 1)), 0));
   (void)a.Receive(2, To(c.Receive(0, To(prepare, 2)), 0));
 
-  for (const auto* name : {"Ada", "Bo"}) {
-    const auto order = a.Submit(name);
-    const auto result = a.Receive(1, To(b.Receive(0, To(order, 1)), 0));
+  for (const auto* name : {"Alice", "Bob"}) {
+    const auto proposal = a.Submit(name);
+    const auto result = a.Receive(1, To(b.Receive(0, To(proposal, 1)), 0));
     assert(b.Receive(0, To(result, 1)).ready.at(0).command == name);
   }
 
-  const Checkpoint both{2, "Ada and Bo"};
-  a.SaveCheckpoint(tied ? both : Checkpoint{1, "Ada"});
+  const Checkpoint both{2, "Alice and Bob"};
+  a.SaveCheckpoint(tied ? both : Checkpoint{1, "Alice"});
   b.SaveCheckpoint(both);
 
   const auto ask = [&] {
@@ -196,9 +196,9 @@ void FetchGreatest(bool tied) {
   assert(done.restored.value().cut == 2 && done.restored->state == both.state);
   assert(done.ready.empty() && done.outgoing.empty());
 
-  // C now has the whole till. The next prepare needs no download.
+  // C now has the whole fee book. The next prepare needs no download.
   assert(ask().outgoing.empty());
-  assert(c.Submit("Charlie").submitted == 3);
+  assert(c.Submit("Carol").submitted == 3);
 }
 
 }  // namespace
