@@ -29,7 +29,7 @@ def expected(events, by_address):
 
 def test_late_messages():
     search = explore(EVENTS, choices)
-    print(f"returning: {search}")
+    print(f"returning: {search.summary()}")
     good = [expected(path, False) for path in search.paths]
 
     for mode in ("id", "address"):

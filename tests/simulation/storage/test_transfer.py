@@ -61,8 +61,9 @@ def owners(events):
             target = 13
             original = 8 if key < 6 else 9
         else:
-            changed = False
-            original = 10
+            # Neither edit moves a key in [8, 12).
+            yield 10, 1, True
+            continue
 
         group, generation = (
             (target, 2) if changed and published else (original, 1)
@@ -96,7 +97,7 @@ def observe(line):
 
 def test_each_save():
     search = explore(Race(), choices)
-    print(f"neighbors: {search}")
+    print(f"neighbors: {search.summary()}")
     requests = [" ".join(("current", *events)) for events in search.paths]
     answers = run(MODEL, requests, "--replay")
     for events, line in zip(search.paths, answers, strict=True):

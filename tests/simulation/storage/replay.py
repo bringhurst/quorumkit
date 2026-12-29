@@ -513,12 +513,13 @@ def replay(paths: list[Path]) -> Iterator[tuple[str, Findings]]:
             raise ValueError("mismatched check")
 
         claims = dict(next(lines).split(" ", 1) for _ in range(5))
-        yield header, Findings(
+        findings = Findings(
             **claims,
             journal=report(journal, events),
             spares=report(spares, events),
             copies=report(copies, events),
         )
+        yield header, findings
 
 
 if __name__ == "__main__":

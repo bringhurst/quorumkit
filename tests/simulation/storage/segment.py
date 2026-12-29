@@ -135,7 +135,7 @@ def search(rule):
     if rule != "all" and not failures:
         raise ValueError(f"missed unsafe rule: {rule}")
 
-    print(f"{rule}: {graph}")
+    print(f"{rule}: {graph.summary()}")
     if failures:
         print(f"receipt past seal: {failures[0].split(' | ')[0]}")
     return rows

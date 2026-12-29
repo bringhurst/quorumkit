@@ -3,11 +3,17 @@
 import itertools
 import subprocess
 from collections import defaultdict
+from functools import partial
 
 import pytest
 from search import ROOT, compare
 
 PROGRAM = "lean/examples/atomic-commit/Decision.lean"
+
+
+def compare_event(context: str, found: object, want: object) -> None:
+    if found != want:
+        raise ValueError(f"{context}: expected {want}, got {found}")
 
 
 def observe(lines):
@@ -25,13 +31,8 @@ def observe(lines):
     east = None
     ballot = "1"
 
-    def check(found, want):
-        if found != want:
-            raise ValueError(
-                f"{lines[0]}, line {index} {line}: expected {want}, got {found}"
-            )
-
     for index, line in enumerate(lines[1:], 2):
+        check = partial(compare_event, f"{lines[0]}, line {index} {line}")
         match line.split():
             case ["save", "vote", group, value]:
                 check(value, votes[group])
@@ -101,8 +102,8 @@ def observe(lines):
             case _:
                 raise ValueError(line)
 
-    check(learned, {"7": expected, "8": expected})
-    check(east is not None, schedule == "crash")
+    compare_event(lines[0], learned, {"7": expected, "8": expected})
+    compare_event(lines[0], east is not None, schedule == "crash")
     return east, learned["8"]
 
 

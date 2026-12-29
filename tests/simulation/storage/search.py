@@ -20,7 +20,7 @@ class Search:
     depth: int
     terminals: int
 
-    def __str__(self):
+    def summary(self) -> str:
         return (
             f"{self.states} states, {len(self.paths) - 1} transitions, "
             f"depth {self.depth}, {self.terminals} terminals, 0 cutoffs"
@@ -28,9 +28,9 @@ class Search:
 
 
 def explore(start, choices):
-    queue = deque([(start, ())])
+    paths: list[tuple[str, ...]] = [()]
+    queue = deque([(start, paths[0])])
     seen = {start}
-    paths = [()]
     depth = terminals = 0
 
     while queue:
@@ -53,7 +53,15 @@ def explore(start, choices):
 def run(model, requests, *args):
     program = Path(__file__).resolve().parent / model
     answers = subprocess.check_output(
-        ["lake", "env", "lean", "-DwarningAsError=true", "--run", str(program), *args],
+        [
+            "lake",
+            "env",
+            "lean",
+            "-DwarningAsError=true",
+            "--run",
+            str(program),
+            *args,
+        ],
         cwd=ROOT,
         input="\n".join(requests) + "\n",
         text=True,
