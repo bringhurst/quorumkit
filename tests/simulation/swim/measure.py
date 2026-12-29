@@ -15,6 +15,7 @@ from pathlib import Path
 from reference import Network
 
 HERE = Path(__file__).resolve().parent
+HOST = HERE.parents[2] / ".lake/build/smoke-cmake/swim_schedule"
 TRIALS = {
     "": ("crash", "quiet", "relay", "silent", "well", "cut", "pause"),
     "pace": ("crash+pace", "well+pace", "cut+pace", "pause+pace"),
@@ -36,7 +37,8 @@ TRIALS = {
 }
 
 
-def schedules(page: str = "") -> list[str]:
+def expected_headers(page: str) -> list[str]:
+    """Check coverage even when the native host skips a whole schedule."""
     cases = []
     for trial in TRIALS[page]:
         name = trial.partition("+")[0]
@@ -181,9 +183,14 @@ PAIRS = {
 }
 
 
-def check(cases: list[str], trace: str, saved: str | None) -> Stats:
+def check(
+    cases: list[str], trace: str, model: str, saved: str | None = None
+) -> Stats:
     lines = StringIO(trace)
-    replay = StringIO(saved) if saved is not None else None
+    witnesses = {"Lean": StringIO(model)}
+    if saved is not None:
+        witnesses["replay"] = StringIO(saved)
+
     stats: Stats = {}
     baseline: dict[tuple[str, ...], int | None] = {}
 
@@ -195,9 +202,11 @@ def check(cases: list[str], trace: str, saved: str | None) -> Stats:
 
         for index, expected in enumerate([case, *prediction]):
             actual = next(lines, "<end>")
-            if replay is not None:
-                compare(case, index, next(replay, "<end>"), actual)
             compare(case, index, expected + "\n", actual)
+            for source, witness in witnesses.items():
+                compare(
+                    f"{source} {case}", index, actual, next(witness, "<end>")
+                )
 
             if index:
                 events.append(actual)
@@ -223,10 +232,10 @@ def check(cases: list[str], trace: str, saved: str | None) -> Stats:
         for label, value in counts.items():
             metrics[label][value] += 1
 
-    if next(lines, None) is not None or (
-        replay is not None and next(replay, None) is not None
-    ):
-        raise ValueError("Extra events after the last schedule")
+    for source, stream in {"native": lines, **witnesses}.items():
+        if next(stream, None) is not None:
+            raise ValueError(f"{source}: extra events after the last schedule")
+
     return stats
 
 
@@ -250,16 +259,15 @@ def main() -> None:
     files.add_argument("--replay", type=Path)
     args = parser.parse_args()
 
-    cases = [case for page in TRIALS for case in schedules(page)]
-    saved = None
-    if args.replay:
-        saved = args.replay.read_bytes().decode("ascii")
-        headers = [s for s in saved.splitlines() if s.startswith("swim2 ")]
-        if headers != cases:
-            # Find the first bad event even if the file ends mid-run.
-            check(cases, saved, None)
-            raise ValueError("Expected the full set of swim2 schedules")
-        cases = headers
+    # C++ chooses the samples, wakes each desk and delivers the packets.
+    # Feed only the starting conditions to Lean and the Python predictor.
+    trace = subprocess.check_output([HOST], encoding="ascii", timeout=90)
+    if args.record:
+        args.record.write_text(trace, encoding="ascii")
+
+    cases = [s for s in trace.splitlines() if s.startswith("swim2 ")]
+    if cases != [case for page in TRIALS for case in expected_headers(page)]:
+        raise ValueError("Expected the full set of swim2 schedules")
 
     command = ["lake", "env", "lean", "-DwarningAsError=true", "--run"]
     run = subprocess.run(
@@ -270,12 +278,11 @@ def main() -> None:
         check=False,
         timeout=90,
     )
-    if args.record:
-        args.record.write_text(run.stdout)
     if run.returncode:
         raise SystemExit(run.stdout[-1000:])
 
-    stats = check(cases, run.stdout, saved)
+    saved = args.replay.read_bytes().decode("ascii") if args.replay else None
+    stats = check(cases, trace, run.stdout, saved)
     for page in TRIALS:
         text = summary(stats, page)
         print(text, end="")

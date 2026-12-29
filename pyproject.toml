@@ -13,7 +13,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["api/python/tests", "tests/simulation/storage"]
+testpaths = ["api/python/tests", "tests/simulation/storage", "tests/simulation/swim"]
 addopts = "--strict-config --strict-markers"
 filterwarnings = ["error"]
 

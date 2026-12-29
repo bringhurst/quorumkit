@@ -173,9 +173,10 @@ proof connects its rules to the caller's contract.
   `SWIM/History/Detector.lean`. `Session.sample` finds the incarnation
   A saw at probe start. `Session.spread` counts sends to both helpers.
   [Measure a pause](website/docs/swim/delays.md) with four detectors.
-  Predict each event in `tests/simulation/swim/reference.py` without
-  calling `Delays.lean`.
-  Compare the two traces before counting misses and false alarms.
+  Run `tests/simulation/swim/schedule.cpp` and `Delays.lean` on the
+  same samples. Predict each event and packet in `reference.py` without
+  calling either host. Compare all three traces before counting misses
+  and false alarms.
   [Try Lifeguard](website/docs/swim/pace.md) on the same schedules.
   `SWIM/Lifeguard/Probe.lean` sets the next two timers. B sends a NACK
   and then forwards C's answer in `HistoryTests.LifeguardProbe`.
