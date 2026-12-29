@@ -182,8 +182,8 @@ std::variant<Approval, Refusal> Voter::Approve(const Proposal& proposal, uint64_
     return *error;
   }
 
-  // Blank reports can clear any name. The customers still have to
-  // propose that name for this drawing before we can approve it.
+  // Blank reports can clear any name. Check that an applicant actually
+  // proposed it for this drawing before approving it.
   state.ready = false;
   const bool offered = state.proposed(state.drawing, proposal.value);
   state.ready = true;

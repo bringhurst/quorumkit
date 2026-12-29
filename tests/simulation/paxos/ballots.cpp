@@ -13,9 +13,9 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// A and B both think they sold the same drawing. Which two disks must
-// agree? Give A ballot one and B ballot two. Each counts itself and asks
-// both other doors. Which answer will arrive first in each phase?
+// Can two desks announce different captions? Give the north office (A)
+// ballot one and the front desk (B) ballot two. Each counts itself and
+// asks both other desks. Which reply arrives first in each phase?
 // See Paxos Made Simple, sections 2.2 and 2.3.
 enum class Fault { kNone, kForgetVote, kReplyFirst };
 enum class Phase { kIdle, kPreparing, kVoting, kStopped };

@@ -1,12 +1,11 @@
 import QuorumKit.Raft.History.Client.ClientOwnership
 
 /-!
-# Sequential client semantics
+# Which writes explain a read?
 
-The sequential machine takes a write or a read. It has no terms, logs,
-or replicas. A write changes the value and a read returns the current
-value. A committed prefix gives a list of sequential writes. A read
-barrier is not a write, so it leaves that list alone.
+Replay the committed entries through the index on the reply. Skip the
+read barriers. Reading the resulting state must give the caller the
+same answer as the cluster did.
 -/
 
 namespace QuorumKit.Raft.History.Client
@@ -20,8 +19,7 @@ def Machine.execute (machine : Machine α) (state : α) : Operation → α × Re
 def Machine.executeAll (machine : Machine α) (state : α) : List Operation → α × List (Result α)
   | [] => (state, [])
   | call :: rest =>
-    -- Thread the state through one call at a time. A customer can observe every answer in
-    -- this list.
+    -- A later write can change the state. Keep the answer at this call.
     let (next, result) := machine.execute state call
     let (last, answers) := machine.executeAll next rest
     (last, result :: answers)
@@ -43,6 +41,7 @@ theorem Machine.execute_writes {machine : Machine α} (entries : List Entry) (in
   | cons entry rest ih =>
     cases entry with
     | mk term encoded =>
+      -- Both machines skip zero. Each positive code names the preceding natural number.
       cases encoded <;> simp [writeCalls, Machine.executeAll, Machine.execute, Machine.apply, ih]
 
 theorem Machine.execute_append_read {machine : Machine α} (calls : List Operation) (initial : α) :
@@ -68,11 +67,13 @@ theorem Completed.sequential_read {voters} {machine : Machine α} {last reply}
     (completed : Completed voters machine last .read reply) :
     (machine.executeAll machine.initial
       (writeCalls ((committedEntries last.app.cluster.commits).take reply.index) ++ [.read])).2.getLast? = some reply.result := by
+  -- Completion ties the answer to the state at this index, even after later commits.
   have agrees := completed.2.1
   change reply.result = .value _ at agrees
   rw [Machine.execute_append_read]
   cases ran : machine.executeAll machine.initial (writeCalls ((committedEntries last.app.cluster.commits).take reply.index)) with
   | mk value answers =>
+    -- Replay just the writes. The final read returns the value they left behind.
     have sameValue := Machine.execute_writes (machine := machine)
       ((committedEntries last.app.cluster.commits).take reply.index) machine.initial
     rw [ran] at sameValue

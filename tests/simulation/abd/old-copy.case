@@ -2,8 +2,8 @@
 group 3
 write first 0 Steve
 deliver a 1 first
-deliver sold 0 a
-receipt sold 1
+deliver posted 0 a
+receipt posted 1
 read bob 1
 deliver fromA 0 bob
 deliver old 1 fromA

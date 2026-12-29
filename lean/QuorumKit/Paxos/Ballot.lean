@@ -2,8 +2,8 @@
 # What identifies a proposal?
 
 Each proposer gives each attempt a unique positive ballot. Within one slot
-that ballot names exactly one value. Two slots can share a ballot and sell
-different names. See Lamport, *Paxos Made Simple*, §§2.2 and 3.
+that ballot names exactly one value. A leader can use that ballot for Steve in
+slot 1 and Shirley in slot 2. See Lamport, *Paxos Made Simple*, §§2.2 and 3.
 -/
 
 namespace QuorumKit.Paxos
