@@ -247,9 +247,7 @@ class Detector(Session):
         others: Iterable[Report],
         settings: Settings,
     ) -> None:
-        if not native.available:
-            raise RuntimeError("Build with -DQUORUMKIT_BUILD_SWIM=ON")
-
+        self._library = native.detector()
         if type(settings) is not Settings:
             raise TypeError("Expected SWIM settings")
 
@@ -277,7 +275,7 @@ class Detector(Session):
 
     def __enter__(self) -> Self:
         with self._opening():
-            status = native.open_detector(
+            status = self._library.quorumkit_swim_open(
                 self._options,
                 self._now,
                 self._others,
@@ -308,7 +306,7 @@ class Detector(Session):
                 raise ValueError("Choose up to 16 SWIM helpers")
 
             sample = (ctypes.c_uint64 * len(ids))(*map(uint64, ids))
-            status = native.probe(
+            status = self._library.quorumkit_swim_probe(
                 self._handle,
                 uint64(now),
                 uint64(subject),
@@ -324,7 +322,7 @@ class Detector(Session):
         """Pass the authenticated sender and the complete SWIM1 datagram."""
         with self._call():
             packet = Bytes.of(data, native.MAX_PACKET)
-            status = native.receive(
+            status = self._library.quorumkit_swim_receive(
                 self._handle,
                 uint64(now),
                 uint64(sender),
@@ -339,7 +337,7 @@ class Detector(Session):
     def timeout(self, now: int, timer: Timer) -> Step:
         """Pass the actual wake time and the original timer."""
         with self._call():
-            status = native.timeout(
+            status = self._library.quorumkit_swim_timeout(
                 self._handle, uint64(now), _timer(timer), self._step
             )
             native.check(status)
@@ -349,7 +347,7 @@ class Detector(Session):
     def notice(self, now: int, report: Report) -> Step:
         """Record a trusted update about another node in the starting list."""
         with self._call():
-            status = native.notice(
+            status = self._library.quorumkit_swim_notice(
                 self._handle, uint64(now), _report(report), self._step
             )
             native.check(status)
