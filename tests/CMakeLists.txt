@@ -6,6 +6,11 @@ add_subdirectory(../api/cpp quorumkit-native)
 add_subdirectory(support)
 find_package(Threads REQUIRED)
 
+add_executable(sharding_lookup ../api/cpp/examples/sharding/lookup.cpp)
+target_compile_features(sharding_lookup PRIVATE cxx_std_20)
+target_compile_options(sharding_lookup PRIVATE -Wall -Wextra -Werror)
+add_test(NAME sharding_lookup COMMAND sharding_lookup)
+
 add_executable(vote_c c/raft/vote_smoke.c)
 set_target_properties(vote_c PROPERTIES C_STANDARD 11)
 target_link_libraries(vote_c PRIVATE QuorumKit::RaftC)
