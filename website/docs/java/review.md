@@ -29,15 +29,15 @@ import java.util.Set;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.Simulation;
-import org.quorumkit.shop.ApprovedPlan;
-import org.quorumkit.shop.MoveJournal;
-import org.quorumkit.shop.MoveReview;
-import org.quorumkit.shop.Placement.Host;
-import org.quorumkit.shop.RaftFleet;
-import org.quorumkit.shop.RaftFleet.Route;
-import org.quorumkit.shop.SpareSlots;
-import org.quorumkit.shop.SpareSlots.Conditions;
-import org.quorumkit.shop.SpareSlots.Spare;
+import org.quorumkit.registry.ApprovedPlan;
+import org.quorumkit.registry.MoveJournal;
+import org.quorumkit.registry.MoveReview;
+import org.quorumkit.registry.Placement.Host;
+import org.quorumkit.registry.RaftFleet;
+import org.quorumkit.registry.RaftFleet.Route;
+import org.quorumkit.registry.SpareSlots;
+import org.quorumkit.registry.SpareSlots.Conditions;
+import org.quorumkit.registry.SpareSlots.Spare;
 
 void main(String[] args) throws Exception {
   var file = Path.of(args[0], "plan");
@@ -149,4 +149,4 @@ must still identify the same history. Check [D's disk](./learner.md)
 and the other groups before approving any further work. The review
 never starts a learner or issues a voter change.
 
-[review]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/MoveReview.java
+[review]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/MoveReview.java

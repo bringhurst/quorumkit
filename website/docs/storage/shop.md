@@ -84,7 +84,7 @@ checks that the new leader comes from a later term.
 | --- | --- | --- |
 | Model | [Both views](https://github.com/bringhurst/quorumkit/tree/master/tests/simulation/storage/shop/model) | An ordered journal per group. The next coordinator reads the committed seal. |
 | [Native driver](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/metadata.cpp) | [Both views](https://github.com/bringhurst/quorumkit/tree/master/tests/simulation/storage/shop/native) | Three C++ Raft drivers per group with memory disks, a virtual network and fresh read barriers. |
-| [Java shop](https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Metadata.java) | [Both views](https://github.com/bringhurst/quorumkit/tree/master/tests/simulation/storage/shop/java) | Java `Simulation` groups on one clock. The shop reads with a quorum and reopens the snapshot through the Java API. |
+| [Java host](https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Metadata.java) | [Both views](https://github.com/bringhurst/quorumkit/tree/master/tests/simulation/storage/shop/java) | Java `Simulation` groups on one clock. The host reads with a quorum and reopens the snapshot through the Java API. |
 
 All three runs have 162 events and the results above. The native and
 Java services commit the metadata. The data disks, writer epochs,

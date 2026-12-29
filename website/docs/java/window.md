@@ -31,14 +31,14 @@ import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
-import org.quorumkit.shop.ApprovedPlan;
-import org.quorumkit.shop.MoveJournal;
-import org.quorumkit.shop.Placement.Host;
-import org.quorumkit.shop.RaftFleet;
-import org.quorumkit.shop.RaftFleet.Route;
-import org.quorumkit.shop.SpareSlots;
-import org.quorumkit.shop.SpareSlots.Conditions;
-import org.quorumkit.shop.SpareSlots.Spare;
+import org.quorumkit.registry.ApprovedPlan;
+import org.quorumkit.registry.MoveJournal;
+import org.quorumkit.registry.Placement.Host;
+import org.quorumkit.registry.RaftFleet;
+import org.quorumkit.registry.RaftFleet.Route;
+import org.quorumkit.registry.SpareSlots;
+import org.quorumkit.registry.SpareSlots.Conditions;
+import org.quorumkit.registry.SpareSlots.Spare;
 
 void main(String[] args) throws Exception {
   var network = new SimulatedNetwork();
@@ -229,6 +229,6 @@ no permission to repeat a call. Leave damaged files for review.
 Now [cut power to C after adding D](./review.md). What can the new
 leader tell Ada about the last receipt?
 
-[run]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/FleetRun.java
-[journal]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/MoveJournal.java
-[saved]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ApprovedPlan.java
+[run]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/FleetRun.java
+[journal]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/MoveJournal.java
+[saved]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/ApprovedPlan.java

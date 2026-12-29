@@ -212,7 +212,7 @@ void SlowOrder(const char* prediction) {
   auto reader = std::make_shared<shop::Reader>();
   shop::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
-  auto meter = provider.GetMeter("org.quorumkit.shop");
+  auto meter = provider.GetMeter("org.quorumkit.registry");
 
   HostSamples samples(HostSamples::Protocol::kPaxos);
   Tills tills(nullptr);
@@ -243,7 +243,7 @@ void Run(const char* first, const char* stalled) {
   auto reader = std::make_shared<shop::Reader>();
   shop::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
-  auto meter = provider.GetMeter("org.quorumkit.shop");
+  auto meter = provider.GetMeter("org.quorumkit.registry");
   shop::HostMetrics reporter(*meter);
 
   HostSamples sign(HostSamples::Protocol::kAbd);

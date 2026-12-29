@@ -31,15 +31,15 @@ import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
 import org.quorumkit.raft.Voters;
-import org.quorumkit.shop.Placement.Host;
-import org.quorumkit.shop.Placement.Report;
-import org.quorumkit.shop.RaftFleet;
-import org.quorumkit.shop.RaftFleet.Route;
-import org.quorumkit.shop.SpareSlots;
-import org.quorumkit.shop.SpareSlots.Blocked;
-import org.quorumkit.shop.SpareSlots.Conditions;
-import org.quorumkit.shop.SpareSlots.Held;
-import org.quorumkit.shop.SpareSlots.Spare;
+import org.quorumkit.registry.Placement.Host;
+import org.quorumkit.registry.Placement.Report;
+import org.quorumkit.registry.RaftFleet;
+import org.quorumkit.registry.RaftFleet.Route;
+import org.quorumkit.registry.SpareSlots;
+import org.quorumkit.registry.SpareSlots.Blocked;
+import org.quorumkit.registry.SpareSlots.Conditions;
+import org.quorumkit.registry.SpareSlots.Held;
+import org.quorumkit.registry.SpareSlots.Spare;
 
 void main() throws InterruptedException {
   var hosts =
@@ -192,7 +192,7 @@ reservation starts no learner and changes no votes. The leader must
 check the original list again when it [starts the change](./membership.md).
 Now [give D its disk](./learner.md) and restart it twice.
 
-[approval]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Approval.java
-[fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/RaftFleet.java
-[slots]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/SpareSlots.java
+[approval]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Approval.java
+[fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/RaftFleet.java
+[slots]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/SpareSlots.java
 [voters]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/raft/Voters.java

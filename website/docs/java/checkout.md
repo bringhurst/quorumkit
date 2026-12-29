@@ -30,16 +30,16 @@ import org.quorumkit.machine.Codec;
 import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.shop.Cashiers;
-import org.quorumkit.shop.Checkout;
-import org.quorumkit.shop.Checkout.Deadline;
-import org.quorumkit.shop.Checkout.Ticket;
-import org.quorumkit.shop.ReceiptPrinter;
-import org.quorumkit.shop.ShopNetwork;
-import org.quorumkit.shop.Till;
+import org.quorumkit.registry.Cashiers;
+import org.quorumkit.registry.Checkout;
+import org.quorumkit.registry.Checkout.Deadline;
+import org.quorumkit.registry.Checkout.Ticket;
+import org.quorumkit.registry.ReceiptPrinter;
+import org.quorumkit.registry.RegistryNetwork;
+import org.quorumkit.registry.Till;
 
 void main() throws Exception {
-  var network = new ShopNetwork();
+  var network = new RegistryNetwork();
   var printer = new ReceiptPrinter();
   var door = Abd.singleWriter("sign", 1, 0);
   var club = Paxos.majority("club", 1);
@@ -121,8 +121,8 @@ Try switching just the sign to `Cashiers.sign(replica)`. Give it a Raft
 replica whose state is the current name. The adapter takes a quorum read.
 The same checkout can still use either book.
 
-[checkout]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Checkout.java
-[cashiers]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Cashiers.java
-[printer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ReceiptPrinter.java
-[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/CheckoutTest.java
+[checkout]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Checkout.java
+[cashiers]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Cashiers.java
+[printer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/ReceiptPrinter.java
+[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/CheckoutTest.java
 [guide]: https://github.com/bringhurst/quorumkit/blob/master/api/java/test-guide.sh

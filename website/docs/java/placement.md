@@ -34,11 +34,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.quorumkit.shop.Placement;
-import org.quorumkit.shop.Placement.Group;
-import org.quorumkit.shop.Placement.Host;
-import org.quorumkit.shop.Placement.Report;
-import org.quorumkit.shop.Placement.Version;
+import org.quorumkit.registry.Placement;
+import org.quorumkit.registry.Placement.Group;
+import org.quorumkit.registry.Placement.Host;
+import org.quorumkit.registry.Placement.Report;
+import org.quorumkit.registry.Placement.Version;
 
 void main() {
   var hosts =
@@ -128,7 +128,7 @@ of 10,000 groups. Each group has its own name, term and configuration
 index. Give D room for all 10,000.
 
 ```sh
-java -cp build/libs/quorumkit-examples.jar org.quorumkit.shop.PlacementCost
+java -cp build/libs/quorumkit-examples.jar org.quorumkit.registry.PlacementCost
 ```
 
 [PlacementCost][cost] starts with those saved groups and two reports.
@@ -137,7 +137,7 @@ It checks the result after each run. The first ten runs warm up the JVM.
 The program prints the median of the next 31 runs in nanoseconds per
 plan. Network time and the work of moving voters fall outside the timer.
 
-[cost]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/PlacementCost.java
+[cost]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/PlacementCost.java
 
-[planner]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Placement.java
-[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/PlacementTest.java
+[planner]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Placement.java
+[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/PlacementTest.java

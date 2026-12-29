@@ -115,8 +115,8 @@ check_receipt_type() {
   for peer in Client Replica; do
     cat > "${source}" <<EOF
 import org.quorumkit.paxos.${peer};
-import org.quorumkit.shop.Checkout;
-import org.quorumkit.shop.Till;
+import org.quorumkit.registry.Checkout;
+import org.quorumkit.registry.Till;
 
 class Cashier {
   Checkout.Submit sell(${peer}<Till, Till.Order, Till.Result> cashier) {
@@ -132,7 +132,7 @@ EOF
       return 1
     else
       grep -q 'org.quorumkit.paxos.Step' "${diagnostic}"
-      grep -q 'org.quorumkit.shop.Till.Result' "${diagnostic}"
+      grep -q 'org.quorumkit.registry.Till.Result' "${diagnostic}"
     fi
   done
 }
@@ -209,7 +209,7 @@ main() {
   if enabled SWIM; then
     check probe Probe
     check printer-directory Printers
-    check_trace power-cut shop.ProbeFleetTest
+    check_trace power-cut registry.ProbeFleetTest
 
     if enabled TRANSPORT; then
       check_trace reuse-port transport.AddressTest

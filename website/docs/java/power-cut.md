@@ -27,7 +27,7 @@ Use the [Java build tools](./first-order.md#open-for-business) in
 `onePowerCutStopsThreeVoters`:
 
 ```sh
-./gradlew test --rerun -Pswim=true --info --tests org.quorumkit.shop.ProbeFleetTest
+./gradlew test --rerun -Pswim=true --info --tests org.quorumkit.registry.ProbeFleetTest
 ```
 
 Five [SWIM detectors](./probe.md) and three [simulated Raft groups](./groups.md)
@@ -111,5 +111,5 @@ Try the other cases in the same class:
 - Isolate the orders voters from one another. Let C answer both pings.
   No leader can confirm the voter list. The other groups keep working.
 
-[cases]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/ProbeFleetTest.java
-[log]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ProbeLog.java
+[cases]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/ProbeFleetTest.java
+[log]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/ProbeLog.java

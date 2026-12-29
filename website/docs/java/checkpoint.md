@@ -23,9 +23,9 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 import java.io.IOException;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Simulation;
-import org.quorumkit.shop.Till;
-import org.quorumkit.shop.Till.Order;
-import org.quorumkit.shop.Till.Receipt;
+import org.quorumkit.registry.Till;
+import org.quorumkit.registry.Till.Order;
+import org.quorumkit.registry.Till.Receipt;
 
 void main() throws IOException {
   var club = Paxos.majority("club", 3).withCheckpoints("till/1");
@@ -145,5 +145,5 @@ C waits for the page that matches its new promise.
 
 [exchange]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/ExchangeTest.java
 [timer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/PageTimerTest.java
-[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Till.java
+[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Till.java
 [replica]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/Replica.java
