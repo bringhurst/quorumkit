@@ -19,7 +19,7 @@ const SIZE: u128 = 1 << 64;
 /// Why a ring or partition could not be built.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
-    /// Invalid count or index, overlapping rows or a gap in a complete map.
+    /// Invalid count, index or assignment, including a stale epoch.
     Invalid,
     /// The native library could not allocate the index.
     NoMemory,
@@ -135,6 +135,35 @@ pub struct Row {
     pub generation: u64,
 }
 
+/// The target group, assignment epoch and Raft term on a request.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Route {
+    /// Replica group to contact.
+    pub group: u64,
+    /// Assignment epoch for the key.
+    pub generation: u64,
+    /// Term of the target group.
+    pub term: u64,
+}
+
+impl Row {
+    /// Request a write from this assignment in the given term.
+    pub fn at_term(self, term: u64) -> Route {
+        Route {
+            group: self.group,
+            generation: self.generation,
+            term,
+        }
+    }
+
+    /// Check the key and route at the receiver, in the same step as the write.
+    pub fn allows(self, key: u64, request: Route, term: u64, retired: bool) -> bool {
+        // SAFETY: the C ABI takes the row and route by value.
+        unsafe { quorumkit_row_allows(self, term, retired, key, request) }
+    }
+}
+
 /// An immutable index. Construction copies the rows and rejects overlaps.
 #[derive(Debug)]
 pub struct Ring(NonNull<c_void>);
@@ -159,6 +188,17 @@ impl Ring {
         let mut out = ptr::null_mut();
         // SAFETY: the slice lives through the copy. On success we own out.
         check(unsafe { quorumkit_ring_create(rows.as_ptr(), rows.len(), complete, &mut out) })?;
+        NonNull::new(out).map(Self).ok_or(Error::Unavailable)
+    }
+
+    /// Copy this index with a new assignment. Require the exact old row and a
+    /// later epoch. Commit the map and fence the old writer before serving it.
+    pub fn reassign(&self, expected: Row, group: u64, generation: u64) -> Result<Self, Error> {
+        let mut out = ptr::null_mut();
+        // SAFETY: self keeps the source alive. A successful call creates a new owner.
+        check(unsafe {
+            quorumkit_ring_reassign(self.0.as_ptr(), expected, group, generation, &mut out)
+        })?;
         NonNull::new(out).map(Self).ok_or(Error::Unavailable)
     }
 
@@ -212,6 +252,20 @@ unsafe extern "C" {
         out: *mut *mut c_void,
     ) -> i32;
     fn quorumkit_ring_destroy(ring: *mut c_void);
+    fn quorumkit_row_allows(
+        current: Row,
+        term: u64,
+        retired: bool,
+        key: u64,
+        request: Route,
+    ) -> bool;
+    fn quorumkit_ring_reassign(
+        ring: *const c_void,
+        expected: Row,
+        group: u64,
+        generation: u64,
+        out: *mut *mut c_void,
+    ) -> i32;
     fn quorumkit_ring_lookup(ring: *const c_void, key: u64) -> *const Row;
     fn quorumkit_ring_overlaps(
         ring: *const c_void,

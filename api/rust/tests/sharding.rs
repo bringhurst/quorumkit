@@ -33,6 +33,30 @@ fn row(start: u64, stop: u64, group: u64) -> Row {
 }
 
 #[test]
+fn handoff() {
+    let old = row(1042, 1046, 7);
+    let neighbor = row(1046, 0, 9);
+    let prior = Ring::cache(&[old, neighbor]).unwrap();
+    let delayed = old.at_term(90);
+    assert!(old.allows(1042, delayed, 90, false));
+    assert!(!old.allows(1042, delayed, 90, true));
+    assert_eq!(prior.reassign(old, 9, 2).unwrap_err(), Error::Invalid);
+
+    let current = prior.reassign(old, 9, 3).unwrap();
+    assert_eq!(prior.lookup(1042), Some(&old));
+    drop(prior);
+
+    let owner = *current.lookup(1042).unwrap();
+    assert_eq!((owner.group, owner.generation), (9, 3));
+    assert!(!owner.allows(1042, delayed, 1, false));
+    assert!(owner.allows(1042, owner.at_term(1), 1, false));
+    assert!(!owner.allows(1046, owner.at_term(1), 1, false));
+    assert_eq!(current.lookup(1046), Some(&neighbor));
+    assert_eq!(current.lookup(1041), None);
+    assert_eq!(current.reassign(old, 5, 4).unwrap_err(), Error::Invalid);
+}
+
+#[test]
 fn ownership() {
     let a = row(0, 4, 7);
     let b = row(4, 8, 8);
