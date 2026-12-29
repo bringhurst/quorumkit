@@ -1,7 +1,8 @@
 # Contributing to QuorumKit
 
 Start with a question someone else can check. Can a reader see two values
-at one log position? Can a crash lose a write after a client gets a receipt?
+at one log position? Can a crash erase a write after the server tells
+the client it succeeded?
 Give the smallest example that answers the question. Use synthetic data.
 A replay file can contain every byte the test wrote.
 
