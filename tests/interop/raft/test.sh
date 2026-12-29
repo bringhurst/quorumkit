@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the five Raft guides and change live voter lists against a moved SDK.
+# Replay two fees, run the five Raft guides and change live voter lists against a moved SDK.
 set -euo pipefail
 
 sdk=$(cd "${1:?Pass the installed Java SDK directory}" && pwd -P)
@@ -11,21 +11,22 @@ trap 'rm -rf "${work}"' EXIT
 cmake -S tests/interop/raft -B "${work}/native" -DQuorumKit_DIR="${sdk}/lib/cmake/QuorumKit"
 cmake --build "${work}/native" --parallel 2
 
-# Run the voter changes and the guide against the standalone JAR.
-class=org/quorumkit/raft/Resize.class
-mkdir -p "${work}/$(dirname "${class}")"
-cp "api/java/build/classes/java/test/${class}" "${work}/${class}"
+# Run the replay, voter changes and guide against the standalone JAR.
+package=org/quorumkit/raft
+mkdir -p "${work}/${package}"
+cp "api/java/build/classes/java/test/${package}/"{Resize,FeeReplay}.class "${work}/${package}/"
 
 awk '/^```java$/ { print_code = (++example == 2); next }
      /^```$/ { print_code = 0 }
      print_code' website/docs/java/correction.md > "${work}/RegistryPeer.java"
 javac -proc:none -cp "${sdk}/quorumkit-all.jar" "${work}/RegistryPeer.java"
 
-UV_PROJECT_ENVIRONMENT="${work}/env" uv sync --locked --no-dev --no-install-workspace
+UV_PROJECT_ENVIRONMENT="${work}/env" uv sync --locked --no-dev --group test --no-install-workspace
 uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
-cp api/python/examples/peer.py tests/interop/raft/{grow,mixed,records,resize,voters}.py "${work}"
+cp api/python/examples/peer.py tests/interop/raft/{grow,mixed,records,resize,voters,test_fee_replay}.py "${work}"
+cp tests/interop/raft/fees.case "${work}"
 
 export LIBRARY_PATH="${sdk}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 if [[ $(uname) == Darwin ]]; then
@@ -41,6 +42,8 @@ export CARGO_TARGET_DIR="${work}/target"
 cargo package --offline --locked --manifest-path api/rust/Cargo.toml --features raft-peer
 cargo new --offline --vcs none --bin "${work}/resize"
 cp tests/interop/raft/resize.rs "${work}/resize/src/main.rs"
+mkdir "${work}/resize/src/bin"
+cp tests/interop/raft/fees.rs "${work}/resize/src/bin/"
 
 cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
@@ -49,6 +52,19 @@ cargo build --offline --locked --manifest-path quorumkit-*/Cargo.toml \
 
 cargo add --offline --manifest-path resize/Cargo.toml --path quorumkit-*/ --features raft-peer
 cargo build --offline --manifest-path resize/Cargo.toml
+
+# Compare each application callback and reply in order. The one-millisecond
+# quorum read must time out with a packet still on the wire at the crash.
+./native/fees_c > c.events
+./native/fees_cpp > cpp.events
+./target/debug/fees > rust.events
+java --enable-native-access=ALL-UNNAMED -Djava.library.path="${sdk}/lib" \
+  -cp ".:${sdk}/quorumkit-all.jar" org.quorumkit.raft.FeeReplay java.events
+
+for trace in c.events cpp.events java.events rust.events; do
+  diff -u fees.case "${trace}"
+done
+"${python}" -I -Werror -m pytest -q test_fee_replay.py
 
 "${python}" -Es -Werror mixed.py "${sdk}" "${consumer}"
 "${python}" -Es -Werror grow.py "${sdk}"
