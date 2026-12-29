@@ -5,10 +5,14 @@ description: Compare the reports at three peers when a partition heals.
 
 # What if C missed the leave?
 
-Node 9 restarts at incarnation 8. Node 10 leaves. Node 11 takes its
-address. C has an old disk that says 9 is dead and 10 is alive. A and
-B spend both gossip attempts during a partition. Which report can C
-still get when the links come back?
+The ferry office reopens with a list of machines to repair. It says
+node 9 is dead and node 10 is alive. Both entries are wrong. Node 9
+has restarted at incarnation 8. Node 10 has left the Registry and
+node 11 has taken its address.
+
+The north office, A, told the front desk, B. The front desk tried
+twice to reach the ferry, C. Both packets were lost. Restore the links.
+Will C cross node 9 off the repair list?
 
 Run [the same nine ticks](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Exchange.lean)
 twice. A sends to B, B to C and C to A. The second run adds an exchange
@@ -71,3 +75,6 @@ The search visits 36 states and 84 transitions through depth 6 with
 one terminal and no cutoffs. Checking the target by address alone
 loses the new disk on the first `delete`. [The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Inventory.lean)
 checks the copy ID, revision, retirement and all the remaining copies.
+
+[Slow down the copy](stream.md). How many bytes can still be on the
+wire when the receiver asks for a smaller window?

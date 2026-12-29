@@ -63,6 +63,8 @@ private def run (sync trace : Bool) : IO Unit := do
       if tick ≥ 3 || (sender != 2 && receiver != 2) then
         peers := peers.set! sender first |>.set! receiver second
 
+    -- C has already seen the leave in the exchange run. Delivering the old
+    -- disk image again must not bring node 10 back.
     if tick == 7 then peers := peers.set! 2 (peers[2]!.receive old)
 
     if tick ≥ 3 then

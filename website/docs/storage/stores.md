@@ -3,11 +3,14 @@ sidebar_label: Where to put a copy
 description: Choose three stores, then pull the plug on one host.
 ---
 
-# Do three disks give Bo three copies?
+# Can Bob count three disks as three copies?
 
-A has two free disks. B has one. Pull A's plug and the shop loses two
-copies together. Ask for three **hosts**. The shop has to wait for one
-more host with room to hold the segment.
+The Registry has three empty disks for Bob's district. Two are in
+the same machine at the north office. The third is at the front desk.
+Pull one plug at the north office. How many copies can Bob still read?
+
+Ask for three **hosts**. With two disks on A and one on B, the writer
+has to wait for another machine with room to hold the segment.
 
 [Selection](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/Selection.lean)
 checks the inventory first. A store ID must be unique and all stores on
@@ -56,7 +59,7 @@ on A](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTest
 to see what happens if we count store IDs alone.
 
 See [CRUSH](https://www.usenix.org/legacy/event/osdi06/tech/weil.html)
-for placement rules and [the ring](ring.md) for how the shop assigns
+for placement rules and [the ring](ring.md) for how the Registry assigns
 keys to groups. Changing the writer need not move a single key.
 
 ## Who got the last spare?
@@ -86,3 +89,6 @@ the view again on admission. Here each membership entry takes the next
 index. The host saves the operation ID on the learner, checks the copy
 and keeps the journal on durable storage. See [Raft §6](https://raft.github.io/raft.pdf)
 for the joint change.
+
+[Give the replacement the old address](exchange.md). Now deliver a
+request to delete the old copy. Which disk gets it?

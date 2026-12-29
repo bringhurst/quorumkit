@@ -5,9 +5,13 @@ description: Stop the coordinator after it tells west. Recover the decision in t
 
 # Can east release its reservation?
 
-The shop needs west (7) and east (8) to change the map together.
-East saves a yes for transaction 41. The coordinator tells west the
-answer and loses power. Can east safely abort after a minute?
+The west and east offices have agreed to move the district boundary
+if both groups can reserve the space. East (8) saves a yes for
+transaction 41. The coordinator tells west (7) the answer and loses
+power before it can tell east.
+
+Wait a minute. Can east give the space to another district?
+Wait until Monday. What has changed on disk?
 
 Try both votes at west. A yes lets the coordinator commit. A no makes
 it abort. East sees the same disk and silence in both runs. Guessing
@@ -83,3 +87,6 @@ keeps terminal answers. Isolation and the point when readers see the
 new map need separate rules. Progress needs live participant groups,
 delivery, working disks and, for each Paxos instance, a stable leader
 and a majority. A missing reply can keep a group waiting indefinitely.
+
+[Follow a receipt across a move](receipts.md). Can Bob tell when
+the old writer stopped from his two replies alone?

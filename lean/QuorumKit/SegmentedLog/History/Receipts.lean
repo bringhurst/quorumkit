@@ -2,10 +2,10 @@ import QuorumKit.SegmentedLog.History.Inventory
 import QuorumKit.Specification.AppendReceipts
 
 /-!
-# Where can Bo read a sale after the roll?
+# Where can Bob read a charge after the roll?
 
 Use the writer's count at issue. Any later seal or verified copy that
-covers that count has the sale at its original offset. The delivery
+covers that count has the charge at its original offset. The delivery
 time of the reply plays no part in the argument.
 -/
 
@@ -21,15 +21,17 @@ theorem issued_receipt (valid : segment.valid) (promised : offset < writer.commi
 
 /-- Use `survives` for a seal and `after_repair` for a replacement. -/
 theorem covered_receipt (promised : offset < writer.committed)
-    (sale : writer.issued[offset]? = some record)
+    (recorded : writer.issued[offset]? = some record)
     (covers : writer.issued.take writer.committed <+: records) :
     Sealed offset records.length ∧ Matches offset record records := by
+  -- The writer issued the receipt while this offset was inside its committed prefix.
   have present : (writer.issued.take writer.committed)[offset]? = some record := by
-    simp [promised, sale]
+    simp [promised, recorded]
   have fits := (List.getElem?_eq_some_iff.mp present).choose
 
   refine ⟨Nat.lt_of_lt_of_le fits covers.length_le, ?_⟩
   intro actual read
+  -- A later seal can add a suffix. It cannot change a byte at that offset.
   obtain ⟨suffix, rfl⟩ := covers
   rw [List.getElem?_append_left fits, present] at read
   exact (Option.some.inj read).symm

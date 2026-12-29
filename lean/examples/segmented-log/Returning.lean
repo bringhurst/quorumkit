@@ -2,11 +2,11 @@ import QuorumKit.SegmentedLog.Inventory
 import QuorumKit.SWIM.Exchange
 
 /-!
-# Does the delete follow A's address?
+# Does the delete follow the old disk's address?
 
-A leaves. D takes its address. Deliver A's old arrival, inventory
-and delete to the new occupant. The directory still needs D's two
-records. Replay the messages in any order after the address change.
+Disk 10 leaves. Disk 11 takes its address. Deliver the old arrival,
+inventory and delete to the new occupant. The directory still needs
+both records on disk 11. Replay the messages in any order after the address change.
 -/
 
 open QuorumKit.SegmentedLog
@@ -19,7 +19,7 @@ private def longCopy : Inventory Nat := ⟨segment, 0, 30, [41, 42, 43]⟩
 private def arrival : QuorumKit.SWIM.Report := ⟨10, 3, .alive⟩
 private def latest := [{ arrival with state := .left }, (QuorumKit.SWIM.Owner.join 11).report]
 
-private structure Shop where
+private structure Copies where
   directory : Archive segment Nat
   disks : List (Inventory Nat)
   deletion : Inventory Nat
@@ -30,7 +30,7 @@ private structure Shop where
 private def collect (revision : Nat) (disks : List (Inventory Nat)) : List (Inventory Nat) :=
   disks.map fun disk => { disk with revision := revision }
 
-private def move : Option Shop := do
+private def move : Option Copies := do
   let entry := (Entry.closing : Entry Nat).apply segment segment
     (.publish [⟨segment, 10, original.saved⟩, ⟨segment, 30, longCopy.saved⟩])
   let archive ← entry.archive segment
@@ -46,30 +46,32 @@ private def move : Option Shop := do
   let view := QuorumKit.SWIM.Gossip.receive { copies := 1 } latest
   return { directory, disks := collect directory.revision disks, deletion, view }
 
-private def deliver (byAddress : Bool) (shop : Shop) (event : String) : Option Shop := do
-  let archive := shop.directory
+private def deliver (byAddress : Bool) (copies : Copies) (event : String) : Option Copies := do
+  let archive := copies.directory
   match event with
   | "restart" =>
     let old := QuorumKit.SWIM.Gossip.receive { copies := 1 } [arrival]
-    return { shop with view := old }
-  | "exchange" => return { shop with view := shop.view.receive latest }
-  | "arrival" => return { shop with view := shop.view.record arrival }
-  | "inventory" => return { shop with acceptedOld := archive.inspect 11 (some original) != .unknown }
+    return { copies with view := old }
+  | "exchange" => return { copies with view := copies.view.receive latest }
+  | "arrival" => return { copies with view := copies.view.record arrival }
+  | "inventory" => return { copies with acceptedOld := archive.inspect 11 (some original) != .unknown }
   | "delete" =>
-    let target := if byAddress then shop.deletion.copy else 11
-    if archive.canErase target shop.deletion shop.disks then
-      return { shop with disks := shop.disks.filter (·.copy != 11) }
-    return shop
+    -- The message names disk 10. Only the recipient knows this address now
+    -- belongs to 11. Compare its own ID before erasing anything.
+    let target := if byAddress then copies.deletion.copy else 11
+    if archive.canErase target copies.deletion copies.disks then
+      return { copies with disks := copies.disks.filter (·.copy != 11) }
+    return copies
   | _ => none
 
-private def summary (shop : Shop) : String :=
-  let old := shop.view.snapshot.contains arrival
-  let disks := shop.disks.map fun report => s!"{report.copy}:{report.saved}"
-  s!"old arrival: {old}, old inventory: {shop.acceptedOld}, copies: {String.intercalate ", " disks}"
+private def summary (copies : Copies) : String :=
+  let old := copies.view.snapshot.contains arrival
+  let disks := copies.disks.map fun report => s!"{report.copy}:{report.saved}"
+  s!"old arrival: {old}, old inventory: {copies.acceptedOld}, copies: {String.intercalate ", " disks}"
 
 private def run (byAddress : Bool) (events : List String) : IO Unit := do
-  let some shop := move | throw (IO.userError "incomplete move")
-  let some result := events.foldlM (deliver byAddress) shop | throw (IO.userError "bad event")
+  let some copies := move | throw (IO.userError "incomplete move")
+  let some result := events.foldlM (deliver byAddress) copies | throw (IO.userError "bad event")
   IO.println (summary result)
 
 def main (args : List String) : IO Unit := do
