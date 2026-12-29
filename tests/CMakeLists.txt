@@ -81,6 +81,8 @@ target_link_libraries(abd_peer PRIVATE QuorumKit::AbdC)
 add_test(NAME abd_peer COMMAND abd_peer)
 
 if(TARGET QuorumKit::SwimC)
+  add_subdirectory(simulation/swim)
+
   add_executable(swim_c c/swim/detector.c)
   target_compile_features(swim_c PRIVATE c_std_11)
   target_compile_options(swim_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
