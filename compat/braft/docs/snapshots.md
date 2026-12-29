@@ -4,9 +4,9 @@ sidebar_label: Snapshot transfers
 
 # A one-terabyte snapshot with one new byte
 
-Your replacement voter has yesterday's snapshot. Today's is identical
-except for one byte. How many bytes do you have to send? Depends where
-you put the byte.
+The north office has yesterday's snapshot of the band register. Today
+Dave changed one byte. How much data does the replacement need to fetch
+from the front desk?
 
 Turn on `SnapshotDownloadOptions::reuse_local_files`. The downloader
 compares file names and application checksums with the last local
@@ -14,8 +14,9 @@ snapshot. Put the byte in one huge file and you'll transfer a terabyte.
 Put it in a tiny file beside a huge unchanged one and the downloader
 can hard-link the huge file into the stage.
 
-That shortcut comes with two rules. The checksum must identify the full
-contents, and published files must stay read-only. Editing a linked file
+That shortcut comes with two rules. The checksum must cover the full file
+and published files must stay read-only. Authenticate the source before
+trusting the manifest. Editing a linked file
 would also edit yesterday's snapshot. A link saves network traffic and
 still counts toward `max_snapshot_bytes`.
 
@@ -66,6 +67,6 @@ To automate that check, set `LiveReplica::Options::prune_snapshots`.
 A worker prunes after restore and new snapshots. The lock stays held
 until it finishes. Report maintenance errors through `Callbacks::prune_failed`.
 
-If you already have an [image store](./image-backend.md), it can own
-cleanup and reader lifetimes. For `braft::Node`, see the [shim's
-snapshot callbacks](./node-snapshots.md).
+For `braft::Node`, see the [snapshot callbacks](./node-snapshots.md).
+An [image store](./image-backend.md) can own cleanup and reader lifetimes.
+Can it answer a retry for yesterday's byte after Dave saves the change?

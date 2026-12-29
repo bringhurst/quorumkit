@@ -4,18 +4,18 @@ sidebar_label: Disks and vote records
 
 # I found two votes on disk
 
-Halfway through moving a voter's metadata into LevelDB, the machine
-loses power. On restart you find a copy of its vote in each store:
+The north office loses power while Alice is moving the voter's metadata
+into LevelDB. On restart she finds two votes. Would you let this voter
+rejoin the group?
 
 ```text
 flat file:  term 9, voted for A
 LevelDB:    term 9, voted for B
 ```
 
-Pick the newer file? Flip a coin? Please stop. We can't tell which
-candidate has already counted a yes. There's no safe tiebreaker for two
-different votes in one term. To see which disagreements we *can* repair,
-follow a vote through both stores.
+Stop recovery. Even if one file is newer, Alice cannot tell which
+candidate has already counted a vote. To see which disagreements the
+adapter can repair, follow a vote through both stores.
 
 ## Where does a vote live?
 
@@ -73,4 +73,6 @@ files and locks. Keep them outside the other directories.
   unset. Sync term and vote together. Load only a durable pair. A repeat
   vote might reuse it without writing.
 
-For the C++ shim see [storage factories](./stores.md).
+For the C++ shim see [storage factories](./stores.md). Once the vote
+and log agree, [recover a snapshot](./snapshots.md). How much of the
+old copy can the new voter reuse?
