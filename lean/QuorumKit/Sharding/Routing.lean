@@ -4,7 +4,7 @@ import QuorumKit.Sharding.Map
 # Does term 90 beat term 1?
 
 Group 7 retires at term 90. Group 9 starts at term 1 with a new
-ownership generation. Bo gets a late advertisement for 7. Compare
+ownership generation. Bob gets a late advertisement for 7. Compare
 terms only inside a group and generation. Check the command again
 at the receiver, where a stale cache has no say in the decision.
 

@@ -43,7 +43,7 @@ class TestGuide:
     @pytest.mark.parametrize(
         ("page", "example"),
         [
-            ("ring.md", "sharding/Orders"),
+            ("ring.md", "sharding/Districts"),
             ("routes.md", "sharding/Routes"),
             ("transfer.md", "sharding/Transfer"),
             ("seal.md", "segmented-log/Seal"),

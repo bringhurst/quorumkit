@@ -1,25 +1,28 @@
 ---
 sidebar_label: Two edits at key 4
-description: Follow a sale through two children and race neighboring metadata edits.
+description: Follow two receipts through a split and a merge. Then race two edits to the map.
 ---
 
 # Can the group at 4 grant both requests?
 
-Start with application keys. Ada buys a name at 14 and Bo buys one
-at 1. Close log 7 after those two sales. Split `[12,4)` at zero and
-open logs 8 and 9. Both children [link to the same parent](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Lineage.lean).
-Give each child one more sale at its own offset zero. Merge the two
-children. Which sale came first?
+Alice pays for a copy at key 14. Bob pays at key 1. Their receipts
+say **log 7, offset 0** and **log 7, offset 1**. Close the log and
+split `[12,4)` at zero. Open logs 8 and 9, each with a
+[link to log 7](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Lineage.lean).
 
-The shop never needed an order between those two sales. Follow the
-branch for the key on the receipt. Ada's path has `(7,2)` then `(8,1)`.
-Bo's has `(7,2)` then `(9,1)`. Each pair names a log and its final count.
-[Concatenating both branches](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Lineage.lean)
-changes Bo's history. A merge needs adjacent halves with the same split
+Each child records one more fee. Both new receipts say **offset 0**.
+When the districts merge, which fee goes first?
+
+Follow the key on the receipt. Alice's path has `(7,2)` then `(8,1)`.
+Bob's has `(7,2)` then `(9,1)`. Each pair names a log and its final
+record count. Neither child comes first. [Put log 8 before log 9](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Lineage.lean)
+and Bob inherits a fee his district never recorded.
+
+A merge needs adjacent halves with the same split
 ID and parent image. Keep log IDs and operation IDs unique in the service.
 
 [The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Lineage.lean)
-follows a position through the branch. Independently, [check the inherited
+follows a position through the branch. [Check the inherited
 path](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/AppendReceipts.lean)
 against the committed source at activation. A missing link leaves that
 check open. Read the original log to check the bytes.
@@ -51,7 +54,7 @@ in the current term. `-` pauses the range.
 1. Save the intent. Abort is still possible. Freeze at the old groups
    and save their retirement before reporting success. **Finish forward
    from the freeze.** Seal the tails. On restart copy the whole image,
-   including the order results, and compare it with the sealed source.
+   including the saved request results, and compare it with the sealed source.
 2. Prepare groups 7, 8, 10, 11 and 12 for operation 41. Recover the
    [decision](decision.md) from the journal. Install the map and its
    publication marker together. The new owners still wait.
@@ -77,3 +80,6 @@ operation and read the current map before activation. Progress needs a
 live quorum for each participant, intact source data, room for the new
 copies and eventual delivery under stable leaders. A timeout grants no
 permission to serve.
+
+[Lose the coordinator](decision.md) between the last prepare and the
+decision. Can the districts finish the move?
