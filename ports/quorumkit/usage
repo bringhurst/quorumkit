@@ -6,12 +6,15 @@ Choose a C++20 driver from CMake:
 Include quorumkit/paxos/driver.hpp. Give each voter a DirectoryJournal
 in its own private directory. Use MemoryJournal for simulations.
 
+For a partition map, link QuorumKit::Sharding and include
+quorumkit/sharding.hpp. The C target is QuorumKit::ShardingC.
+
 For Raft, link QuorumKit::Raft and include quorumkit/raft/driver.hpp.
 To simulate a leader crash, link QuorumKit::RaftSimulation and include
 quorumkit/raft/simulation.h.
 
 For an atomic register, link QuorumKit::Abd and include
-quorumkit/abd/register.hpp. To simulate a lost write receipt,
+quorumkit/abd/register.hpp. To lose the reply to a write,
 link QuorumKit::AbdSimulation and include quorumkit/abd/simulation.h.
 
 For a single drawing, link QuorumKit::FastPaxos or QuorumKit::RingPaxos.
