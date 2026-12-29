@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.paxos.LimitException.Limit;
-import org.quorumkit.shop.ShopNetwork;
+import org.quorumkit.registry.RegistryNetwork;
 
 @NullMarked
 class LimitTest {
@@ -46,7 +46,7 @@ class LimitTest {
 
   @Test
   void aManagedRefusalLeavesTheCashierOpen() throws IOException {
-    var network = new ShopNetwork();
+    var network = new RegistryNetwork();
 
     for (var limit : Limit.values()) {
       var disk =

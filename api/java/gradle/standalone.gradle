@@ -15,17 +15,17 @@ def shadedTest = tasks.register('shadedTest', Test) {
     def testLibraries = configurations.testRuntimeClasspath - configurations.runtimeClasspath
     classpath = sourceSets.test.output + files(shadowJar) + testLibraries
     testClassesDirs = sourceSets.test.output.classesDirs
-    include '**/abd/*Test.class', '**/coordination/*Test.class', '**/paxos/*Test.class', '**/shop/Till*Test.class'
+    include '**/abd/*Test.class', '**/coordination/*Test.class', '**/paxos/*Test.class', '**/registry/Till*Test.class'
     include '**/bpcon/*Test.class', '**/paxos/fast/*Test.class', '**/paxos/ring/*Test.class'
-    include '**/internal/AtomicFileTest.class', '**/raft/InterruptionTest.class', '**/shop/Checkout*Test.class'
+    include '**/internal/AtomicFileTest.class', '**/raft/InterruptionTest.class', '**/registry/Checkout*Test.class'
     include '**/raft/MembershipTest.class', '**/raft/LiveGroupTest.class', '**/raft/VotersTest.class'
     include '**/raft/SimulatedNetworkTest.class', '**/raft/SimulationTest.class', '**/raft/VoterRaceTest.class'
-    include '**/shop/ShopTelemetryTest.class', '**/shop/HostMetricsTest.class'
-    include '**/shop/HintTest.class', '**/shop/Probe*Test.class'
-    include '**/shop/PlacementTest.class', '**/shop/RaftFleetTest.class', '**/shop/SpareSlotsTest.class'
-    include '**/shop/LearnerDiskTest.class', '**/shop/VoterMoveTest.class', '**/shop/FleetRunTest.class'
-    include '**/shop/ApprovedPlanTest.class', '**/shop/MoveJournalTest.class', '**/shop/MoveReviewTest.class'
-    include '**/shop/FleetRestartTest.class', '**/transport/*Test.class', '**/swim/*Test.class'
+    include '**/registry/RegistryTelemetryTest.class', '**/registry/HostMetricsTest.class'
+    include '**/registry/HintTest.class', '**/registry/Probe*Test.class'
+    include '**/registry/PlacementTest.class', '**/registry/RaftFleetTest.class', '**/registry/SpareSlotsTest.class'
+    include '**/registry/LearnerDiskTest.class', '**/registry/VoterMoveTest.class', '**/registry/FleetRunTest.class'
+    include '**/registry/ApprovedPlanTest.class', '**/registry/MoveJournalTest.class', '**/registry/MoveReviewTest.class'
+    include '**/registry/FleetRestartTest.class', '**/transport/*Test.class', '**/swim/*Test.class'
 
     doFirst {
         def classes = zipTree(shadowJar.archiveFile).matching {

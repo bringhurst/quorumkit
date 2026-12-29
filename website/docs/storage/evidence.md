@@ -90,7 +90,7 @@ records separate from service telemetry.
 [commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/AtomicCommit/History/Replicated.lean
 [selection]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Selection.lean
 [repair]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/History/Repair.lean
-[fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/FleetRestartTest.java
+[fleet]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/FleetRestartTest.java
 [exchange]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/History/Exchange.lean
 [stream]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Stream.lean
 [orders]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Orders.lean

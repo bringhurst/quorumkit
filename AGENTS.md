@@ -564,7 +564,7 @@ proof connects its rules to the caller's contract.
   choice in `InboxTest` when changing a wire header or packet kind.
   Keep the native decoder responsible for admitting every packet.
   Coordination uses Raft. `PackageTest` checks compiled dependencies.
-- `api/java/examples/org/quorumkit/shop/Checkout.java` borrows a sign, a book
+- `api/java/examples/org/quorumkit/registry/Checkout.java` borrows a sign, a book
   and a printer. Pass one deadline through all three. Keep protocol imports
   in `Cashiers.java` and check both providers in `CheckoutTest`.
 - `Placement.java` in the same shop plans a drain or repair from saved
@@ -610,21 +610,21 @@ proof connects its rules to the caller's contract.
 - `org.quorumkit.internal.PacketSchedule` orders simulated packets for
   ABD and Paxos. Give each group a clock and a delay stream. Leave disk
   state, retries and the meaning of a receipt with the protocol.
-  Run `shop.HintTest` to put a till and a sign on the same links.
-  `raft.ShopClock` puts test events on the voters' timeline. `ShopLinks`
+  Run `registry.HintTest` to put a till and a sign on the same links.
+  `raft.ProbeClock` puts test events on the voters' timeline. `ProbeLinks`
   gives a suspect route five extra milliseconds per packet. Repeated
   misses share one 100 ms window. Check both trips of the read and
   the votes behind each sale.
-  With `-Pswim=true`, `shop.ProbeNetwork` runs one detector per desk.
+  With `-Pswim=true`, `registry.ProbeNetwork` runs one detector per desk.
   Keep its packet queue and rate limits separate from the voters.
-  Run `shop.ProbeTest` to fill the queue during a Raft write and
+  Run `registry.ProbeTest` to fill the queue during a Raft write and
   compare the printer's receipt and restart time with a quiet run.
-  `shop.ProbeLog` counts each observer's own missed probes. Start a new
-  log when the roster changes. Run `shop.ProbeFleetTest` to cut power
+  `registry.ProbeLog` counts each observer's own missed probes. Start a new
+  log when the roster changes. Run `registry.ProbeFleetTest` to cut power
   to three voters and let C answer during a move. Check the [power cut
   trace](website/docs/java/power-cut.md) with `./test-guide.sh`.
-  `shop.PrinterDirectory` matches each warning to a registration's
-  creation version in one tree. Run `shop.ProbePrinterTest` to share
+  `registry.PrinterDirectory` matches each warning to a registration's
+  creation version in one tree. Run `registry.ProbePrinterTest` to share
   an address and follow Ada's lock through a Raft election.
 
 ## Require hybrid post-quantum cryptography
@@ -776,7 +776,7 @@ both readers with [the same predictions](api/cpp/examples/observability/calls.tx
 Keep OpenTelemetry in the examples. Give each Raft chart a stable peer
 alias. Copy one view per sample and subtract unsigned log positions
 before fitting the lag on the chart. Check [the same four gauges](api/cpp/examples/observability/raft.txt)
-in `observe_indexes` and `ShopTelemetryTest`. Run `observe_groups`
+in `observe_indexes` and `RegistryTelemetryTest`. Run `observe_groups`
 with two voters named `a`. Check both charts through a restart.
 Count waiting packets in each Paxos input queue from one view.
 After closing a gauge, check the next collection for stale points.

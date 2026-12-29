@@ -104,7 +104,7 @@ void Report(std::array<Depth, 2> samples, std::array<const char*, 2> predictions
   shop::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
 
-  auto meter = provider.GetMeter("org.quorumkit.shop");
+  auto meter = provider.GetMeter("org.quorumkit.registry");
   auto depth = meter->CreateInt64ObservableGauge("ExampleApplication.QuorumKit.QueueDepth", "", "{packet}");
   depth->AddCallback(Observe, &latest);
 

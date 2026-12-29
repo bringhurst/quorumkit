@@ -114,7 +114,7 @@ void CheckHighIndexes(const char* prediction) {
   auto reader = std::make_shared<shop::Reader>();
   shop::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
-  auto meter = provider.GetMeter("org.quorumkit.shop");
+  auto meter = provider.GetMeter("org.quorumkit.registry");
   const auto gauges = Observe<Peer::kCounter>(*meter, sample);
   reader->Check(prediction);
 }
@@ -166,7 +166,7 @@ void CheckGroups(Sample first, std::array<Sample, 2> gifts, Sample back, const c
   auto reader = std::make_shared<shop::Reader>();
   shop::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
-  auto meter = provider.GetMeter("org.quorumkit.shop");
+  auto meter = provider.GetMeter("org.quorumkit.registry");
 
   {
     auto latest = gifts.front();
@@ -204,7 +204,7 @@ bool Publish(const std::array<Sample, 2>& samples, std::ostream& metrics, std::o
 
   otel::sdk::trace::TracerProvider traces(std::make_unique<otel::sdk::trace::SimpleSpanProcessor>(
       otel::exporter::trace::OStreamSpanExporterFactory::Create(spans)));
-  const auto meter = meters.GetMeter("org.quorumkit.shop");
+  const auto meter = meters.GetMeter("org.quorumkit.registry");
   const auto tracer = traces.GetTracer("quorumkit");
   const auto logger = spdlog::stderr_logger_mt("quorumkit");
 

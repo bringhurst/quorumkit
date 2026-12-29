@@ -149,7 +149,7 @@ void Measure() {
   shop::sdk::MeterProvider provider;
   provider.AddMetricReader(reader);
 
-  auto meter = provider.GetMeter("org.quorumkit.shop");
+  auto meter = provider.GetMeter("org.quorumkit.registry");
   CheckoutMetrics calls(*meter);
   shop::HostMetrics reporter(*meter);
 

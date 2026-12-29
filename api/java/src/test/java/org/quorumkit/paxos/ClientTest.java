@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Timeout;
 import org.quorumkit.abd.Abd;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
-import org.quorumkit.shop.Till;
-import org.quorumkit.shop.Till.Order;
-import org.quorumkit.shop.Till.Receipt;
+import org.quorumkit.registry.Till;
+import org.quorumkit.registry.Till.Order;
+import org.quorumkit.registry.Till.Receipt;
 import org.quorumkit.transport.Transport;
 
 @NullMarked

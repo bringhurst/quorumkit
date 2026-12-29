@@ -34,7 +34,7 @@ import org.quorumkit.coordination.Coordination;
 import org.quorumkit.coordination.Tree;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.raft.Simulation;
-import org.quorumkit.shop.PrinterDirectory;
+import org.quorumkit.registry.PrinterDirectory;
 import org.quorumkit.swim.Report;
 import org.quorumkit.swim.Report.Health;
 import org.quorumkit.swim.Swim;
@@ -107,7 +107,7 @@ ping for 47](./reuse-port.md) when 88 starts listening on that port.
 Leave Ada's job in flight and crash the Raft leader:
 
 ```sh
-./gradlew test -Pswim=true --tests org.quorumkit.shop.ProbePrinterTest
+./gradlew test -Pswim=true --tests org.quorumkit.registry.ProbePrinterTest
 ```
 
 In [the test][test], the first sweep in the new term starts a fresh
@@ -124,5 +124,5 @@ tries to create `/page` in a transaction that checks the version of
 version and creates `/page` with the name `Shirley`.
 [Move Ada's job up one step](../recipes/fenced-work.md). Can it still land?
 
-[directory]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/PrinterDirectory.java
-[test]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/ProbePrinterTest.java
+[directory]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/PrinterDirectory.java
+[test]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/ProbePrinterTest.java

@@ -229,7 +229,7 @@ int main(int argc, char** argv) {
     auto reader = std::make_shared<shop::Reader>();
     shop::sdk::MeterProvider provider;
     provider.AddMetricReader(reader);
-    auto meter = provider.GetMeter("org.quorumkit.shop");
+    auto meter = provider.GetMeter("org.quorumkit.registry");
 
     // Charge a quarter second per call. The simulation has its own clock.
     CheckoutMetrics::Clock::time_point now;
