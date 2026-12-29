@@ -49,6 +49,12 @@ def canJoin (a b c d : UInt64) : Bool :=
 @[export quorumkit_lean_ring_width]
 def width (start stop : UInt64) : UInt64 := stop - start
 
+/-- A directory edit can only halve a row or reverse that split. Compare
+both outside ends and the shared cut before comparing the two widths. -/
+@[export quorumkit_lean_ring_halves]
+def halves (start stop a b c d : UInt64) : Bool :=
+  start == a && b == c && stop == d && canSplit start stop c && width a b == width c d
+
 /-- The caller checks the index and the high bit. Compute the next cut
 before converting it back to a word, even at index `UINT64_MAX`. -/
 @[export quorumkit_lean_ring_cut]
