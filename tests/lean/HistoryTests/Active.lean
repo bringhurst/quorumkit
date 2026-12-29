@@ -1,7 +1,7 @@
 import QuorumKit.SegmentedLog.History.Active
 
 /-!
-# Which ACK lets Ada print the seventh receipt?
+# Which ACK lets Alice print the seventh receipt?
 
 Let C fall one record behind A and B. A duplicate from B and an ACK
 from the previous segment should both leave the count at six.

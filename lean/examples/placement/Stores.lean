@@ -23,6 +23,8 @@ def main : IO Unit := do
     let mut writers := []
     let mut copies := []
 
+    -- Start every draw with the same free space. This measures the ranking
+    -- without letting an earlier placement fill the busiest disk.
     for group in List.range 256 do
       let score := rank (draw group) weighted
       let .ok (writer :: rest) := select ⟨3, 3, 3, 8⟩ pool score

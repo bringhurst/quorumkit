@@ -2,7 +2,7 @@
 # Have all three disks saved Steve?
 
 A and B have seven records. C has six. Try a second ACK from A.
-The shop can still hand out only six receipts. Record seven has
+The writer can issue only six receipts. Record seven has
 index six in this segment.
 
 See Calder et al., Windows Azure Storage, §4.3, on append and seal.

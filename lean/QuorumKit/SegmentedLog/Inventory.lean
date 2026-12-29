@@ -3,9 +3,9 @@ import QuorumKit.SegmentedLog.Directory
 /-!
 # Can C throw away its extra record?
 
-A and B sealed two sales. C returns with three. Check the committed
+A and B sealed two records. C returns with three. Check the committed
 seal and the first two records before trimming C. A store with just
-one sale needs a copy from a good disk. Silence tells us nothing.
+one record needs a copy from a good disk. Silence tells us nothing.
 
 See Calder et al., Windows Azure Storage, §4.3 on sealing and repair.
 The directory orders changes to one sealed segment. The host checks

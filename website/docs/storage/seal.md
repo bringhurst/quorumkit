@@ -5,9 +5,12 @@ description: Lose two disks and follow the last receipt across a segment seal an
 
 # Can C close the book on its own?
 
-Ada has receipt six. A and B saved Bo's sale at index six. C still
-has that record in memory. Both links to A and B fail. Which records
-can Bo find after the shop closes this segment?
+Alice has the sixth receipt. The north office and the front desk,
+A and B, have saved Bob's fee at index 6, the seventh record. At the
+ferry office it sits in C's memory. Both links to shore fail.
+
+Only C can report a length. The ferry still has power. Would you
+give Bob a receipt?
 
 A segment has one writer and a fixed list of copies. A **seal** fixes
 the final list of records. The metadata group can use C's report to
@@ -37,14 +40,15 @@ sealed 7, next offset 31, late append false
 ```
 
 The first six records occupy offsets 24 through 29. Only the last
-run gives Bo a receipt before the seal. His sale also survives in
-the middle run. A missing reply leaves him unsure what happened.
+run lets the writer issue Bob's receipt before the seal. In the
+middle run C saves the fee as it closes. Bob gets no early receipt
+in either of the first two runs. Only one of them keeps his fee.
 
 ## Why wait for every disk?
 
 [The writer](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Active.lean)
 keeps each disk's highest durable count. The smallest count tells the
-shop how many receipts it can give out. Sending A's ACK twice cannot
+writer how many receipts it can issue. Sending A's ACK twice cannot
 raise C's count. `committed_iff` in the [active log proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Active.lean)
 checks all the copies, including the writer's.
 
@@ -67,13 +71,13 @@ cannot change the length or pick another successor. The
 [read proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Directory.lean)
 follows an acknowledged prefix to any verified replacement. A sealed
 read stops at the chosen length. `localTail` can show an old or pending
-sale. `freshTail` needs a host read barrier covering the current entry
+charge. `freshTail` needs a host read barrier covering the current entry
 and writer count, plus a disk that has caught up.
 
 ## Could a late save hide an early receipt?
 
 Run `lake build HistoryTests.AppendReceipts`. Give each reader the same
-seven sales at the end of the run. In the [first run](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/AppendReceipts.lean),
+seven charges at the end of the run. In the [first run](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/AppendReceipts.lean),
 C's seventh ACK reaches the writer before issue. In the second it arrives
 later. All three lists pass the prefix check. `checkIssue` names copy 3
 and its count of 6 in the second run. Mark a gap in the ACK tape and it
@@ -97,7 +101,7 @@ python3 -B tests/simulation/storage/segment.py --replay tests/simulation/storage
 The [scheduler](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.py)
 starts with record 41 on three disks and 42 in flight. A and B save
 on delivery. C stages and flushes separately. Try one crash at C and
-one duplicate of its first ACK. Check every prefix, including orders
+one duplicate of its first ACK. Check every prefix, including schedules
 that never finish. A terminal has no delivery left. Depth counts the
 longest shortest path to a state.
 
@@ -110,10 +114,13 @@ longest shortest path to a state.
 Read [the short runs](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/seal.case).
 Uppercase letters deliver the append. Lowercase letters deliver ACKs.
 In `two`, A and B give a receipt and C seals just 41. In `early`, C
-reports 41, then saves 42. All three ACKs arrive. Both runs leave Bo
+reports 41, then saves 42. All three ACKs arrive. Both runs leave Bob
 with a receipt past the seal. The full run checks 10,884 observations
 and finds 112 failures across the two weaker rules.
 
 Progress during a failure needs a live metadata quorum, a stable
 leader, delivery from at least one intact disk and space for a new
 set of copies. No timeout can produce a seal.
+
+[Find room for three copies](stores.md). The north office has two
+empty disks. Can it use both?

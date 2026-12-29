@@ -2,7 +2,7 @@ import QuorumKit.HistoryChecks.ReplicatedLog
 import QuorumKit.SegmentedLog.Directory
 
 /-!
-# Can the shop promise record seven?
+# Can the writer give Bob the seventh receipt?
 
 A and B have it. Let C be the only disk to answer the seal request.
 Change the order of one flush and a restart. Predict the next offset.
@@ -25,7 +25,7 @@ private def roll (disk : Disk segment 3 Nat) : IO Unit := do
 
   -- The new coordinator gets just the directory entry from the voter.
   let .sealed records (some next) := saved.apply segment segment (.roll 2 [2, 3, 4])
-    | throw (IO.userError "waiting for evidence")
+    | throw (IO.userError "waiting for the seal")
   let active := writer.issued.take heard.committed
   let conflict := QuorumKit.HistoryChecks.ReplicatedLog.check [⟨1, active⟩, ⟨3, records⟩]
   if conflict.isSome then throw (IO.userError "readers disagree")
@@ -37,6 +37,8 @@ def main : IO Unit := do
   let last : Disk segment 3 Nat := { saved := List.range 6 }
   let some pending := last.stage 1 ⟨segment, 6, 6⟩ | throw (IO.userError "gap")
 
+  -- A crash loses the queue. Without the crash, freeze drains it. Only the
+  -- last run lets C acknowledge the seventh record before the seal begins.
   roll pending.recover
   roll pending
   roll pending.flush.recover

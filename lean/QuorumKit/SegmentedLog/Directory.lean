@@ -54,7 +54,7 @@ def Entry.apply [DecidableEq Value] (entry : Entry Value) (segment expected : Se
 
 variable {segment : Segment} {peer : Nat}
 
-/-- The local tail can include uncommitted records or miss a recent sale. -/
+/-- The local tail can include uncommitted records or miss a recent charge. -/
 def Disk.localTail (disk : Disk segment peer Value) : List Value := disk.saved
 
 /-- Use one read barrier for the current entry and the writer's committed
