@@ -7,6 +7,17 @@ name = "QuorumKit"
 srcDir = "lean"
 defaultFacets = ["static"]
 
+# The offline checker shares the runtime. Only its executable rules go here.
+[[lean_lib]]
+name = "HistoryNative"
+srcDir = "lean"
+roots = ["QuorumKit.HistoryChecks"]
+globs = [
+  "QuorumKit.HistoryChecks.ReplicatedLog",
+  "QuorumKit.HistoryChecks.Native",
+]
+defaultFacets = ["static"]
+
 # Ring operations need the range and partition rules alone.
 [[lean_lib]]
 name = "ShardingNative"
