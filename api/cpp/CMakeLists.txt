@@ -16,6 +16,16 @@ target_include_directories(quorumkit_abd PUBLIC
 target_link_libraries(quorumkit_abd PUBLIC QuorumKit::AbdC)
 add_library(QuorumKit::Abd ALIAS quorumkit_abd)
 
+add_library(quorumkit_sharding INTERFACE)
+set_target_properties(quorumkit_sharding PROPERTIES EXPORT_NAME Sharding)
+target_compile_features(quorumkit_sharding INTERFACE cxx_std_20)
+target_include_directories(quorumkit_sharding INTERFACE
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+)
+target_link_libraries(quorumkit_sharding INTERFACE QuorumKit::ShardingC)
+add_library(QuorumKit::Sharding ALIAS quorumkit_sharding)
+
 if(TARGET QuorumKit::SwimC)
   add_library(quorumkit_swim INTERFACE)
   set_target_properties(quorumkit_swim PROPERTIES EXPORT_NAME Swim)
@@ -149,7 +159,7 @@ if(QUORUMKIT_INSTALL)
 
   install(TARGETS ${simulators} EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(TARGETS quorumkit_cpp quorumkit_core quorumkit_abd quorumkit_paxos
-                  quorumkit_fast_paxos quorumkit_ring_paxos
+                  quorumkit_fast_paxos quorumkit_ring_paxos quorumkit_sharding
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
           PATTERN "bpcon" EXCLUDE PATTERN "raft/peer.hpp" EXCLUDE PATTERN "swim.hpp" EXCLUDE)

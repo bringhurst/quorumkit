@@ -24,6 +24,10 @@ target_compile_features(installed_sharding_c PRIVATE c_std_11)
 target_link_libraries(installed_sharding_c PRIVATE QuorumKit::ShardingC)
 add_test(NAME installed_sharding_c COMMAND installed_sharding_c)
 
+add_executable(installed_sharding_cpp ../cpp/sharding/ring.cpp)
+target_link_libraries(installed_sharding_cpp PRIVATE QuorumKit::Sharding)
+add_test(NAME installed_sharding_cpp COMMAND installed_sharding_cpp)
+
 add_executable(installed_c ../c/raft/vote_smoke.c)
 set_target_properties(installed_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
@@ -119,7 +123,7 @@ target_link_libraries(installed_shop PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_shop COMMAND installed_shop)
 set_tests_properties(installed_shop PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bo reads: Steve")
 
-set(installed_tests vote correction_c correction_cpp installed_c installed_sharding_c
+set(installed_tests vote correction_c correction_cpp installed_c installed_sharding_c installed_sharding_cpp
     installed_abd_c installed_abd_peer installed_abd installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
     installed_ring_c installed_ring_cpp
