@@ -19,7 +19,9 @@ async def view(leader: asyncio.subprocess.Process, expected: str) -> int:
     return int(term)
 
 
-async def receipt(leader: asyncio.subprocess.Process, term: int, index: int) -> None:
+async def receipt(
+    leader: asyncio.subprocess.Process, term: int, index: int
+) -> None:
     line = await report("a", leader)
     assert line == f"registry {term} {index}", line
 
@@ -27,7 +29,9 @@ async def receipt(leader: asyncio.subprocess.Process, term: int, index: int) -> 
 async def resize(root: Path, programs: dict[str, list[str]]) -> None:
     growing = root / "growing"
     growing.touch()
-    commands = {peer: [*command, str(growing)] for peer, command in programs.items()}
+    commands = {
+        peer: [*command, str(growing)] for peer, command in programs.items()
+    }
     async with launch(commands, root) as voters:
         # Each promotion writes a joint entry and a final entry (Raft §6).
         a = voters["a"]
@@ -86,7 +90,9 @@ async def main(sdk: Path) -> None:
     languages = list(commands)
     for _ in commands:
         print("Leader to last learner:", *languages, flush=True)
-        programs = dict(zip(PEERS, (commands[name] for name in languages), strict=True))
+        programs = dict(
+            zip(PEERS, (commands[name] for name in languages), strict=True)
+        )
         with TemporaryDirectory(prefix="Raft resize ") as directory:
             root = Path(directory)
             enroll(root, PEERS)

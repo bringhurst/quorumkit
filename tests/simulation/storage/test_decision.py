@@ -3,6 +3,8 @@
 import itertools
 import subprocess
 from collections import defaultdict
+from dataclasses import dataclass
+from functools import partial
 
 import pytest
 from search import ROOT, compare
@@ -10,28 +12,39 @@ from search import ROOT, compare
 PROGRAM = "lean/examples/atomic-commit/Decision.lean"
 
 
-def observe(lines):
+def compare_event(context: str, found: object, want: object) -> None:
+    if found != want:
+        raise ValueError(f"{context}: expected {want}, got {found}")
+
+
+@dataclass
+class Acceptor:
+    promise: str | None = None
+    accepted: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class Recovery:
+    east: tuple[str, str] | None
+    decision: str
+
+
+def observe(lines: list[str]) -> Recovery:
     kind, west, schedule = lines[0].split()
     votes = {"7": west, "8": "yes"}
     expected = "commit" if west == "yes" else "abort"
     slots = votes if kind == "each" else {"0": expected}
     prepared = {}
-    learned = {}
-    disk = {}
-    promises = {}
-    inbox = defaultdict(set)
-    pending = None
+    learned: dict[str, str] = {}
+    disks: dict[tuple[str, str], Acceptor] = defaultdict(Acceptor)
+    inbox: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    pending: tuple[str, ...] | None = None
     decision = None
     east = None
     ballot = "1"
 
-    def check(found, want):
-        if found != want:
-            raise ValueError(
-                f"{lines[0]}, line {index} {line}: expected {want}, got {found}"
-            )
-
     for index, line in enumerate(lines[1:], 2):
+        check = partial(compare_event, f"{lines[0]}, line {index} {line}")
         match line.split():
             case ["save", "vote", group, value]:
                 check(value, votes[group])
@@ -45,10 +58,11 @@ def observe(lines):
                 decision = value
             case ["save", "promise", slot, peer]:
                 check(ballot, "2")
-                promises[slot, peer] = ballot
+                disks[slot, peer].promise = ballot
             case ["send", "promise", slot, peer, prior]:
-                check(promises.get((slot, peer)), ballot)
-                check(disk.get((slot, peer), (None, "empty"))[1], prior)
+                disk = disks[slot, peer]
+                check(disk.promise, ballot)
+                check(disk.accepted[1] if disk.accepted else "empty", prior)
                 inbox["promise", slot, prior].add(peer)
             case ["send", "accept", slot, peer, number, value]:
                 check(number, ballot)
@@ -63,10 +77,10 @@ def observe(lines):
                 pending = slot, peer, number, value
             case ["save", "accepted", slot, peer, number, value]:
                 check((slot, peer, number, value), pending)
-                disk[slot, peer] = number, value
+                disks[slot, peer].accepted = number, value
                 pending = None
             case ["send", "accepted", slot, peer, number, value]:
-                check(disk.get((slot, peer)), (number, value))
+                check(disks[slot, peer].accepted, (number, value))
                 inbox[number, slot, value].add(peer)
             case ["send", "tell", group, value]:
                 check(value, expected)
@@ -101,12 +115,12 @@ def observe(lines):
             case _:
                 raise ValueError(line)
 
-    check(learned, {"7": expected, "8": expected})
-    check(east is not None, schedule == "crash")
-    return east, learned["8"]
+    compare_event(lines[0], learned, {"7": expected, "8": expected})
+    compare_event(lines[0], east is not None, schedule == "crash")
+    return Recovery(east, learned["8"])
 
 
-def test_recovery():
+def test_recovery() -> None:
     command = [
         "lake",
         "env",
@@ -120,7 +134,7 @@ def test_recovery():
     replay = subprocess.check_output(command, cwd=ROOT, text=True)
     compare(log.splitlines(), replay.splitlines())
 
-    cuts = defaultdict(dict)
+    cuts: dict[str, dict[str, Recovery]] = defaultdict(dict)
     runs = ("\n" + log).split("\nstart ")[1:]
     titles = itertools.product(
         ("live", "crash"), ("yes", "no"), ("two", "one", "each")
@@ -128,16 +142,18 @@ def test_recovery():
     for run, (cut, vote, kind) in zip(runs, titles, strict=True):
         lines = run.splitlines()
         assert lines[0] == f"{kind} {vote} {cut}"
-        local, final = observe(lines)
-        if local:
-            cuts[kind][vote] = local, final
+        result = observe(lines)
+        if result.east is not None:
+            cuts[kind][vote] = result
 
         for index, row in enumerate(lines):
             if row.startswith("save accepted "):
                 with pytest.raises(ValueError, match="send accepted"):
                     observe(lines[:index] + lines[index + 1 :])
 
+    # East sees the same local state under two different outcomes.
+    # Recovery needs another participant's durable evidence.
     for pair in cuts.values():
-        assert pair["yes"][0] == pair["no"][0]
-        for guess in ("commit", "abort"):
-            assert sum(answer != guess for _, answer in pair.values()) == 1
+        assert pair["yes"].east == pair["no"].east
+        assert pair["yes"].decision == "commit"
+        assert pair["no"].decision == "abort"

@@ -9,7 +9,7 @@ from streams import replay
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_disconnect():
+def test_disconnect() -> None:
     trace = subprocess.check_output(
         [
             "lake",
@@ -37,7 +37,7 @@ def test_disconnect():
     )
 
 
-def test_exempt_stream_counts():
+def test_exempt_stream_counts() -> None:
     lines = [
         "policy A 1 2",
         "request A 7 11 1 present",
@@ -53,7 +53,7 @@ def test_exempt_stream_counts():
     assert replay(lines + ["gap"]) == "missing: line 5"
 
 
-def test_policy_change_preserves_open_streams():
+def test_policy_change_preserves_open_streams() -> None:
     lines = [
         "policy A 2 1",
         "request A 7 10 2 present",

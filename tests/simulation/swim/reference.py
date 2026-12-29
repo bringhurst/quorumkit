@@ -39,7 +39,7 @@ class Report(NamedTuple):
     version: int
     state: int
 
-    def __str__(self) -> str:
+    def trace(self) -> str:
         name = ("alive", "suspect", "dead")[self.state]
         return f"{self.subject}:{self.version}:{name}"
 
@@ -53,7 +53,7 @@ class Probe(NamedTuple):
     deadline: int
     version: int
 
-    def __str__(self) -> str:
+    def trace(self) -> str:
         return f"{self.observer}:1:{self.sequence}:{self.subject}"
 
 
@@ -144,7 +144,7 @@ class Network:
             if self.paced:
                 self.score[node] = min(self.score[node] + 1, 8)
 
-        self.log(node, "refute" if node == subject else "see", report)
+        self.log(node, "refute" if node == subject else "see", report.trace())
         self.rows[node][subject] = report
         self.news[node].pop(old, None)
         self.news[node][report] = 0
@@ -242,11 +242,22 @@ class Network:
         action = "drop" if lost else "send"
 
         if kind == "nack":
-            self.log(src, action, number, dst, kind, probe)
+            self.log(src, action, number, dst, kind, probe.trace())
         else:
             raw = packet(src, dst, kind, probe, batch)
             tags = [f"from:{source}" for source in claims.values()]
-            self.log(src, action, number, dst, kind, probe, *batch, *tags, raw)
+            reports = [report.trace() for report in batch]
+            self.log(
+                src,
+                action,
+                number,
+                dst,
+                kind,
+                probe.trace(),
+                *reports,
+                *tags,
+                raw,
+            )
 
         if lost:
             return

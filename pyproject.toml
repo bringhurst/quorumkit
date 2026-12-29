@@ -3,9 +3,47 @@ members = ["api/python"]
 
 [dependency-groups]
 test = ["pytest>=9,<10"]
-dev = [{include-group = "test"}]
+types = ["mypy>=2.5,<3", "ty>=1.5,<2"]
+dev = [
+  {include-group = "test"},
+  {include-group = "types"},
+  "black>=26,<27",
+  "isort>=9,<10",
+  "ruff>=0.17,<0.18",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["api/python/tests", "tests/simulation/storage"]
 addopts = "--strict-config --strict-markers"
 filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 80
+target-version = "py311"
+src = ["api/python/src"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "I", "UP"]
+
+[tool.black]
+line-length = 80
+target-version = ["py311"]
+
+[tool.isort]
+profile = "black"
+line_length = 80
+known_first_party = ["quorumkit"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["api/python", "tests"]
+
+[tool.ty.rules]
+all = "error"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["api/python/src", "api/python/examples", "api/python/tests", "tests"]

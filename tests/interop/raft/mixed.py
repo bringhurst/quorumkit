@@ -27,7 +27,9 @@ async def main(sdk: Path, consumer: Path) -> None:
 
     for languages in combinations(voters, 3):
         print(*languages, flush=True)
-        programs = dict(zip(PEERS, (voters[name] for name in languages), strict=True))
+        programs = dict(
+            zip(PEERS, (voters[name] for name in languages), strict=True)
+        )
         with TemporaryDirectory(prefix="Raft voters ") as directory:
             root = Path(directory)
             enroll(root)

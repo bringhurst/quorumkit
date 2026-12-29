@@ -1,15 +1,15 @@
 """Change one observation at a time and replay the district without a voter."""
 
 import subprocess
-import tempfile
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
 from district import HOSTS, SAVED, compare, metrics
-from replay import CHECKER, ROOT, recording, replay
+from replay import CHECKER, ROOT, Event, copies, recording, replay, report
 
 
-def test_six_views():
+def test_six_views() -> None:
     paths = [
         SAVED / host / f"{view}.case"
         for host in HOSTS
@@ -19,33 +19,48 @@ def test_six_views():
         assert header == f"registry2 {path.parent.name} {path.stem}"
         compare(path, SAVED / "model" / path.name)
         if path.stem == "operator":
-            assert set(checks.values()) == {"pass"}, checks
+            assert set(asdict(checks).values()) == {"pass"}, checks
             assert (
                 metrics(path) == "reply ticks [10, 2, 10], resume 99 ticks, "
                 "18 disk saves, 31 repair bytes"
             )
             continue
 
-        assert checks.pop("receipts") == "pass"
-        assert checks.pop("lists") == "pass"
-        for claim, result in checks.items():
-            assert result.startswith("missing"), claim
+        assert checks.receipts == "pass"
+        assert checks.lists == "pass"
+        for claim, result in asdict(checks).items():
+            if claim not in ("receipts", "lists"):
+                assert result.startswith("missing"), claim
 
 
-def test_changed_fact():
+def test_inventory_must_follow_the_last_change() -> None:
+    _, events = recording(SAVED / "model/operator.case")
+
+    # Report disk 1 in revision 1, before the retirement in revision 2.
+    # It still holds the same bytes when the delete arrives.
+    retire, inventory = events[96:98]
+    assert retire.fields[5:] == ["retire", "7", "3", "2"]
+    assert inventory.fields[:3] == ["7", "2", "1"]
+    events[96] = Event(97, "inventory", ["7", "1", *inventory.fields[2:]])
+    events[97] = replace(retire, tick=98)
+
+    assert report(copies, events) == "missing tick 101 inventory 1"
+
+
+def test_changed_fact(tmp_path: Path) -> None:
     header, *lines = (
         (SAVED / "model/operator.case").read_text(encoding="utf-8").splitlines()
     )
     tape = [line.split(" ", 1)[1] for line in lines]
 
     # Keep the recorder's sequence contiguous when changing a delivery.
-    def move(event, before):
+    def move(event: str, before: str) -> list[str]:
         changed = tape.copy()
         changed.remove(event)
         changed.insert(changed.index(before), event)
         return changed
 
-    def replace(old, new):
+    def replace(old: str, new: str) -> list[str]:
         changed = tape.copy()
         changed[changed.index(old)] = new
         return changed
@@ -56,12 +71,16 @@ def test_changed_fact():
 
     initial = "raft a 1 1 put 7 row 12 4 segment 1 0 0 1 1,2,3"
     merged = "raft a 1 3 put 13 activate 52 segment 3 0 0 1 1,2,4"
-    split = "raft a 1 2 put 10 intent 51 0 7,8,10,11,12 12:4:7:1 12:0:11:2,0:4:12:2"
+    split = (
+        "raft a 1 2 put 10 intent 51 0 7,8,10,11,12 12:4:7:1 12:0:11:2,0:4:12:2"
+    )
     variants = {
         "duplicate": duplicate,
         "delayed": move("reply 41 14 Steve 7 0", "end"),
         "conflict": replace(bob, "reply 42 1 Shirley 7 0"),
-        "stale": move("accept 41 14 7 1 90", "stale coordinator route batch refused"),
+        "stale": move(
+            "accept 41 14 7 1 90", "stale coordinator route batch refused"
+        ),
         "gap": replace("fence 7 1 1 2", "gap fence"),
         "early": move("issue 42 1 Shirley 7 1", "save 3 42 1 Shirley 7 1"),
         "sealed": move("issue 42 1 Shirley 7 1", "raft a 1 6 read 7"),
@@ -95,56 +114,49 @@ def test_changed_fact():
         ),
     }
 
-    with tempfile.TemporaryDirectory() as work:
-        paths = []
-        for name, variant in variants.items():
-            path = Path(work) / name
-            events = [f"{tick} {entry}" for tick, entry in enumerate(variant, 1)]
-            path.write_text("\n".join([header, *events]) + "\n", encoding="utf-8")
-            paths.append(path)
+    paths = []
+    for name, variant in variants.items():
+        path = tmp_path / name
+        events = [f"{tick} {entry}" for tick, entry in enumerate(variant, 1)]
+        path.write_text("\n".join([header, *events]) + "\n", encoding="utf-8")
+        paths.append(path)
 
-        # An unmarked loss also leaves a hole in the operator's tape.
-        dropped = Path(work) / "dropped"
-        dropped.write_text(
-            "\n".join(
-                [
-                    header,
-                    *[line for line in lines if not line.startswith("58 ")],
-                ]
-            ),
-            encoding="utf-8",
-        )
-        paths.append(dropped)
-        checks = {
-            path.name: result
-            for path, (_, result) in zip(paths, replay(paths), strict=True)
-        }
+    # An unmarked loss also leaves a hole in the operator's tape.
+    dropped = tmp_path / "dropped"
+    remaining = [line for line in lines if not line.startswith("58 ")]
+    dropped.write_text("\n".join([header, *remaining]), encoding="utf-8")
+    paths.append(dropped)
 
+    checks = {
+        path.name: result
+        for path, (_, result) in zip(paths, replay(paths), strict=True)
+    }
     for legal in ("duplicate", "delayed"):
-        assert set(checks[legal].values()) == {"pass"}, checks[legal]
+        assert set(asdict(checks[legal]).values()) == {"pass"}, checks[legal]
 
-    assert checks["conflict"]["receipts"] == "fail ticks 42,93 request 42"
-    assert "stale" in checks["stale"]["ownership"]
+    assert checks["conflict"].receipts == "fail ticks 42,93 request 42"
+    assert "stale" in checks["stale"].ownership
     for incomplete in ("gap", "dropped"):
-        assert checks[incomplete]["ownership"] == "missing link at 58"
+        assert checks[incomplete].ownership == "missing link at 58"
 
-    for claim in ("journal", "spares", "copies"):
-        assert checks["dropped"][claim] == "missing source event at 58"
+    gap = checks["dropped"]
+    for result in (gap.journal, gap.spares, gap.copies):
+        assert result == "missing source event at 58"
 
-    assert checks["early"]["issue"] == "fail tick 39 disk 3 length 1"
-    assert checks["missing"]["issue"] == "missing ACK at 42"
-    assert checks["unseen"]["issue"] == "missing issue at 32"
-    assert checks["sealed"]["issue"] == "fail tick 61 issue after seal"
-    assert checks["suffix"]["receipts"] == "fail ticks 160,161 request 42"
+    assert checks["early"].issue == "fail tick 39 disk 3 length 1"
+    assert checks["missing"].issue == "missing ACK at 42"
+    assert checks["unseen"].issue == "missing issue at 32"
+    assert checks["sealed"].issue == "fail tick 61 issue after seal"
+    assert checks["suffix"].receipts == "fail ticks 160,161 request 42"
     for name in ("early", "missing"):
-        assert checks[name]["lists"] == "pass"
+        assert checks[name].lists == "pass"
 
-    assert checks["wrong"]["lists"] == "fail ticks 159,160 log 7 offset 1"
-    assert checks["wrong"]["receipts"].startswith("fail")
-    assert checks["lineage"]["lineage"] == "fail tick 136 key 1"
-    assert checks["reuse"]["receipts"] == "fail tick 147 request 41 reused"
-    assert checks["disk"]["journal"] == "fail tick 41 wrong charge on disk 3"
-    assert checks["roster"]["journal"] == "fail tick 74 incomplete prepare roster"
+    assert checks["wrong"].lists == "fail ticks 159,160 log 7 offset 1"
+    assert checks["wrong"].receipts.startswith("fail")
+    assert checks["lineage"].lineage == "fail tick 136 key 1"
+    assert checks["reuse"].receipts == "fail tick 147 request 41 reused"
+    assert checks["disk"].journal == "fail tick 41 wrong charge on disk 3"
+    assert checks["roster"].journal == "fail tick 74 incomplete prepare roster"
     for change, problem in {
         "extent": "47 changed extent",
         "neighbor": "47 missing participant",
@@ -157,35 +169,35 @@ def test_changed_fact():
         "duplicate_disk": "134 invalid assignment for log 13",
         "admission": "30 wrong owner for 41",
     }.items():
-        assert checks[change]["journal"] == f"fail tick {problem}"
+        assert checks[change].journal == f"fail tick {problem}"
 
-    assert checks["double"]["spares"] == "fail tick 89 expected busy for 62"
-    assert checks["delete"]["copies"] == "fail tick 101 stale delete"
+    assert checks["double"].spares == "fail tick 89 expected busy for 62"
+    assert checks["delete"].copies == "fail tick 101 stale delete"
 
 
-def test_unusable_tapes():
-    for text in (
-        "registry1 model caller\n1 end",
-        "registry2 model operator\n1 pause 2",
-    ):
-        with tempfile.TemporaryDirectory() as work:
-            path = Path(work) / "bad.case"
-            path.write_text(text, encoding="utf-8")
-            with pytest.raises(ValueError):
-                recording(path)
-            result = subprocess.run(
-                [
-                    "lake",
-                    "env",
-                    "lean",
-                    "-DwarningAsError=true",
-                    "--run",
-                    CHECKER,
-                    path,
-                ],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert result.returncode != 0
+@pytest.mark.parametrize(
+    "text",
+    ["registry1 model caller\n1 end", "registry2 model operator\n1 pause 2"],
+)
+def test_unusable_tapes(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "bad.case"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        recording(path)
+
+    result = subprocess.run(
+        [
+            "lake",
+            "env",
+            "lean",
+            "-DwarningAsError=true",
+            "--run",
+            CHECKER,
+            path,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0

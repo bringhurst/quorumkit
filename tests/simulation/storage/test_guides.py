@@ -11,7 +11,9 @@ GUIDES = ROOT / "website/docs/storage"
 
 
 class TestGuide:
-    def check_output(self, page, command, directory=ROOT):
+    def check_output(
+        self, page: str, command: list[str | Path], directory: Path = ROOT
+    ) -> None:
         text = (GUIDES / page).read_text(encoding="utf-8")
         flags = re.MULTILINE | re.DOTALL
         blocks = re.findall(r"^```text\n(.*?)^```$", text, flags)
@@ -20,14 +22,14 @@ class TestGuide:
         output = subprocess.check_output(command, cwd=directory, text=True)
         assert output == blocks[-1], page
 
-    def test_receipts(self):
+    def test_receipts(self) -> None:
         self.check_output(
             "receipts.md",
             ["python3", "-B", "history.py", "retry.case"],
             Path(__file__).resolve().parent,
         )
 
-    def test_recordings(self):
+    def test_recordings(self) -> None:
         native = ROOT / "tests/simulation/storage/recordings/native"
         self.check_output(
             "recordings.md",
@@ -53,7 +55,7 @@ class TestGuide:
             ("exchange.md", "swim/Exchange"),
         ],
     )
-    def test_lean(self, page, example):
+    def test_lean(self, page: str, example: str) -> None:
         self.check_output(
             page,
             [

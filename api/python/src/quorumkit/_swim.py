@@ -5,6 +5,7 @@ another event succeeds or the detector closes. See quorumkit/swim.h.
 """
 
 import ctypes
+from functools import cache
 
 from quorumkit._native import library
 
@@ -92,9 +93,13 @@ class Step(ctypes.Structure):
     ]
 
 
-# The default SDK can import the module and use its value types.
-available = hasattr(library, "quorumkit_swim_open")
-if available:
+@cache
+def detector() -> ctypes.CDLL:
+    # Value types also work with the default SDK. Resolve the optional
+    # entry points only when the caller asks to open a detector.
+    if not hasattr(library, "quorumkit_swim_open"):
+        raise RuntimeError("Build with -DQUORUMKIT_BUILD_SWIM=ON")
+
     _step = ctypes.POINTER(Step)
     _report = ctypes.POINTER(Report)
 
@@ -139,9 +144,9 @@ if available:
     notice.argtypes = [_handle, _word, _report, _step]
     notice.restype = ctypes.c_int
 
-    _close = library.quorumkit_swim_close
-    _close.argtypes = [_handle]
-    _close.restype = ctypes.c_int
+    library.quorumkit_swim_close.argtypes = [_handle]
+    library.quorumkit_swim_close.restype = ctypes.c_int
+    return library
 
 
 def check(status: int) -> None:
@@ -155,4 +160,4 @@ def check(status: int) -> None:
 
 
 def close(handle: ctypes.c_void_p) -> None:
-    check(_close(handle))
+    check(library.quorumkit_swim_close(handle))

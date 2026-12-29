@@ -6,6 +6,7 @@ The source records each request and answer together in admission order.
 """
 
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,18 +17,29 @@ class Source:
     first_version: int
     connections: dict[int, int] = field(default_factory=dict)
 
-    def answer(self, stream, version, present):
+    def answer(self, stream: int, version: int, present: bool) -> str:
         if not present:
             return "missing"
         if stream in self.connections:
             return "duplicate"
-        if version >= self.first_version and len(self.connections) >= self.limit:
+        if (
+            version >= self.first_version
+            and len(self.connections) >= self.limit
+        ):
             return "busy"
         return "accept"
 
 
-def replay(lines):
-    sources = {}
+@dataclass(frozen=True)
+class Pending:
+    source: str
+    stream: int
+    connection: int
+    expected: str
+
+
+def replay(lines: Iterable[str]) -> str:
+    sources: dict[str, Source] = {}
     pending = None
 
     for number, line in enumerate(lines, 1):
@@ -39,26 +51,27 @@ def replay(lines):
 
         kind, name, *values = fields
         if pending is not None:
-            owner, stream_id, connection, expected = pending
+            key = f"{pending.source}/{pending.stream}"
             if kind not in ("accept", "busy", "missing", "duplicate"):
-                return f"missing: reply for {owner}/{stream_id}"
-            if name != owner or values != [str(stream_id)]:
+                return f"missing: reply for {key}"
+            if name != pending.source or values != [str(pending.stream)]:
                 raise ValueError(f"line {number}: wrong reply")
-            if kind != expected:
-                return (
-                    f"line {number}: {name}/{stream_id} got {kind}, expected {expected}"
-                )
+            if kind != pending.expected:
+                return f"line {number}: {key} got {kind}, expected {pending.expected}"
+
             if kind == "accept":
-                sources[name].connections[stream_id] = connection
+                sources[name].connections[pending.stream] = pending.connection
+
             pending = None
             continue
 
         if kind == "policy":
-            limit, version = map(int, values)
-            if min(limit, version) < 0:
+            limit, first_version = map(int, values)
+            if min(limit, first_version) < 0:
                 raise ValueError(f"line {number}: invalid policy")
-            source = sources.setdefault(name, Source(limit, version))
-            source.limit, source.first_version = limit, version
+
+            source = sources.setdefault(name, Source(limit, first_version))
+            source.limit, source.first_version = limit, first_version
             continue
 
         if name not in sources:
@@ -72,8 +85,10 @@ def replay(lines):
                 version,
                 "present" | "absent" as status,
             ]:
-                answer = source.answer(int(stream), int(version), status == "present")
-                pending = name, int(stream), int(connection), answer
+                answer = source.answer(
+                    int(stream), int(version), status == "present"
+                )
+                pending = Pending(name, int(stream), int(connection), answer)
             case "disconnect", [lost]:
                 source.connections = {
                     stream: connection
@@ -86,7 +101,7 @@ def replay(lines):
                 raise ValueError(f"line {number}: invalid event")
 
     if pending is not None:
-        return f"missing: reply for {pending[0]}/{pending[1]}"
+        return f"missing: reply for {pending.source}/{pending.stream}"
     return "pass"
 
 

@@ -70,11 +70,23 @@ class History:
                 if self.requests.setdefault(number(request), charge) != charge:
                     raise ValueError("request number reused")
 
-            case ["record", request, key, value, group, generation, path, offset]:
+            case [
+                "record",
+                request,
+                key,
+                value,
+                group,
+                generation,
+                path,
+                offset,
+            ]:
                 token = self.key(key)
                 if self.owners.get(token) != (group, number(generation)):
                     raise ValueError("write without authority")
-                if self.requests.get(number(request)) != (token, bytes.fromhex(value)):
+                if self.requests.get(number(request)) != (
+                    token,
+                    bytes.fromhex(value),
+                ):
                     raise ValueError("wrong charge")
 
                 position = number(path), number(offset)
@@ -96,7 +108,10 @@ class History:
                 self.issued[number(request)] = position
 
             case ["reply", request, path, offset]:
-                if self.issued.get(number(request)) != (number(path), number(offset)):
+                if self.issued.get(number(request)) != (
+                    number(path),
+                    number(offset),
+                ):
                     raise ValueError("unknown receipt")
 
                 self.replies += 1
@@ -117,7 +132,9 @@ def check(lines: Iterable[str]) -> History:
         try:
             history.step(line)
         except ValueError as error:
-            raise ValueError(f"line {index}: {error}: {line.rstrip()}") from error
+            raise ValueError(
+                f"line {index}: {error}: {line.rstrip()}"
+            ) from error
 
     return history
 

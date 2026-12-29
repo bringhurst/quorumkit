@@ -72,6 +72,38 @@ To [pass a vote around a ring](../paxos/ring.md#restart-b-in-c), link
 `QuorumKit::RingPaxos`.
 The rest of this page is for the day you're changing the library itself.
 
+## Check the Python code
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
+From the checkout root, run the same checks as GitHub Actions. The first
+command creates `.venv` and installs the versions in `uv.lock`.
+
+```sh
+uv run --locked ruff check api/python tests
+uv run --locked ruff format --check api/python tests
+uv run --locked black --check api/python tests
+uv run --locked isort --check-only api/python tests
+uv run --locked ty check --error-on-warning
+uv run --locked mypy --strict
+```
+
+Use `uv run --locked ruff check --fix api/python tests` to sort imports.
+Run `uv run --locked ruff format api/python tests` to format the code.
+Check the diff. Keep the code readable with both Ruff and Black.
+
+After `./test.sh` builds the storage examples and the scheduler, run the
+history checks. Use the installed SDK above to check the wheel.
+
+```sh
+uv run --locked pytest tests/simulation/storage
+./api/python/test.sh "$HOME/.local/quorumkit/lib"
+```
+
+The wheel run copies the examples outside the checkout. It checks their
+types against the installed package and runs pytest with warnings as
+errors. The live voter and SWIM cases run when the SDK includes those
+libraries. See [the Python guide](../raft/python.md) for the voter setup.
+
 ## Connect two peers over TLS
 
 Who answered Alice's request? A route ties a name to a public certificate.

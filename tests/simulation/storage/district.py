@@ -2,9 +2,11 @@
 
 import subprocess
 import sys
+from collections.abc import Iterator
+from dataclasses import asdict, replace
 from pathlib import Path
 
-from replay import ROOT, recording, replay
+from replay import ROOT, Event, recording, replay
 
 SAVED = Path(__file__).resolve().parent / "recordings"
 OUT = ROOT / ".lake/build/recordings"
@@ -22,20 +24,26 @@ HOSTS = {
 }
 
 
-def compare(path, reference):
+def observations(source: Path) -> Iterator[Event]:
     # Different elections can implement the same journal. The offline
     # check verifies the term and voter change on the actual crash.
-    def observations(source):
-        for event in recording(source)[1]:
-            fields = event.fields[2:] if event.kind == "raft" else event.fields
-            yield event.tick, event.kind, fields
+    _, events = recording(source)
+    for event in events:
+        if event.kind == "raft":
+            event = replace(event, fields=event.fields[2:])
 
-    for got, expected in zip(observations(path), observations(reference), strict=True):
+        yield event
+
+
+def compare(path: Path, reference: Path) -> None:
+    for got, expected in zip(
+        observations(path), observations(reference), strict=True
+    ):
         if got != expected:
             raise ValueError(f"{path}: expected {expected}, got {got}")
 
 
-def metrics(path):
+def metrics(path: Path) -> str:
     _, events = recording(path)
     started = {}
     saves = 0
@@ -43,6 +51,7 @@ def metrics(path):
     moved = 0
     frozen = None
     resumed = None
+
     for event in events:
         if event.kind == "call":
             started[event.fields[0]] = event.tick
@@ -57,15 +66,17 @@ def metrics(path):
             saves += 1
         elif event.kind in ("save", "suffix", "fence", "trim"):
             saves += 1
+
     if frozen is None or resumed is None:
         raise ValueError("no handoff")
+
     return (
         f"reply ticks {latency}, resume {resumed - frozen} ticks, "
         f"{saves} disk saves, {moved} repair bytes"
     )
 
 
-def run(host):
+def run(host: str) -> None:
     destination = OUT / host
     command = [
         "lake",
@@ -75,20 +86,28 @@ def run(host):
         "--run",
         "lean/examples/storage/District.lean",
         host,
-        destination,
+        str(destination),
         *HOSTS[host],
     ]
     subprocess.run(command, cwd=ROOT, check=True, timeout=90)
 
-    caller, operator = [destination / f"{view}.case" for view in ("caller", "operator")]
+    caller = destination / "caller.case"
+    operator = destination / "operator.case"
+
     for path in (caller, operator):
         compare(path, SAVED / "model" / path.name)
 
     for scope, results in replay([caller, operator]):
-        for claim, result in results.items():
-            visible = scope.endswith("operator") or claim in ("lists", "receipts")
-            if not (result == "pass" if visible else result.startswith("missing")):
+        for claim, result in asdict(results).items():
+            visible = scope.endswith("operator") or claim in (
+                "lists",
+                "receipts",
+            )
+            if not (
+                result == "pass" if visible else result.startswith("missing")
+            ):
                 raise ValueError(f"{scope}: {claim}: {result}")
+
     print(f"{host}: {metrics(operator)}", flush=True)
 
 

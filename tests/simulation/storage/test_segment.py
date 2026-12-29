@@ -13,7 +13,7 @@ CASE = (
 )
 
 
-def test_all_deliveries():
+def test_all_deliveries() -> None:
     safe = search("all")
     assert CASE[1] in safe
 
@@ -23,7 +23,7 @@ def test_all_deliveries():
         assert first == CASE[index]
 
 
-def test_replay():
+def test_replay() -> None:
     assert replay(CASE) == CASE[2:]
 
     bad = CASE.copy()

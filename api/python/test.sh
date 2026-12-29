@@ -14,19 +14,26 @@ export QUORUMKIT_NATIVE="${library}/libquorumkit_native.${suffix}"
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
-# Install only the test tools from the workspace. The client must come
+# Install pytest and the wheel's dependencies. The client must come
 # from the wheel, even when a developer has an editable install nearby.
-export UV_PROJECT_ENVIRONMENT="${work}/registry"
-uv sync --locked --only-group test --project ../..
+UV_PROJECT_ENVIRONMENT="${work}/registry" uv sync --locked --no-dev --group test \
+  --no-install-workspace --project ../..
 uv build --wheel --out-dir "${work}" .
 
-python="${UV_PROJECT_ENVIRONMENT}/bin/python"
+python="${work}/registry/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
-cp examples/*.py tests/test_*.py ../../tests/interop/raft/voters.py "${work}"
+cp examples/*.py tests/*.py ../../tests/interop/raft/voters.py "${work}"
 
 ../../tests/install/guide.sh python "${work}"
 
+# Check a consumer outside the checkout. The type checkers have their own
+# environment so they can only find the client through the installed wheel.
+UV_PROJECT_ENVIRONMENT="${work}/checks" uv sync --locked --only-group types --project ../..
 cd "${work}"
+examples=(one.py peer.py doors.py printer.py)
+checks/bin/mypy --strict --python-executable "${python}" "${examples[@]}"
+checks/bin/ty check --error all --error-on-warning --python "${python}" "${examples[@]}"
+
 "${python}" -I -Werror -m pytest --strict-markers -v
 
 for program in one outages fees doors; do

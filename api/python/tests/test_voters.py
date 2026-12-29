@@ -7,9 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from quorumkit._native import path
 
 from quorumkit import raft
+from quorumkit._native import path
 
 LAUNCHER = Path(__file__).with_name("voters.py")
 if not LAUNCHER.exists():
@@ -71,7 +71,7 @@ def reopen(local: str, directory: str, keys: str, running: str) -> None:
 
 @pytest.mark.skipif(not (TLS and LIVE), reason="SDK has no Raft over TLS")
 class TestVoter:
-    def launch(self, *args):
+    def launch(self, *args: str) -> subprocess.CompletedProcess[str]:
         with TemporaryDirectory() as root:
             python = [sys.executable, "-I", "-Werror"]
             result = subprocess.run(
@@ -85,7 +85,7 @@ class TestVoter:
             assert list(Path(root).iterdir()) == []
             return result
 
-    def test_reopen(self):
+    def test_reopen(self) -> None:
         result = self.launch(__file__)
         assert result.returncode == 0, result.stderr
         assert result.stdout == "a: Steve\nb: Steve\nc: Steve\n"
@@ -99,7 +99,7 @@ class TestVoter:
             "print('x' * 500000)",
         ],
     )
-    def test_stop_siblings_on_failure(self, failure):
+    def test_stop_siblings_on_failure(self, failure: str) -> None:
         result = self.launch(
             "-c",
             "import sys, threading\n"
@@ -110,7 +110,7 @@ class TestVoter:
         assert "ResourceWarning" not in result.stderr
 
     @pytest.mark.parametrize("failure", ["sys.exit(1)", "print('twice')"])
-    def test_wait_for_clean_exit_after_the_reports(self, failure):
+    def test_wait_for_clean_exit_after_the_reports(self, failure: str) -> None:
         result = self.launch(
             "-c",
             "import sys\n"

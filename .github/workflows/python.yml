@@ -1,0 +1,32 @@
+name: Python
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          python-version: '3.11'
+      - run: uv run --locked ruff check api/python tests
+      - run: uv run --locked ruff format --check api/python tests
+      - run: uv run --locked black --check api/python tests
+      - run: uv run --locked isort --check-only api/python tests
+      - run: uv run --locked ty check --error-on-warning
+      - run: uv run --locked mypy --strict

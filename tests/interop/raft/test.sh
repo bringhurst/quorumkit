@@ -21,7 +21,7 @@ awk '/^```java$/ { print_code = (++example == 2); next }
      print_code' website/docs/java/first-order.md > "${work}/RegistryPeer.java"
 javac -proc:none -cp "${sdk}/quorumkit-all.jar" "${work}/RegistryPeer.java"
 
-uv venv --python '>=3.11' "${work}/env"
+UV_PROJECT_ENVIRONMENT="${work}/env" uv sync --locked --no-dev --no-install-workspace
 uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl

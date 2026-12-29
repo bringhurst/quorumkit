@@ -1,11 +1,19 @@
 """Did the name change before Alice lost contact with the disk?"""
 
+import sys
+
 from quorumkit import abd
+
+if sys.version_info >= (3, 12):
+    from typing import override
+else:
+    from typing_extensions import override
 
 
 class DoorDisk(abd.MemoryStore):
     fail_next = False
 
+    @override
     def save(self, image: abd.Image) -> None:
         # Let the new image reach disk before the caller loses contact.
         super().save(image)

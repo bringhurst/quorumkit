@@ -6,14 +6,13 @@ every prefix. Give only C's report to the metadata service.
 """
 
 import argparse
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from search import compare, explore, run
 
-HEADER = (
-    "segment1 17 2 9 24 writer=1 copies=1,2,3 disks=41/41/41 sent=41,42 heard=1,1,1"
-)
+HEADER = "segment1 17 2 9 24 writer=1 copies=1,2,3 disks=41/41/41 sent=41,42 heard=1,1,1"
 
 
 @dataclass(frozen=True)
@@ -25,11 +24,17 @@ class Schedule:
     reported: bool = False
 
 
-def choices(state, early):
+def choices(state: Schedule, early: bool) -> Iterator[tuple[str, Schedule]]:
     done = state.done
 
-    def take(event, **changes):
-        return event, replace(state, done=done | {event}, **changes)
+    def take(
+        event: str,
+        *,
+        queued: bool = state.queued,
+        durable: bool = state.durable,
+        reported: bool = state.reported,
+    ) -> tuple[str, Schedule]:
+        return event, Schedule(done | {event}, queued, durable, reported)
 
     for disk in "AB":
         if disk not in done:
@@ -53,7 +58,10 @@ def choices(state, early):
     elif "report" not in done:
         saved = state.durable or (state.queued and not early)
         yield take(
-            "report", queued=state.queued and early, durable=saved, reported=saved
+            "report",
+            queued=state.queued and early,
+            durable=saved,
+            reported=saved,
         )
     elif "seal" not in done:
         yield take("seal")
@@ -61,13 +69,15 @@ def choices(state, early):
         yield take("roll")
 
 
-def observations(rule, paths):
+def observations(rule: str, paths: Iterable[tuple[str, ...]]) -> list[str]:
     requests = [" ".join((rule, *path)) for path in paths]
     answers = run("Segment.lean", requests)
-    return [f"{key} | {value}" for key, value in zip(requests, answers, strict=True)]
+    return [
+        f"{key} | {value}" for key, value in zip(requests, answers, strict=True)
+    ]
 
 
-def check(row):
+def check(row: str) -> str:
     """Rebuild each disk from deliveries. Compare the receipt with the seal."""
     key, fields = row.split(" | ")
     rule, *path = key.split()
@@ -126,7 +136,7 @@ def check(row):
     return "ok"
 
 
-def search(rule):
+def search(rule: str) -> list[str]:
     graph = explore(Schedule(), lambda state: choices(state, rule == "early"))
     rows = observations(rule, graph.paths)
     failures = [row for row in rows if check(row) != "ok"]
@@ -135,13 +145,13 @@ def search(rule):
     if rule != "all" and not failures:
         raise ValueError(f"missed unsafe rule: {rule}")
 
-    print(f"{rule}: {graph}")
+    print(f"{rule}: {graph.summary()}")
     if failures:
         print(f"receipt past seal: {failures[0].split(' | ')[0]}")
     return rows
 
 
-def replay(lines):
+def replay(lines: list[str]) -> list[str]:
     if len(lines) < 2 or lines[0] != HEADER:
         raise ValueError("wrong initial disks")
 
@@ -168,7 +178,7 @@ def replay(lines):
     return failures
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--record", type=Path)
@@ -177,7 +187,9 @@ def main():
     if args.replay:
         lines = args.replay.read_text(encoding="ascii").splitlines()
         failures = replay(lines)
-        print(f"{len(lines) - 1} observations, {len(failures)} receipts past seal")
+        print(
+            f"{len(lines) - 1} observations, {len(failures)} receipts past seal"
+        )
         return
 
     lines = [HEADER]

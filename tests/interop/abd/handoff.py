@@ -11,10 +11,16 @@ import struct
 import subprocess
 import sys
 import zlib
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
 from quorumkit import abd
+
+if sys.version_info >= (3, 12):
+    from typing import override
+else:
+    from typing_extensions import override
 
 BOARDS = abd.Options(name=b"doors", peers=2, writer="all", initial=b"Gale")
 FIRST = Path("first")
@@ -25,15 +31,15 @@ BINARY = b"\0\xff"
 LARGE = b"\xff" * 65536
 
 
-def word(n):
+def word(n: int) -> bytes:
     return struct.pack(">Q", n)
 
 
-def field(data):
+def field(data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + data
 
 
-def header(version, peer):
+def header(version: bytes, peer: int) -> bytes:
     return (
         field(version)
         + field(b"doors")
@@ -45,7 +51,15 @@ def header(version, peer):
     )
 
 
-def check_image(peer, generation, sequence, reserved, counter, writer, value):
+def check_image(
+    peer: int,
+    generation: int,
+    sequence: int,
+    reserved: int,
+    counter: int,
+    writer: int,
+    value: bytes,
+) -> None:
     body = (
         header(b"AbdDisk1", peer)
         + word(generation)
@@ -60,7 +74,9 @@ def check_image(peer, generation, sequence, reserved, counter, writer, value):
     assert path.read_bytes() == expected, (path, generation)
 
 
-def check_packet(name, sender, kind, owner, sequence, *fields):
+def check_packet(
+    name: str, sender: int, kind: int, owner: int, sequence: int, *fields: bytes
+) -> None:
     request = bytes([kind]) + word(owner) + word(sequence)
     expected = header(b"Abd1", sender) + request + b"".join(fields)
     assert Path(name).read_bytes() == expected, name
@@ -69,18 +85,20 @@ def check_packet(name, sender, kind, owner, sequence, *fields):
 class Disk(abd.Store):
     """Clean process handoff only. The caller holds the directory lock."""
 
-    def __init__(self, directory):
+    def __init__(self, directory: Path) -> None:
         super().__init__()
         self.path = directory / "image"
 
-    def load(self):
+    @override
+    def load(self) -> abd.Image | None:
         if not self.path.exists():
             return None
 
         data = self.path.read_bytes()
         return abd.Image(int.from_bytes(data[:8], "big"), data[8:])
 
-    def save(self, image):
+    @override
+    def save(self, image: abd.Image) -> None:
         current = self.load()
         assert image.generation == (current.generation + 1 if current else 1)
 
@@ -90,7 +108,7 @@ class Disk(abd.Store):
 
 
 @contextmanager
-def locked():
+def locked() -> Generator[None, None, None]:
     # C++ and Java take these locks themselves. Hold them across the
     # Python calls and for the lifetime of each C and Rust child.
     with (FIRST / "lock").open("a") as a, (SECOND / "lock").open("a") as b:
@@ -99,14 +117,17 @@ def locked():
         yield
 
 
-def packet(step, to):
+def packet(step: abd.Step, to: int) -> bytes:
     (message,) = step.outgoing
     assert message.to == to
     return message.data
 
 
-def race():
-    with BOARDS.create(0, Disk(FIRST)) as a, BOARDS.create(1, Disk(SECOND)) as b:
+def race() -> None:
+    with (
+        BOARDS.create(0, Disk(FIRST)) as a,
+        BOARDS.create(1, Disk(SECOND)) as b,
+    ):
         left = a.begin_write(b"")
         right = b.begin_write(FEATHER)
         report_a = a.receive(1, packet(right, 0))
@@ -123,8 +144,11 @@ def race():
         Path("late-ack").write_bytes(packet(late, 0))
 
 
-def read():
-    with BOARDS.reopen(0, Disk(FIRST)) as a, BOARDS.reopen(1, Disk(SECOND)) as b:
+def read() -> None:
+    with (
+        BOARDS.reopen(0, Disk(FIRST)) as a,
+        BOARDS.reopen(1, Disk(SECOND)) as b,
+    ):
         ack = a.receive(1, Path("empty-copy").read_bytes())
         assert b.receive(0, packet(ack, 1)).completed is None
 
@@ -137,7 +161,7 @@ def read():
         )
 
 
-def main(sdk):
+def main(sdk: str) -> None:
     FIRST.mkdir()
     SECOND.mkdir()
 

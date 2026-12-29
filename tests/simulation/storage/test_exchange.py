@@ -8,7 +8,7 @@ CURRENT = "9:8:0,10:3:3,11:0:0"
 OLD = "9:7:2,10:3:0"
 
 
-def test_partition():
+def test_partition() -> None:
     trace = subprocess.check_output(
         [
             "lake",

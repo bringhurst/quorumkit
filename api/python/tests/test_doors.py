@@ -2,19 +2,23 @@
 
 import concurrent.futures
 import copy
+from typing import Literal
 
 import pytest
+from invalid import rejects
 
 from quorumkit import abd
 
 
-def sign(peers=3, writer=0, seed=42):
+def sign(
+    peers: int = 3, writer: int | Literal["all"] = 0, seed: int = 42
+) -> abd.Simulation[str]:
     return abd.Simulation(
         initial="Gale", values=abd.UTF8, peers=peers, writer=writer, seed=seed
     )
 
 
-def test_lost_receipt_and_two_majorities():
+def test_lost_receipt_and_two_majorities() -> None:
     with sign() as boards:
         alice, bob, carol = boards.doors
         bob.crash()
@@ -39,7 +43,7 @@ def test_lost_receipt_and_two_majorities():
         assert carol.read() == "Steve"
 
 
-def test_wait_again_for_the_same_receipt():
+def test_wait_again_for_the_same_receipt() -> None:
     with sign() as boards:
         alice, bob, carol = boards.doors
         bob.crash()
@@ -66,7 +70,7 @@ def test_wait_again_for_the_same_receipt():
             first.wait()
 
 
-def test_even_group_waits_for_a_third_door():
+def test_even_group_waits_for_a_third_door() -> None:
     with sign(4, writer=3) as boards:
         a, b, c, _ = boards.doors
         a.crash()
@@ -85,7 +89,7 @@ def test_even_group_waits_for_a_third_door():
             read.wait()
 
 
-def test_two_writers_repeat_the_c_race():
+def test_two_writers_repeat_the_c_race() -> None:
     for seed, a, b, name in (
         (0, 2, 1, "Steve"),
         (1, 1, 1, "Shirley"),
@@ -103,7 +107,7 @@ def test_two_writers_repeat_the_c_race():
             assert result.tag == winner
 
 
-def test_one_millisecond_receipt_arrives_during_another_call():
+def test_one_millisecond_receipt_arrives_during_another_call() -> None:
     with sign() as boards:
         alice, bob, _ = boards.doors
         with pytest.raises(abd.WriteUnknownError) as lost:
@@ -114,14 +118,23 @@ def test_one_millisecond_receipt_arrives_during_another_call():
         assert bob.read() == "Steve"
 
 
-def test_bytes_and_limits():
+@pytest.mark.parametrize(
+    "value", [bytearray(b"\0\xff" * 32_768), "Gale"], ids=["mutable", "text"]
+)
+def test_bytes_codec_rejects_other_types(value: object) -> None:
+    with abd.Simulation(
+        initial=b"", values=abd.BYTES, peers=64, writer=63
+    ) as boards:
+        rejects("Encode the value as bytes", boards.doors[63].write, value)
+        assert boards.doors[63].write(b"Gale").tag == abd.Tag(1, 63)
+
+
+def test_bytes_and_limits() -> None:
     full = b"\0\xff" * 32_768
     with abd.Simulation(
         initial=b"", values=abd.BYTES, peers=64, writer=63
     ) as boards:
         last = boards.doors[63]
-        with pytest.raises(TypeError):
-            last.write(bytearray(full))
         with pytest.raises(ValueError):
             last.write(full + b"x")
         assert last.write(full).tag == abd.Tag(1, 63)
@@ -135,7 +148,7 @@ def test_bytes_and_limits():
         assert door.read() == b""
 
 
-def test_codec_owns_read_values():
+def test_codec_owns_read_values() -> None:
     values = abd.Codec(bytes, bytearray)
     initial = bytearray(b"Gale")
     with abd.Simulation(
@@ -154,7 +167,7 @@ def test_codec_owns_read_values():
         assert read.wait().value == b"Steve"
 
 
-def test_encoding_precedes_admission():
+def test_encoding_precedes_admission() -> None:
     with abd.Simulation(
         initial=0, values=abd.INT64, writer=0, peers=1
     ) as boards:
@@ -176,8 +189,8 @@ def test_encoding_precedes_admission():
         assert door.read() == -1
 
 
-def test_reentry_and_failed_decoding():
-    def decode(data):
+def test_reentry_and_failed_decoding() -> None:
+    def decode(data: bytes) -> str:
         with pytest.raises(RuntimeError):
             door.crash()
         with pytest.raises(RuntimeError):
@@ -197,7 +210,7 @@ def test_reentry_and_failed_decoding():
         assert door.read() == "Steve\x00🌕"
 
 
-def test_owner_and_independent_disks():
+def test_owner_and_independent_disks() -> None:
     with sign(1) as left, sign(1) as right:
         (alice,) = left.doors
         (bob,) = right.doors
@@ -228,8 +241,11 @@ def test_owner_and_independent_disks():
         bob.restart()
 
 
-def test_reject_bad_inputs_before_ctypes_conversion():
-    for writer in ("0", True, None, 3, -1, (1 << 64) - 1, 1 << 64):
+def test_reject_bad_inputs_before_ctypes_conversion() -> None:
+    for invalid in ("0", None):
+        rejects("Choose a writer", sign, writer=invalid)
+
+    for writer in (True, 3, -1, (1 << 64) - 1, 1 << 64):
         with pytest.raises((TypeError, ValueError, OverflowError)):
             sign(writer=writer)
     for size in (0, 65, 1 << 64, True):

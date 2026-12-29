@@ -1,10 +1,11 @@
-"""Can Alice's late payment end up on Bob's receipt? Repeat the C crash schedule."""
+"""What total does Bob see if Alice times out and her payment commits?"""
 
 import concurrent.futures
 import copy
 import dataclasses
 
 import pytest
+from invalid import rejects
 
 from quorumkit import raft
 
@@ -13,14 +14,14 @@ def collect(total: int, fee: int) -> raft.Transition[int, int]:
     return raft.Transition(state=total + fee, result=total + fee)
 
 
-def fee_book(voters=3, seed=42):
+def fee_book(voters: int = 3, seed: int = 42) -> raft.Simulation[int, int, int]:
     return raft.Simulation(
         initial=0, commands=raft.INT64, apply=collect, voters=voters, seed=seed
     )
 
 
 class TestRaft:
-    def payments(self, seed):
+    def payments(self, seed: int) -> tuple[int, int, int]:
         with fee_book(seed=seed) as group:
             with pytest.raises(TimeoutError):
                 group.wait_for_leader(timeout_ms=1)
@@ -56,11 +57,11 @@ class TestRaft:
 
             return leader.number, replacement.number, bob.position.index
 
-    def test_repeat_election_and_replay(self):
+    def test_repeat_election_and_replay(self) -> None:
         for seed in (0, 1, 42, (1 << 64) - 1):
             assert self.payments(seed) == self.payments(seed)
 
-    def test_one_millisecond_is_too_short_to_cancel_a_payment(self):
+    def test_one_millisecond_is_too_short_to_cancel_a_payment(self) -> None:
         with fee_book() as group:
             leader = group.wait_for_leader()
             with pytest.raises(raft.OutcomeUnknownError):
@@ -70,10 +71,10 @@ class TestRaft:
             assert bob.result == 5
             assert leader.read_with_quorum() == 5
 
-    def test_a_timeout_still_applies_earlier_payments(self):
-        payments = []
+    def test_a_timeout_still_applies_earlier_payments(self) -> None:
+        payments: list[int] = []
 
-        def record(total, fee):
+        def record(total: int, fee: int) -> raft.Transition[int, None]:
             payments.append(fee)
             return raft.Transition(state=total + fee, result=None)
 
@@ -96,7 +97,7 @@ class TestRaft:
             assert sorted(payments) == [2, 2, 2, 3, 3, 3]
             assert leader.read_with_quorum() == 5
 
-    def test_refusal_after_losing_both_followers(self):
+    def test_refusal_after_losing_both_followers(self) -> None:
         with fee_book(seed=17) as group:
             leader = group.wait_for_leader()
             for number in range(3):
@@ -114,7 +115,7 @@ class TestRaft:
             with pytest.raises(TimeoutError):
                 group.wait_for_leader()
 
-    def test_keep_positions_with_their_group(self):
+    def test_keep_positions_with_their_group(self) -> None:
         with fee_book(1) as left, fee_book(1) as right:
             alice = left.wait_for_leader().submit(3)
             voter = right.wait_for_leader()
@@ -145,12 +146,14 @@ class TestRaft:
         with pytest.raises(RuntimeError):
             right.__enter__()
 
-    def test_each_voter_and_each_reader_gets_a_copy(self):
-        def record(book, payment):
+    def test_each_voter_and_each_reader_gets_a_copy(self) -> None:
+        def record(
+            book: list[str], payment: str
+        ) -> raft.Transition[list[str], list[str]]:
             book.append(payment)
             return raft.Transition(state=book, result=book)
 
-        empty = []
+        empty: list[str] = []
         with raft.Simulation(
             initial=empty, commands=raft.UTF8, apply=record
         ) as group:
@@ -168,8 +171,13 @@ class TestRaft:
             former = leader.crash().restart()
             assert former.read_at_least(alice.position) == ["Steve\x00🪿"]
 
-    def test_binary_limits(self):
-        def replace(old, new):
+    @pytest.mark.parametrize(
+        "invalid",
+        [bytearray(b"\0\xff" * 32_768), "Dave"],
+        ids=["mutable", "text"],
+    )
+    def test_binary_limits(self, invalid: object) -> None:
+        def replace(old: bytes, new: bytes) -> raft.Transition[bytes, bytes]:
             return raft.Transition(state=new, result=old)
 
         with raft.Simulation(
@@ -179,14 +187,13 @@ class TestRaft:
             full = b"\0\xff" * 32_768
             with pytest.raises(ValueError):
                 leader.submit(full + b"!")
-            with pytest.raises(TypeError):
-                leader.submit(bytearray(full))
+            rejects("Encode the command as bytes", leader.submit, invalid)
             assert leader.submit(b"").result == b"Dave"
             assert leader.submit(full).result == b""
             assert leader.read_with_quorum() == full
 
-    def test_application_failure_stops_every_voter(self):
-        def fail(total, fee):
+    def test_application_failure_stops_every_voter(self) -> None:
+        def fail(total: int, fee: int) -> raft.Transition[int, int]:
             raise ArithmeticError("fee book full")
 
         with raft.Simulation(
@@ -202,13 +209,16 @@ class TestRaft:
             with pytest.raises(RuntimeError):
                 group.voter(0)
 
-    def test_failure_decoding_a_committed_command(self):
-        def decode(data):
+    def test_failure_decoding_a_committed_command(self) -> None:
+        def decode(data: bytes) -> str:
             raise ValueError("unreadable name")
+
+        def rename(old: str, new: str) -> raft.Transition[str, str]:
+            return raft.Transition(state=new, result=old)
 
         commands = raft.Codec(str.encode, decode)
         with raft.Simulation(
-            initial="", commands=commands, apply=collect
+            initial="", commands=commands, apply=rename
         ) as group:
             leader = group.wait_for_leader()
             with pytest.raises(raft.ApplicationError):
@@ -216,8 +226,8 @@ class TestRaft:
             with pytest.raises(RuntimeError):
                 leader.submit("Shirley")
 
-    def test_interrupt_during_application(self):
-        def interrupt(total, fee):
+    def test_interrupt_during_application(self) -> None:
+        def interrupt(total: int, fee: int) -> raft.Transition[int, int]:
             raise KeyboardInterrupt
 
         with raft.Simulation(
@@ -229,12 +239,11 @@ class TestRaft:
             with pytest.raises(RuntimeError):
                 leader.read_with_quorum()
 
-    def test_failed_encoding_leaves_the_voter_ready(self):
+    def test_failed_encoding_leaves_the_voter_ready(self) -> None:
         with fee_book(1) as group:
             leader = group.wait_for_leader()
-            for fee in (True, "3", 1.5):
-                with pytest.raises(TypeError):
-                    leader.submit(fee)
+            for invalid in (True, "3", 1.5):
+                rejects("Expected an integer", leader.submit, invalid)
             for fee in (1 << 63, -(1 << 63) - 1):
                 with pytest.raises(OverflowError):
                     leader.submit(fee)
@@ -242,15 +251,15 @@ class TestRaft:
             assert leader.submit(-(1 << 63)).result == -(1 << 63)
             assert leader.submit((1 << 63) - 1).result == -1
 
-    def test_reentry_from_the_application_and_codec(self):
-        def record(total, fee):
+    def test_reentry_from_the_application_and_codec(self) -> None:
+        def record(total: int, fee: int) -> raft.Transition[int, int]:
             with pytest.raises(RuntimeError):
                 group.wait_for_leader()
             with pytest.raises(RuntimeError):
                 group.close()
             return collect(total, fee)
 
-        def encode(fee):
+        def encode(fee: int) -> bytes:
             with pytest.raises(RuntimeError):
                 leader.submit(8)
             return bytes([fee])
@@ -263,7 +272,7 @@ class TestRaft:
             assert leader.submit(3).result == 3
             assert leader.read_with_quorum() == 3
 
-    def test_one_owner(self):
+    def test_one_owner(self) -> None:
         with (
             fee_book() as group,
             concurrent.futures.ThreadPoolExecutor(1) as pool,
@@ -279,7 +288,7 @@ class TestRaft:
                 pool.submit(leader.submit, 3).result()
             assert leader.read_with_quorum() == 0
 
-    def test_check_integers_before_passing_to_c(self):
+    def test_check_integers_before_passing_to_c(self) -> None:
         with pytest.raises(ValueError):
             fee_book(voters=0)
         with pytest.raises(ValueError):

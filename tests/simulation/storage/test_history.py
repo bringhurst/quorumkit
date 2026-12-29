@@ -8,7 +8,7 @@ from history import check
 TRACE = Path(__file__).with_name("retry.case").read_text().splitlines()
 
 
-def test_retry_after_move():
+def test_retry_after_move() -> None:
     book = check(TRACE)
     assert book.owners == {14: ("east", 2)}
     assert book.requests == {1: (14, b"Steve"), 2: (14, b"Shirley")}
@@ -17,7 +17,7 @@ def test_retry_after_move():
     assert book.replies == 3
 
 
-def test_each_prefix_is_safe():
+def test_each_prefix_is_safe() -> None:
     for end in range(1, len(TRACE) + 1):
         check(TRACE[:end])
 
@@ -33,8 +33,16 @@ def test_each_prefix_is_safe():
         (5, "2 issue 1 4 0", "duplicate receipt"),
         (7, "5 record 2 14 536869726c6579 west 1 4 0", "position reused"),
         (10, "6 own 14 west 1", "retired generation"),
-        (11, "7 record 2 14 536869726c6579 west 1 4 2", "write without authority"),
-        (11, "7 record 2 14 536869726c6579 east 1 4 2", "write without authority"),
+        (
+            11,
+            "7 record 2 14 536869726c6579 west 1 4 2",
+            "write without authority",
+        ),
+        (
+            11,
+            "7 record 2 14 536869726c6579 east 1 4 2",
+            "write without authority",
+        ),
         (12, "8 record 2 14 536869726c6579 east 2 5 0", "second charge"),
         (12, "8 request 2 14 00", "request number reused"),
         (12, "8 reply 2 5 0", "unknown receipt"),
@@ -44,13 +52,13 @@ def test_each_prefix_is_safe():
         (12, "8 route 14 west 1", "unknown event"),
     ],
 )
-def test_first_bad_event(end, event, reason):
+def test_first_bad_event(end: int, event: str, reason: str) -> None:
     message = f"^line {end + 1}: {reason}:"
     with pytest.raises(ValueError, match=message):
         check([*TRACE[:end], event, "broken"])
 
 
-def test_header():
+def test_header() -> None:
     for header in ("", "fees0 16", "fees1 0", "fees1 -1", "fees1 16 extra"):
         with pytest.raises(ValueError):
             check([header])

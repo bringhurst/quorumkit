@@ -31,7 +31,8 @@ Check the wheel with `./api/python/test.sh` and the SDK library directory.
 
 Use dataclasses for records. Use dictionaries to look them up by key.
 Keep related fields together. If a type is hard to read, simplify the data
-or the function. Fix warnings at the source.
+or the function. Fix warnings at the source. Run the [Python checks](website/docs/how-to/build-and-test.md#check-the-python-code)
+with Ruff, Black, isort, ty and strict mypy before sending a patch.
 
 ## Lean proofs
 
