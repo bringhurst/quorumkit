@@ -119,6 +119,68 @@ See [CRUSH](https://www.usenix.org/legacy/event/osdi06/tech/weil.html)
 for placement rules and [the ring](ring.md) for how the Registry assigns
 keys to groups. Changing the writer need not move a single key.
 
+## Run the experiment in your own Lake project
+
+Bob wants to change the score and keep the log guarantee for file 1042.
+If two readers agree on the committed prefix and both saw the second
+record, they must have read the same correction there.
+
+Start in a clean QuorumKit checkout with Git and [Elan](https://github.com/leanprover/elan).
+Lake uses the checkout as a Git remote. If you made a shallow clone,
+run `git fetch --unshallow` first. Pin the commit you have open.
+Lake will fetch that revision into the new
+project, including the placement example. Keep this shell open.
+
+```sh
+repo=$(pwd -P)
+rev=$(git rev-parse HEAD)
+work=$(mktemp -d)
+cp lean-toolchain "$work"
+cd "$work"
+cat > lakefile.toml <<EOF
+name = "registry"
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[require]]
+name = "quorumkit"
+git = "file://$repo"
+rev = "$rev"
+
+[[lean_lib]]
+name = "Audit"
+EOF
+lake update
+```
+
+Save this as `Audit.lean` in the new directory. The placement import
+brings in the selector and its proofs. The log proof needs only the
+[caller contract](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/ReplicatedLog.lean).
+
+```lean
+import QuorumKit.Placement.History
+import QuorumKit.Specification.ReplicatedLog
+
+open QuorumKit.Specification
+
+theorem same_correction (north south : List String) (first second : String)
+    (agree : PrefixAgreement [north, south])
+    (a : north[1]? = some first) (b : south[1]? = some second) : first = second := by
+  -- Both readings cover offset one. Either office may have read further.
+  exact agree.entries_agree (by simp) (by simp) a b
+```
+
+Build the proof. Copy the experiment into the project so you can edit
+its score and rerun it. The first run should print the six lines above.
+
+```sh
+lake build Audit
+cp .lake/packages/quorumkit/lean/examples/placement/Stores.lean .
+lake env lean --run Stores.lean
+```
+
+Try changing `2^32` to `2^30`. How many bytes move when D joins?
+When you're done, run `cd "$repo"` and `rm -rf "$work"`.
+
 ## Who got the last spare?
 
 [Reserve D](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Placement/Repair.lean)
