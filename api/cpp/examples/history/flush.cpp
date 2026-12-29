@@ -4,6 +4,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -32,10 +33,45 @@ void Require(bool ok, const char* message) {
   }
 }
 
+// A published image survives driver restart with the simulated disk.
+// Capture the name history and its Raft boundary in the same save.
+struct Image {
+  raft::SnapshotMetadata metadata;
+  Log names;
+
+  std::error_code Verify(const raft::SnapshotMetadata& expected) const {
+    if (metadata.position.index != expected.position.index || metadata.position.term != expected.position.term ||
+        metadata.voters.peers != expected.voters.peers || metadata.voters.old_peers != expected.voters.old_peers) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    return {};
+  }
+};
+
 struct Voter {
   raft::MemoryDisk disk;
+  std::optional<Image> saved;
   Log names;
   std::unique_ptr<raft::Driver> driver;
+
+  raft::Startup Startup() {
+    raft::Startup startup;
+    startup.find_snapshot = [this](std::optional<raft::SnapshotMetadata>& result) {
+      if (saved) {
+        result = saved->metadata;
+      }
+      return std::error_code{};
+    };
+    startup.load_snapshot = [this](const raft::SnapshotMetadata& expected) {
+      if (auto error = saved->Verify(expected)) {
+        return error;
+      }
+      names = saved->names;
+      return std::error_code{};
+    };
+    return startup;
+  }
 
   raft::ReplicaView View() const {
     raft::ReplicaView view;
@@ -75,6 +111,17 @@ class Registry {
       AddVoter();
     } else if (mode == "transfer") {
       Transfer();
+    } else if (mode == "snapshot") {
+      // The archive saves Dave and the opening barrier in its term. A
+      // still has Steve at that same Raft index in the previous term.
+      Check(archive.driver->SaveSnapshot(now_, [&](const raft::SnapshotMetadata& metadata) {
+        archive.saved = Image{metadata, archive.names};
+        return raft::SnapshotPublication{{}, true};
+      }));
+      const auto old = north.View().last_log;
+      const auto saved = archive.saved->metadata.position;
+      Require(old.index == saved.index && old.term < saved.term, "expected a divergent snapshot boundary");
+      interrupt_ = true;
     }
 
     const std::string leader = mode == "transfer" ? "b" : "c";
@@ -94,6 +141,13 @@ class Registry {
     Until([&] {
       return std::ranges::all_of(nodes_, [&](const auto& pair) { return pair.second.names == writer.names; });
     });
+    if (mode == "snapshot") {
+      Require(!interrupt_ && north.saved.has_value(), "the archive never installed its snapshot");
+      Open("a");
+      Require(north.names == Log{"Dave"} && north.disk.first == north.driver->AppliedIndex() + 1,
+              "north failed to restore the published boundary");
+      Until([&] { return north.names == writer.names; });
+    }
     Trace("north reopened with Shirley");
 
     registry::Record({7, 10, before});
@@ -121,8 +175,9 @@ class Registry {
     const raft::DriverOptions options{
         .election_timeout_ms = timeouts_.at(peer), .election_jitter_ms = 0, .heartbeat_ms = 10};
     std::error_code error;
-    node.driver = raft::Driver::Open({"registry", peer, voters_}, options,
-                                     std::make_unique<raft::VolatileStorage>(node.disk), {}, now_, apply, error);
+    node.driver =
+        raft::Driver::Open({"registry", peer, voters_}, options, std::make_unique<raft::VolatileStorage>(node.disk),
+                           node.Startup(), now_, apply, error);
     Check(error);
   }
 
@@ -195,8 +250,50 @@ class Registry {
     }
   }
 
+  wire::SnapshotResponse Install(const wire::SnapshotRequest& offer) {
+    auto& node = nodes_.at(offer.route.to);
+    raft::SnapshotAdmission admission;
+    Check(node.driver->BeginSnapshotInstall(now_, offer, [] { return std::error_code{}; }, admission));
+    if (const auto* immediate = std::get_if<wire::SnapshotResponse>(&admission)) {
+      return *immediate;
+    }
+
+    // Stage a copy off the live disk. A retry gets its own download ID.
+    const auto image = nodes_.at(offer.route.from).saved.value();
+    raft::StagedInstall stage;
+    stage.verify = [&](const auto& expected) { return image.Verify(expected); };
+    stage.actions.publish = [&] {
+      node.saved = image;
+      return std::error_code{};
+    };
+    stage.actions.load = [&] {
+      node.names = node.saved->names;
+      return std::error_code{};
+    };
+
+    const bool crash = std::exchange(interrupt_, false);
+    if (crash) {
+      Open(offer.route.to);
+    }
+
+    wire::SnapshotResponse reply;
+    Check(node.driver->CompleteSnapshotInstall(now_, std::get<uint64_t>(admission), &stage, reply));
+    if (crash) {
+      Require(!reply.success && !node.saved, "late download published after restart");
+      Trace("north rejected the interrupted download");
+    } else {
+      Require(reply.success && node.names == Log{"Dave"}, "snapshot included the next command");
+      Trace("north installed Dave from the archive");
+    }
+    return reply;
+  }
+
   raft::Reply Deliver(Packet& packet) {
     auto& [token, request] = packet.message;
+    if (const auto* snapshot = std::get_if<wire::SnapshotRequest>(&request)) {
+      return Install(*snapshot);
+    }
+
     auto& target = *nodes_.at(token.peer).driver;
     if (const auto* vote = std::get_if<wire::VoteRequest>(&request)) {
       wire::VoteResponse reply;
@@ -266,7 +363,7 @@ class Registry {
     auto& north = nodes_.at("a");
     auto& south = nodes_.at("b");
     const auto position = Submit("a", "Steve");
-    Require(north.disk.log.back().data == "Steve", "north did not save Steve");
+    Require(!north.disk.log.empty() && north.disk.log.back().data == "Steve", "north did not save Steve");
     Require(network_.size() == 2, "expected one append per follower");
     if (network_.front().message.token.peer != "b") {
       std::swap(network_.front(), network_.back());
@@ -300,7 +397,7 @@ class Registry {
     // can no longer reach a majority. B and C have only the first name.
     (void)std::move(write).Cancel();
     Open("b");
-    Require(south.disk.log.back().data == "Dave", "unflushed bytes survived");
+    Require(!south.disk.log.empty() && south.disk.log.back().data == "Dave", "unflushed bytes survived");
     Trace("south restarted without Steve");
     return delayed;
   }
@@ -312,13 +409,14 @@ class Registry {
   std::deque<Packet> network_;
   raft::TimeMs now_ = 0;
   bool isolated_ = false;
+  bool interrupt_ = false;
 };
 }  // namespace
 
 int main(int argc, char** argv) {
   const std::string_view mode = argc == 2 ? argv[1] : "";
-  if (mode != "flush" && mode != "queue" && mode != "membership" && mode != "transfer") {
-    std::cerr << "Usage: acknowledge flush|queue|membership|transfer\n";
+  if (mode != "flush" && mode != "queue" && mode != "membership" && mode != "transfer" && mode != "snapshot") {
+    std::cerr << "Usage: acknowledge flush|queue|membership|transfer|snapshot\n";
     return 1;
   }
 

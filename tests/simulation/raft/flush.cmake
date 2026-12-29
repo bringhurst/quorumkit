@@ -43,3 +43,9 @@ set(handoff "115 ms: archive transferred leadership to south
 115 ms: south replied Shirley
 135 ms: north reopened with Shirley")
 replay(transfer "Alice has no reply" "${handoff}" "44617665" 0 "agree on [0,1)")
+
+set(install "115 ms: archive replied Shirley
+125 ms: north rejected the interrupted download
+135 ms: north installed Dave from the archive
+155 ms: north reopened with Shirley")
+replay(snapshot "Alice has no reply" "${install}" "44617665" 0 "agree on [0,1)")
