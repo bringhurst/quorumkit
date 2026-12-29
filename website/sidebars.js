@@ -1,4 +1,4 @@
-// Give each lesson one home. Link to it from the other paths through the shop.
+// Give each lesson one home. Link to it from the other guides.
 function section(label, items, id) {
   const category = { type: 'category', label, items }
 

@@ -15,7 +15,9 @@ He inspected the goose. His name belongs in the next box.
 Alice changes the name from Dave to Steve. Can the same call tell
 her what to put in the box marked “Previous name”?
 
-## Getting started {#run-the-shop}
+<span id="run-the-shop" />
+
+## Getting started
 
 <RaftSdk />
 

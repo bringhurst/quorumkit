@@ -51,7 +51,7 @@ What if C answers B at 8 ms? B still forwards the ACK. A gets it at
 
 ## Pause the observer
 
-[Record and replay four detectors](./delays.md#replay-the-shop). Find the
+[Record and replay four detectors](./delays.md#replay-four-detectors). Find the
 `+pace` runs after the basic SWIM runs. Match each run by the fault
 and the four starting positions. Rotate the sample order every 10 ms
 in both runs. Skip a turn if the desk is asleep or the previous period

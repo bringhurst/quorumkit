@@ -14,7 +14,7 @@ exactly 10 ms. Try delivering the answer first.
 
 ## Run the three detectors
 
-Follow the [Rust setup](../raft/rust.md#run-the-shop) for the build
+Follow the [Rust setup](../raft/rust.md#getting-started) for the build
 tools and Rust 1.85 or newer. Enable SWIM in the SDK and the crate.
 Run these commands from the repository root:
 

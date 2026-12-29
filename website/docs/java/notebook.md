@@ -144,7 +144,7 @@ for that seat. Give `submitted` the exact bytes of authenticated proposals for t
 
 What if a backup restores **all three** files? The lock can keep two
 writers apart. It has no way to tell which copy is newest. [Try the old
-disk](../bpcon/replay.md#what-would-the-signatures-tell-ada). Leave D offline
+disk](../bpcon/replay.md#what-would-the-signatures-tell-alice). Leave D offline
 if you lose the directory or have any doubt about the latest image.
 
 ## Can C++ take D's next shift?

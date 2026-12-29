@@ -45,7 +45,7 @@ later. Requests to helpers and replies follow ordinary gossip order.
 
 ## Give each packet one slot
 
-[Record and replay four detectors](./delays.md#replay-the-shop). The four
+[Record and replay four detectors](./delays.md#replay-four-detectors). The four
 desks run in one Lean process. A sleeps from 1 ms to 36 ms. On waking
 it runs the overdue timer for its first probe. Measure the time from
 then until the peer A missed raises its incarnation.

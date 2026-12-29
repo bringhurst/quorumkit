@@ -127,7 +127,7 @@ trusted drawing, the untrusted receipt and space for the answer to
 into the answer. You can release the inputs after the call.
 
 A receipt starts with one signer count byte. Next come [the bytes all
-voters sign](../protocols/bpcon.md#could-bo-use-the-same-signatures-on-mars).
+voters sign](../protocols/bpcon.md#could-bob-use-those-signatures-on-a-postcard).
 The last `3374 × count` bytes hold one record per signer in increasing
 order of voter number:
 
@@ -145,7 +145,9 @@ checks every signature, including any beyond the first quorum. The Registry
 must enroll valid, distinct keys and protect the signing keys. Alice
 now knows which caption won. Did the press use it? Ask the printer.
 
-## Which bytes can Alice throw away? {#which-bytes-can-ada-throw-away}
+<span id="which-bytes-can-ada-throw-away" />
+
+## Which bytes can Alice throw away?
 
 Give a [C++ verifier][cpp] a `Drawing` from the Registry and a `Certificate`
 pointing into a network buffer. When can the network reuse the buffer?
