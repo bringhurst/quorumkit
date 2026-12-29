@@ -5,15 +5,22 @@ description: Run a SWIM suspicion timer in Lean. Let the printer answer, then lo
 
 # Can C stop A's timer?
 
-SWIM gives a silent peer time to answer a suspicion. This helps when
-packets get lost or a busy printer falls behind. Only C can raise its
-own *incarnation*, the number that orders reports about C.
+The front desk has had no answer from the upstairs printer in 10 ms.
+Alice gives it another 20. At 30 ms the desk marks the printer dead.
+At 31 ms a reply arrives.
+
+Should Alice send someone upstairs?
+
+Look inside the reply. The printer C numbers its announcements. SWIM
+calls this number an *incarnation*. Only C can raise it. The front desk
+A was waiting for news about 0. The reply says 1.
 
 ## Give C another 20 ms
 
-The [probe](./index.md) ends at 10 ms. A heard nothing from C or B.
-A starts a 20 ms timer and tells C about the miss. What happens to
-that timer if C's answer gets back in 4 ms?
+Start again at the end of the [probe](./index.md). Neither the printer
+nor the back desk B answered in time. A sets the alarm for 30 ms and
+tells C about the miss. What happens to the alarm if the reply takes
+just 4 ms?
 
 Run [the example][example] from the [checkout root](../how-to/build-and-test.md):
 
@@ -33,9 +40,10 @@ C receives the suspicion and calls `Owner.refute`. C announces that
 it's alive at incarnation 1. A gets the news at 14 ms. Try firing the
 old alarm at 30 ms. A ignores it.
 
-In the second run, drop C's answer. A's alarm fires. A marks C dead
-at incarnation 0. The printer can still be running. If the answer
-arrives at 31 ms, A marks C alive at incarnation 1.
+In the second run, hold the reply until after the alarm. A marks C dead
+at incarnation 0. Now deliver the reply at 31 ms. The last `guard` in
+`printer` checks that Alice ends up with the same report in both runs:
+alive at 1. Only the second run gave her a reason to take the stairs.
 
 ## Which report wins?
 

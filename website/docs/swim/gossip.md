@@ -5,16 +5,21 @@ description: Send a SWIM suspicion and a refutation on the next probe. See what 
 
 # Can A get the ACK and miss the news?
 
-SWIM spreads membership reports on packets the peers already send.
-This saves a separate round of messages when many peers need to hear
-about the same change. Give each packet a few slots for gossip. Send
-the reports that have traveled the fewest times first.
+At 17 ms the front desk gets the upstairs printer's acknowledgment
+(ACK). At 30 ms it marks the printer dead. The back desk had the news
+that would have saved it. How much space was left on the reply?
+
+SWIM uses spare room on a packet to spread reports about other nodes.
+It calls this *gossip*. Give each packet a few slots. The reports the
+sender has sent the fewest times go first.
 
 ## Lose A's first copy
 
-A [suspects the printer](./reports.md) at 10 ms. Its alarm is due at
-30 ms. A tries C again and puts the suspicion on the ping. Drop it.
-A has one more copy to send. Will that be enough?
+The front desk A [suspects printer C](./reports.md) at 10 ms. A tries
+C again and puts the suspicion on the ping. Drop that packet. A can
+send one more copy, this time to the back desk B. Give B room for one
+report on the return trip. Then try the same run with room for just
+the ACK. Which packet stops the alarm?
 
 Run [the example][example] from the [checkout root](../how-to/build-and-test.md):
 
@@ -40,8 +45,8 @@ second copy of the suspicion through B:
 | 16 ms | B forwards the ACK to A. | B has room for one report in the first run. |
 
 B replaces the suspicion with C's answer. In the first run, B sends
-that answer with the ACK. A learns about 1 at 17 ms. Its alarm for 0
-can no longer fire.
+that answer with the ACK. A learns about 1 at 17 ms. When the alarm
+for 0 fires, A ignores it.
 
 In the second run, B has room for just the ACK. A finishes the probe.
 The alarm still fires at 30 ms. B can put C's answer on a later packet.
