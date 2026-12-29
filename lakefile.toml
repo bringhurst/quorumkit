@@ -7,6 +7,18 @@ name = "QuorumKit"
 srcDir = "lean"
 defaultFacets = ["static"]
 
+# Ring operations need the range and partition rules alone.
+[[lean_lib]]
+name = "ShardingNative"
+srcDir = "lean"
+roots = ["QuorumKit.Sharding"]
+globs = [
+  "QuorumKit.Sharding.Arc",
+  "QuorumKit.Sharding.Partition",
+  "QuorumKit.Sharding.Native",
+]
+defaultFacets = ["static"]
+
 # A separate archive keeps the crash protocols independent of BPCon.
 [[lean_lib]]
 name = "BPConNative"

@@ -4,8 +4,8 @@ vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY)
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO bringhurst/quorumkit
-    REF 7822d567f51bb4adb37731dec3e577e457f4c48a
-    SHA512 edb7104b5f9e558e436da5e77c9e57bf800e333dac06f398a3dccf745c9df9ba6b4eff74bea2712a37b89a92b9facbef3cd8cd5102888916f158de83c281946d
+    REF fcf566beed439d7a5f1ab2a919ee16479471c529
+    SHA512 f41815f103a967b6cd16fa562c5099f377b42f622609c8a7dbdec8fbdd70b886c6cffd38e7d7db1d8105acb72fd07875a91af7228158300f40c8236844a45b79
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS feature_options
