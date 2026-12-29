@@ -30,10 +30,10 @@ private theorem contents (before after : ByteArray) (c : Cell ByteArray) :
   rw [size] at get
   simpa only [start, cell, field, ByteArray.append_assoc] using get
 
-private theorem saved_cell (shop : Register) (before after : ByteArray) (c : Cell ByteArray)
+private theorem saved_cell (config : Register) (before after : ByteArray) (c : Cell ByteArray)
     (counter : c.tag.counter < 2^64) (writer : c.tag.writer < 2^64)
-    (size : c.value.size ≤ 65536) (initial : c.tag.counter ≠ 0 ∨ c.value = shop.initial) :
-    readCell shop (before ++ cell c ++ after) before.size (before.size + 20 + c.value.size) = some c := by
+    (size : c.value.size ≤ 65536) (initial : c.tag.counter ≠ 0 ∨ c.value = config.initial) :
+    readCell config (before ++ cell c ++ after) before.size (before.size + 20 + c.value.size) = some c := by
   have high := number before (word c.tag.writer ++ field c.value ++ after) counter
   have low := number (before ++ word c.tag.counter) (field c.value ++ after) writer
   have value := contents before after c
@@ -41,8 +41,8 @@ private theorem saved_cell (shop : Register) (before after : ByteArray) (c : Cel
   have endPos : before.size + 20 + c.value.size ≤ before.size + 20 + 65536 := by omega
   simp [readCell, readTag, high, low, value, endPos, initial, guard]
 
-private theorem fields_fit {shop : Register} {peer : Nat} {disk : Disk ByteArray}
-    (group : shop.valid peer) (valid : disk.valid (shop.site peer)) :
+private theorem fields_fit {config : Register} {peer : Nat} {disk : Disk ByteArray}
+    (group : config.valid peer) (valid : disk.valid (config.site peer)) :
     disk.sequence < 2^64 ∧ disk.reserved < 2^64 ∧
       disk.cell.tag.counter < 2^64 ∧ disk.cell.tag.writer < 2^64 := by
   simp only [Disk.valid, Bool.and_eq_true_iff, decide_eq_true_eq] at valid
@@ -63,19 +63,19 @@ private theorem fields_fit {shop : Register} {peer : Nat} {disk : Disk ByteArray
   · simp only [Bool.and_eq_true_iff] at tag
     obtain ⟨⟨bound, member⟩, _⟩ := tag
     have counter := of_decide_eq_true bound
-    have writer : disk.cell.tag.writer < shop.size := List.mem_range.mp (List.contains_iff_mem.mp member)
+    have writer : disk.cell.tag.writer < config.size := List.mem_range.mp (List.contains_iff_mem.mp member)
     omega
 
 /-- A saved image reopens with exactly the original cell and both
 counters. The caller starts idle, including after a lost write reply. -/
-theorem recover_image {shop : Register} {peer : Nat} {disk : Disk ByteArray}
-    (group : shop.valid peer) (valid : disk.valid (shop.site peer))
+theorem recover_image {config : Register} {peer : Nat} {disk : Disk ByteArray}
+    (group : config.valid peer) (valid : disk.valid (config.site peer))
     (size : disk.cell.value.size ≤ 65536)
-    (initial : disk.cell.tag.counter ≠ 0 ∨ disk.cell.value = shop.initial) :
-    recover shop peer disk.generation (image shop peer disk) =
-      some { site := shop.site peer, disk } := by
+    (initial : disk.cell.tag.counter ≠ 0 ∨ disk.cell.value = config.initial) :
+    recover config peer disk.generation (image config peer disk) =
+      some { site := config.site peer, disk } := by
   obtain ⟨sequence, reserved, counter, writer⟩ := fields_fit group valid
-  let start := header shop peer "AbdDisk1" ++ word disk.generation
+  let start := header config peer "AbdDisk1" ++ word disk.generation
   let pos := start ++ word disk.sequence ++ word disk.reserved
   let check := checksum (pos ++ cell disk.cell)
   have checkSize : check.size = 8 := width _
@@ -84,11 +84,11 @@ theorem recover_image {shop : Register} {peer : Nat} {disk : Disk ByteArray}
 
   have seq := number start (word disk.reserved ++ cell disk.cell ++ check) sequence
   have reserve := number (start ++ word disk.sequence) (cell disk.cell ++ check) reserved
-  have saved := saved_cell shop pos check disk.cell counter writer size initial
+  have saved := saved_cell config pos check disk.cell counter writer size initial
   have stop : (pos ++ cell disk.cell ++ check).size - 8 = pos.size + 20 + disk.cell.value.size := by
     rw [ByteArray.size_append, ByteArray.size_append, checkSize, cellSize]
     omega
-  change recover shop peer disk.generation (pos ++ cell disk.cell ++ check) = _
+  change recover config peer disk.generation (pos ++ cell disk.cell ++ check) = _
   unfold recover
   rw [stop]
   simp only [pos, start, ByteArray.size_append, width, ByteArray.append_assoc, Nat.reduceAdd] at seq reserve saved ⊢
@@ -97,16 +97,16 @@ theorem recover_image {shop : Register} {peer : Nat} {disk : Disk ByteArray}
 
 /-- Reject trailing bytes, a foreign owner or any other mismatch with
 the complete record for this peer. -/
-theorem recovered_image {shop : Register} {peer generation : Nat} {data : ByteArray}
-    {boot : Replica ByteArray} (opened : recover shop peer generation data = some boot) :
-    boot.site = shop.site peer ∧ boot.pending = .idle ∧ boot.disk.generation = generation ∧
-    image shop peer boot.disk = data := by
+theorem recovered_image {config : Register} {peer generation : Nat} {data : ByteArray}
+    {boot : Replica ByteArray} (opened : recover config peer generation data = some boot) :
+    boot.site = config.site peer ∧ boot.pending = .idle ∧ boot.disk.generation = generation ∧
+    image config peer boot.disk = data := by
   simp [recover, Replica.reopen, guard, Option.bind_eq_some_iff] at opened
   obtain ⟨_, _, _, _, _, _, ⟨_, rfl⟩, same⟩ := opened
   exact ⟨rfl, rfl, rfl, same⟩
 
-theorem decoded_packet {shop : Register} {sender : Nat} {data : ByteArray} {message : Message ByteArray}
-    (accepted : Record.decode shop sender data = some message) : packet shop sender message = data := by
+theorem decoded_packet {config : Register} {sender : Nat} {data : ByteArray} {message : Message ByteArray}
+    (accepted : Record.decode config sender data = some message) : packet config sender message = data := by
   simp [Record.decode, guard, Option.bind_eq_some_iff] at accepted
   exact accepted.2
 

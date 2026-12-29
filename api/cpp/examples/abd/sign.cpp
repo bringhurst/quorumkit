@@ -8,9 +8,9 @@
 namespace {
 namespace abd = quorumkit::abd;
 
-// How can Charlie see Steve at C if every packet from Ada gets lost?
-// Give each door a disk that outlives the peer. Start with Steve at A
-// alone. Predict what Bo leaves on disk at B after reading through A.
+// How does Steve get from the front door to the side entrance?
+// The Registry gives each door a disk. Only the front desk has the
+// new name when the lights go out. Watch what Bob leaves behind.
 class Disk final : public abd::Store {
  public:
   std::optional<abd::Image> Load() override { return image_; }
@@ -20,7 +20,7 @@ class Disk final : public abd::Store {
   std::optional<abd::Image> image_;
 };
 
-// Our network delivers just one packet from each step. In a live shop
+// Our network delivers just one packet from each step. In a live group
 // the transport checks the sender before calling Receive.
 abd::Step Deliver(abd::Peer sender, const abd::Step& step, abd::Peer to, abd::Register& door) {
   for (const auto& packet : step.outgoing) {
@@ -37,6 +37,7 @@ abd::ReadResult Read(abd::Peer here, abd::Register& reader, abd::Peer there, abd
   const auto report = Deliver(here, query, there, neighbor);
   const auto copy = Deliver(there, report, here, reader);
 
+  // The local door has saved its copy. Wait for a second disk before returning the name.
   const auto saved = Deliver(here, copy, there, neighbor);
   const auto done = Deliver(there, saved, here, reader);
   const auto& answer = std::get<abd::ReadResult>(done.completed.value());
@@ -50,19 +51,24 @@ abd::ReadResult Read(abd::Peer here, abd::Register& reader, abd::Peer there, abd
 
 int main() {
   Disk a, b, c;
-  const abd::Options first{"sign", 0, 3, 0, "Moon"};
+  const abd::Options first{"sign", 0, 3, 0, "Gale"};
+
+  // The lights go out at the front desk with both notices still in
+  // Alice's outbox. The outbox goes away with the handle. The disk stays.
   {
-    auto ada = abd::Register::Create(first, a);
-    const auto write = ada.BeginWrite("Steve");
-    std::cout << "Receipts for Ada: " << write.completed.has_value() << '\n';
+    auto alice = abd::Register::Create(first, a);
+    const auto write = alice.BeginWrite("Steve");
+    std::cout << "Receipts for Alice: " << write.completed.has_value() << '\n';
   }
 
-  auto bo = abd::Register::Create({"sign", 1, 3, 0, "Moon"}, b);
+  // Bob gets the front desk open long enough to read its board.
+  auto bob = abd::Register::Create({"sign", 1, 3, 0, "Gale"}, b);
   {
     auto neighbor = abd::Register::Reopen(first, a);
-    std::cout << "Bo: " << Read(1, bo, 0, neighbor).value << '\n';
+    std::cout << "Bob: " << Read(1, bob, 0, neighbor).value << '\n';
   }
 
-  auto charlie = abd::Register::Create({"sign", 2, 3, 0, "Moon"}, c);
-  std::cout << "Charlie: " << Read(2, charlie, 1, bo).value << '\n';
+  // The front desk is dark again. Carol can ask only Bob's desk for help.
+  auto carol = abd::Register::Create({"sign", 2, 3, 0, "Gale"}, c);
+  std::cout << "Carol: " << Read(2, carol, 1, bob).value << '\n';
 }

@@ -76,6 +76,12 @@ incident as routine. Let the reader make a decision, then show what the
 computer did. Read the passage aloud. When the result raises another
 question, use it to lead into the next step.
 
+If the answer depends on when a message crosses a link, a short
+`mermaid` block can help. Follow [Bob's write-back](docs/abd/index.md)
+from one board to the next. Explain the result in the text too. Use a
+table for values the reader can compare at a glance. Check diagrams on
+a phone as well as a wide screen.
+
 ## Preview the benchmark charts
 
 The site builds without measurements. To preview real data, download a

@@ -4,18 +4,25 @@ sidebar_label: 'Proofs: Linearizability'
 
 # Put the day back in order
 
-A **register** acts like one variable that readers and writers share.
-[Linearizability][spec] asks us to tell the story as if each operation
-happened once in a single order. When one call finishes before another
-starts, the story has to put them in that order too.
+The inspection board said Gale when the Registry opened. Here are all
+three calls from that morning:
 
-In [the interrupted write](./index.md), Ada never got an answer. We can
-include her pending write to explain Bo's read of Steve. Try explaining
-a later read of Moon. Where can we put the write that makes that possible?
+1. Alice tried to put up Steve. She never got an answer.
+2. Bob read Steve and went home.
+3. Carol came in after Bob left and read Gale.
+
+You can put Alice's write anywhere in the day. You can even leave it
+out. Can you make both readings right?
+
+A **register** acts like one shared variable. [Linearizability][spec]
+asks us to put the calls in a single order that explains every answer.
+A call that finishes before another starts must go first. Bob's answer
+puts Alice before him, and the clock puts Carol after him. Who put Gale
+back on the board?
 
 [The broken history][broken] proves there's nowhere to put it. Now
 open [the execution with write-back][working]. Here's how the proof
-accounts for both Ada and Bo.
+accounts for both Alice and Bob.
 
 1. [Follow the paint][disk]. A new name comes from the writer. A copy
    comes from an earlier disk. Go back far enough and we reach the
@@ -24,7 +31,7 @@ accounts for both Ada and Bo.
    acknowledged the earlier operation. The number on its disk can only
    go up. The query picks at least that number.
 3. [Give each call a place][order]. Put the writes in number order.
-   Put Bo's read just after the write of Steve. Put readers of the
+   Put Bob's read just after the write of Steve. Put readers of the
    same tag in the order they got their answers. Break a tie by start time.
 4. [Check the account][proof]. A later read can see the same number.
    A later write must take a higher one. The order respects real time
@@ -46,12 +53,12 @@ and feed its candidate orders to the [Lean example](https://github.com/bringhurs
 lake env lean --run lean/examples/history_checks/Register.lean .lake/build/smoke-cmake/register.case
 ```
 
-The first line puts Ada at start 1 before Bo at start 2. Bo reads
-Steve at event 3. The order passes. Line two leaves Ada out. Bo now
+The first line puts Alice at start 1 before Bob at start 2. Bob reads
+Steve at event 3. The order passes. Line two leaves Alice out. Bob now
 has the first step, step 0. His answer fails there. Lines three through
-six stop at event 5 when Charlie reads Moon. Try every place for Ada
-that keeps Bo before Charlie. All four orders fail. Line seven changes
-Charlie's answer to Steve. The order `[1, 2, 4]` passes.
+six stop at event 5 when Carol reads Gale. Try every place for Alice
+that keeps Bob before Carol. All four orders fail. Line seven changes
+Carol's answer to Steve. The order `[1, 2, 4]` passes.
 
 Each `register1` line gives the last event, initial bytes, calls,
 order and expected result. Fields use `|`. Write bytes as decimal
@@ -65,20 +72,20 @@ A search that stops early leaves the question open. A gap in collection
 can hide a write. The caller must check collection and decoding before
 drawing a conclusion about the register.
 
-## What if Bo can write too?
+## What if Bob can write too? {#what-if-bo-can-write-too}
 
-Both writers ask the doors for the largest tag. Both see zero. Ada
-writes *Steve* with `(1, 0)`. Bo writes *Shirley* with `(1, 1)`. Let
-Bo get his receipt first. What does Charlie read after Ada gets hers?
+Both writers ask the doors for the largest tag. Both see zero. Alice
+writes *Steve* with `(1, 0)`. Bob writes *Shirley* with `(1, 1)`. Let
+Bob get his receipt first. What does Carol read after Alice gets hers?
 
 ```sh
 lake build HistoryTests.Writers
 ```
 
 [Follow the race][writers]. At event five, C has already saved Shirley.
-It can still acknowledge Ada's request for Steve. Both calls finish.
-Charlie's query reaches A and C. Both tags have counter one. The second
-part is the writer number, so Charlie copies **Shirley**.
+It can still acknowledge Alice's request for Steve. Both calls finish.
+Carol's query reaches A and C. Both tags have counter one. The second
+part is the writer number, so Carol copies **Shirley**.
 
 The [writer rule][client] takes the larger of the highest counter it
 saw and its own last reservation, then adds one. Why save the local
@@ -87,45 +94,45 @@ way. A restart must never give that number a second meaning.
 
 The [reservation proof][disk] uses the writer number to find a single
 durable counter. The [real-time proof][proof] uses the shared door again.
-If Bo had started after Ada finished, his query would have found at
+If Bob had started after Alice finished, his query would have found at
 least her tag. He would have needed counter two or higher. See
 [Lynch and Shvartsman, §§4.1–4.2][mw].
 
 ## Can a late reply finish a new read?
 
-Bo starts request one, copies Steve and loses power. He starts a new
-read. Now C's acknowledgment for request one arrives. Can Bo go home?
+Bob starts request one, copies Steve and loses power. He starts a new
+read. Now C's acknowledgment for request one arrives. Can Bob go home?
 
 ```sh
 lake build HistoryTests.SignSteps
 ```
 
 Follow `interrupted` in [the test][steps]. Reopening B clears the
-pending call. The [peer][peer] takes request two from the number Bo
+pending call. The [peer][peer] takes request two from the number Bob
 saved on disk. C's old reply leaves the new query alone.
 
-Try the one-door shop at the end of the test. The answer can come
+Try the one-door register at the end of the test. The answer can come
 back in the first step. [The proof][start] checks that even this step
 has a fresh request number in the next generation. The host must save
 that generation before handing over the answer.
 
-## Can Bo save a trip?
+## Can Bob save a trip? {#can-bo-save-a-trip}
 
-A and B both show *Steve* at `(7, 0)`. In a shop with three doors,
-what would Bo learn by sending the same pair back to A and B?
+A and B both show *Steve* at `(7, 0)`. In a group with three doors,
+what would Bob learn by sending the same pair back to A and B?
 Both disks already have it. The two reports can stand in for the two
 write-back replies.
 
 Try the [short read][short] in Lean. Count only reports for the current
-request with the exact tag and value Bo selected. Check those doors
+request with the exact tag and value Bob selected. Check those doors
 against the **propagation** threshold. If they fall short, take the
 usual second trip. The [proof][copies] finds the disk and time behind
-each report. This gives the same `Queried` and `Saved` evidence used by
-`Trace.linearizable`.
+each report. That gives `Trace.linearizable` the same two facts about
+the disks, `Queried` and `Saved`.
 
 Now use five doors. Query two and copy to four. A and B have Steve.
-C, D and E still have Moon. If Bo returned Steve on two matching
-answers, Charlie could ask C and D and go home with Moon. There are
+C, D and E still have Gale. If Bob returned Steve on two matching
+answers, Carol could ask C and D and go home with Gale. There are
 30 such disjoint pairs of pairs. Four copies rule them all out.
 [Change the thresholds][broken] and run `lake build HistoryTests.ABD`.
 
@@ -145,14 +152,14 @@ The proof uses no clock. The two-trip reader needs replies from enough
 servers on each trip. A sole writer needs one trip. Each writer
 in the multi-writer model needs two.
 With a majority reachable, working disks and eventual delivery of retries
-and replies, even a server that has moved on to Shirley can help Bo finish.
+and replies, even a server that has moved on to Shirley can help Bob finish.
 A partition can leave him waiting.
 
 ## Find the shortest bad morning
 
 How many messages does it take to catch the missing write-back? Try
 [this small model][model]. A server can read its disk now and send an
-answer that reaches the customer several steps later.
+answer that reaches the caller several steps later.
 
 ```sh
 cmake -S tests -B build/sign
@@ -161,9 +168,9 @@ ctest --test-dir build/sign -V -R '^abd_(history|explore)$'
 ```
 
 In `sign`, the first event puts Steve on any one of three disks and
-stops the writer. Bo starts a read. Charlie starts his when Bo finishes.
+stops the writer. Bob starts a read. Carol starts hers when Bob finishes.
 In `race`, two writers start together. Each asks a majority and adds
-one to the highest counter it sees. Its own number breaks ties. Charlie
+one to the highest counter it sees. Its own number breaks ties. Carol
 reads after both finish.
 
 Each phase sends once to each server. A step delivers one request or
@@ -186,20 +193,21 @@ the run incomplete and fails the test. These counts cover the two
 schedules above with every possible delivery order in the model.
 
 Look for `skip-copy` in the output. After the first event, four deliveries
-let Bo read Steve and four more let Charlie read Moon. That's a shortest
+let Bob read Steve and four more let Carol read Gale. That's a shortest
 counterexample in this graph. `duplicate-ack` lets each reader count one
 reply twice. `reuse-tag` lets both writers give different names the same
 number. Each test checks for its own failure.
 
-The [customer's checker][checker] sees calls and replies. It tries each
+The [caller's checker][checker] sees calls and replies. It tries each
 legal next call on one variable, remembering the set of calls it has
 placed and the current name. It can include a write that lost its reply.
 A rejected write has no effect. The result gives an order or the first
-prefix with no explanation. The race also checks that Charlie read the
+prefix with no explanation. The race also checks that Carol read the
 higher tag. That extra check needs the protocol's view of the disks.
 
-Now [try a drawing](../paxos/index.md). What changes when Bo and Ada each
-want to pick a winner that nobody else can replace?
+Tomorrow the Registry has just one inspection berth on the ferry.
+Can Alice and Bob [choose a winner](../paxos/index.md) that nobody else
+can replace?
 
 [model]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/explore.cpp
 [search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/support/explore.hpp

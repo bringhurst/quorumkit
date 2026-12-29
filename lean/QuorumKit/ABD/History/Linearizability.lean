@@ -3,10 +3,10 @@ import QuorumKit.ABD.History.Order
 import QuorumKit.ABD.History.Read
 
 /-!
-# Can we account for every customer's answer?
+# Can we account for every caller's answer?
 
-Ada's write reaches just A. Bo reads A and B, copies Steve and goes home.
-An explanation of Bo's receipt has to include Ada's unfinished write.
+Alice's write reaches just A. Bob reads A and B, copies Steve and goes home.
+An explanation of Bob's receipt has to include Alice's unfinished write.
 Keep every write that obtained a tag. One writer can order its own
 writes from its durable counter. Two writers need to ask the servers
 what came before. See Lynch and Shvartsman, §§4.1–4.2.
@@ -35,7 +35,7 @@ structure Execution [DecidableEq α] extends log.Durable where
   saved : ∀ op ∈ log.calls, ∀ t, op.finish = some t → log.Saved op t
 
 /-- Finishing these pending writes is allowed. A crash before reservation
-has no effect on any other customer. -/
+has no effect on any other caller. -/
 def Kept (op : Call α) : Prop :=
   op ∈ log.calls ∧ (op.finish.isSome = true ∨ ∃ i, log.Issued op i)
 

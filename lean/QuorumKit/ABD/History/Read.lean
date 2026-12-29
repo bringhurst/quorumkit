@@ -1,9 +1,9 @@
 import QuorumKit.ABD.Client
 
 /-!
-# Where did Bo's answer come from?
+# Where did Bob's answer come from?
 
-A and B answer Bo's query. The result must be one of their replies
+A and B answer Bob's query. The result must be one of their replies
 and at least as new as both of them. The first fact traces the name
 back to a writer. The second lets us compare successive reads.
 -/

@@ -9,7 +9,7 @@
 namespace quorumkit::abd {
 namespace {
 
-// Can Bo send a reply while his store is saving? The Lean peer stages
+// Can Bob send a reply while his store is saving? The Lean peer stages
 // the image and the reply together. Keep the handle busy until the store
 // confirms the save. A failed save leaves the handle stopped.
 static_assert(kMaxValue == QUORUMKIT_ABD_MAX_VALUE);

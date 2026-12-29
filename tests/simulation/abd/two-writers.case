@@ -1,9 +1,9 @@
-# Ada and Bo both see counter zero. Only Bo can see his copy of Shirley.
+# Alice and Bob both see counter zero. Only Bob can see his copy of Shirley.
 writers 3
-write ada 0 Steve
-write bo 1 Shirley
-deliver aReport 2 ada
-deliver bReport 2 bo
+write alice 0 Steve
+write bob 1 Shirley
+deliver aReport 2 alice
+deliver bReport 2 bob
 deliver aCopy 0 aReport
 deliver bCopy 1 bReport
 waiting 1 copy
@@ -11,21 +11,21 @@ deliver aSaved 2 aCopy
 deliver doneA 0 aSaved
 receipt doneA 1
 
-# Give Bo one remote copy and lose the reply. Take his door offline.
+# Give Bob one remote copy and lose the reply. Take his door offline.
 deliver bSaved 0 bCopy
 stop 1
 read ask 2
 deliver report 0 ask
 deliver help 2 report
 deliver saved 0 help
-deliver charlie 2 saved
-answer charlie Shirley
+deliver carol 2 saved
+answer carol Shirley
 
 # Both writers recover. A late reply cannot finish the next write.
 stop 0
 restart 1
 restart 0
-write third 1 Moon
+write third 1 Gale
 sequence third 2
 deliver delayed 1 bSaved
 waiting 1 query

@@ -1,7 +1,7 @@
 /-!
-# Can two cashiers pick number eight?
+# Can two registrars pick number eight?
 
-Ada and Bo both see seven on the sign. Give them different writer IDs.
+Alice and Bob both see seven on the sign. Give them different writer IDs.
 Now (8, A) sorts before (8, B) at every server. This is the tag order in
 [Lynch and Shvartsman](https://groups.csail.mit.edu/tds/papers/Lynch/FTCS97.pdf), §4.1.
 -/

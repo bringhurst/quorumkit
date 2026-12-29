@@ -1,7 +1,7 @@
 # An unpublished reservation sends nothing. A published one burns an ID.
 group 3
 cut 0 before
-write lost 0 Moon
+write lost 0 Gale
 restart 0
 cut 0 after
 write reserved 0 Steve

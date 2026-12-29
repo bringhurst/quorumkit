@@ -1,4 +1,4 @@
-# One of two doors cannot finish a sale. Repeat the same name after restart.
+# One of two doors cannot finish an update. Repeat the same name after restart.
 group 2
 write first 0 Steve
 waiting 0 copy

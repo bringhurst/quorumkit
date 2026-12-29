@@ -7,8 +7,8 @@
 extern "C" {
 #endif
 
-// Ada writes Steve while B and C are offline. She gets no receipt.
-// Reopen B and read through A and B. Bo can still find Steve. See
+// Alice writes Steve while B and C are offline. She gets no receipt.
+// Reopen B and read through A and B. Bob can still find Steve. See
 // Attiya, Bar-Noy and Dolev, section 4, on the reader's second trip.
 typedef struct quorumkit_abd_simulation quorumkit_abd_simulation;
 

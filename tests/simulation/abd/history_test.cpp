@@ -10,40 +10,40 @@ namespace {
 
 // How many names can one interrupted write explain? Run the two trips
 // in lean/examples/abd/Sign.lean again using only calls and their answers.
-constexpr Request kAda{0, 1};
-constexpr Request kBo{1, 1};
-constexpr Request kCharlie{2, 1};
+constexpr Request kAlice{0, 1};
+constexpr Request kBob{1, 1};
+constexpr Request kCarol{2, 1};
 
 void InterruptedWrite() {
-  History shop("Moon");
-  shop.BeginWrite(kAda, "Steve");
-  shop.BeginRead(kBo);
-  shop.Read(kBo, "Steve");
-  assert(std::get<Witness>(shop.Check()).order == std::vector({kAda, kBo}));
+  History tape("Gale");
+  tape.BeginWrite(kAlice, "Steve");
+  tape.BeginRead(kBob);
+  tape.Read(kBob, "Steve");
+  assert(std::get<Witness>(tape.Check()).order == std::vector({kAlice, kBob}));
 
-  shop.BeginRead(kCharlie);
-  auto early = shop;
-  early.Read(kCharlie, "Moon");
-  early.LoseReply(kAda);
+  tape.BeginRead(kCarol);
+  auto early = tape;
+  early.Read(kCarol, "Gale");
+  early.LoseReply(kAlice);
   const auto conflict = std::get<Conflict>(early.Check());
-  assert(conflict.request == kCharlie && conflict.through == 5);
+  assert(conflict.request == kCarol && conflict.through == 5);
 
-  shop.Read(kCharlie, "Steve");
-  shop.LoseReply(kAda);
-  assert(std::get<Witness>(shop.Check()).order == std::vector({kAda, kBo, kCharlie}));
+  tape.Read(kCarol, "Steve");
+  tape.LoseReply(kAlice);
+  assert(std::get<Witness>(tape.Check()).order == std::vector({kAlice, kBob, kCarol}));
 }
 
 void Overlap() {
-  // Try Ada first. The search has to come back to the same two writes
+  // Try Alice first. The search has to come back to the same two writes
   // in the other order. Its cache needs the value as well as the set.
-  History sign("Moon");
-  sign.BeginWrite(kAda, "Steve");
-  sign.BeginWrite(kBo, "Shirley");
-  sign.Written(kAda);
-  sign.Written(kBo);
-  sign.BeginRead(kCharlie);
-  sign.Read(kCharlie, "Steve");
-  assert(std::get<Witness>(sign.Check()).order == std::vector({kBo, kAda, kCharlie}));
+  History sign("Gale");
+  sign.BeginWrite(kAlice, "Steve");
+  sign.BeginWrite(kBob, "Shirley");
+  sign.Written(kAlice);
+  sign.Written(kBob);
+  sign.BeginRead(kCarol);
+  sign.Read(kCarol, "Steve");
+  assert(std::get<Witness>(sign.Check()).order == std::vector({kBob, kAlice, kCarol}));
 
   sign.BeginWrite({0, 2}, "Steve");
   sign.Written({0, 2});
@@ -52,57 +52,57 @@ void Overlap() {
 }
 
 void LostOrRejected() {
-  History sign("Moon");
-  sign.BeginWrite(kAda, "");
+  History sign("Gale");
+  sign.BeginWrite(kAlice, "");
   auto rejected = sign;
-  rejected.Reject(kAda);
-  rejected.BeginRead(kBo);
-  rejected.Read(kBo, "");
-  assert(std::get<Conflict>(rejected.Check()).request == kBo);
+  rejected.Reject(kAlice);
+  rejected.BeginRead(kBob);
+  rejected.Read(kBob, "");
+  assert(std::get<Conflict>(rejected.Check()).request == kBob);
 
-  sign.LoseReply(kAda);
-  sign.BeginRead(kBo);
-  sign.Read(kBo, "Moon");
-  assert(std::get<Witness>(sign.Check()).order == std::vector{kBo});
-  sign.BeginRead(kCharlie);
-  sign.Read(kCharlie, "");
-  assert(std::get<Witness>(sign.Check()).order == std::vector({kBo, kAda, kCharlie}));
+  sign.LoseReply(kAlice);
+  sign.BeginRead(kBob);
+  sign.Read(kBob, "Gale");
+  assert(std::get<Witness>(sign.Check()).order == std::vector{kBob});
+  sign.BeginRead(kCarol);
+  sign.Read(kCarol, "");
+  assert(std::get<Witness>(sign.Check()).order == std::vector({kBob, kAlice, kCarol}));
 }
 
 void IndependentSigns() {
-  History front("Moon");
-  History back("Moon");
-  front.BeginWrite(kAda, std::string("A\0B", 3));
-  front.Written(kAda);
-  front.BeginRead(kBo);
-  back.BeginRead(kBo);
-  back.Read(kBo, "Moon");
-  front.Read(kBo, std::string("A\0B", 3));
+  History front("Gale");
+  History back("Gale");
+  front.BeginWrite(kAlice, std::string("A\0B", 3));
+  front.Written(kAlice);
+  front.BeginRead(kBob);
+  back.BeginRead(kBob);
+  back.Read(kBob, "Gale");
+  front.Read(kBob, std::string("A\0B", 3));
   assert(std::get<Witness>(front.Check()).order.size() == 2);
   assert(std::get<Witness>(back.Check()).order.size() == 1);
 
-  back.BeginRead(kCharlie);
-  back.Read(kCharlie, std::string("A\0B", 3));
-  assert(std::get<Conflict>(back.Check()).request == kCharlie);
+  back.BeginRead(kCarol);
+  back.Read(kCarol, std::string("A\0B", 3));
+  assert(std::get<Conflict>(back.Check()).request == kCarol);
 }
 
 void MalformedHistory() {
-  History sign("Moon");
-  sign.BeginRead(kBo);
+  History sign("Gale");
+  sign.BeginRead(kBob);
   try {
-    sign.Written(kBo);
+    sign.Written(kBob);
     assert(false);
   } catch (const std::logic_error&) {
   }
-  sign.Read(kBo, "Moon");
+  sign.Read(kBob, "Gale");
 
   try {
-    sign.Reject(kBo);
+    sign.Reject(kBob);
     assert(false);
   } catch (const std::logic_error&) {
   }
   try {
-    sign.BeginRead(kBo);
+    sign.BeginRead(kBob);
     assert(false);
   } catch (const std::logic_error&) {
   }

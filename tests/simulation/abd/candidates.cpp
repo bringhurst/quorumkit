@@ -120,77 +120,77 @@ class Tape {
     return *found;
   }
 
-  std::string initial_ = "Moon";
+  std::string initial_ = "Gale";
   History history_{initial_};
   uint64_t tick_ = 0;
   std::vector<Call> calls_;
 };
 
-constexpr Request kAda{0, 1};
-constexpr Request kBo{1, 1};
-constexpr Request kCharlie{2, 1};
+constexpr Request kAlice{0, 1};
+constexpr Request kBob{1, 1};
+constexpr Request kCarol{2, 1};
 
 void Interrupted() {
-  Tape shop;
-  shop.Write(kAda, "Steve");
-  shop.Read(kBo);
-  shop.Answer(kBo, "Steve");
-  shop.Candidate();
-  shop.Emit(3, {kBo}, "fail 0");
+  Tape tape;
+  tape.Write(kAlice, "Steve");
+  tape.Read(kBob);
+  tape.Answer(kBob, "Steve");
+  tape.Candidate();
+  tape.Emit(3, {kBob}, "fail 0");
 
-  shop.Read(kCharlie);
-  auto early = shop;
-  early.Answer(kCharlie, "Moon");
-  early.Lost(kAda);
+  tape.Read(kCarol);
+  auto early = tape;
+  early.Answer(kCarol, "Gale");
+  early.Lost(kAlice);
   early.Read({3, 1});
 
-  // Bo returned before Charlie started. Try every place for Ada in
+  // Bob returned before Carol started. Try every place for Alice in
   // that order, including leaving her unanswered call out altogether.
   const auto through = early.ConflictEnd();
   assert(through == 5);
-  early.Emit(through, {kBo, kCharlie}, "fail 0");
-  early.Emit(through, {kAda, kBo, kCharlie}, "fail 2");
-  early.Emit(through, {kBo, kAda, kCharlie}, "fail 0");
-  early.Emit(through, {kBo, kCharlie, kAda}, "fail 0");
+  early.Emit(through, {kBob, kCarol}, "fail 0");
+  early.Emit(through, {kAlice, kBob, kCarol}, "fail 2");
+  early.Emit(through, {kBob, kAlice, kCarol}, "fail 0");
+  early.Emit(through, {kBob, kCarol, kAlice}, "fail 0");
 
-  shop.Answer(kCharlie, "Steve");
-  shop.Lost(kAda);
-  shop.Candidate();
+  tape.Answer(kCarol, "Steve");
+  tape.Lost(kAlice);
+  tape.Candidate();
 }
 
 void Overlap() {
-  Tape shop;
-  shop.Write(kAda, "Steve");
-  shop.Write(kBo, "Shirley");
-  shop.Saved(kAda);
-  shop.Saved(kBo);
-  shop.Read(kCharlie);
-  shop.Answer(kCharlie, "Steve");
-  shop.Candidate();
-  shop.Emit(6, {kAda, kBo, kCharlie}, "fail 2");
+  Tape tape;
+  tape.Write(kAlice, "Steve");
+  tape.Write(kBob, "Shirley");
+  tape.Saved(kAlice);
+  tape.Saved(kBob);
+  tape.Read(kCarol);
+  tape.Answer(kCarol, "Steve");
+  tape.Candidate();
+  tape.Emit(6, {kAlice, kBob, kCarol}, "fail 2");
 
   const std::string name("A\0B", 3);
-  shop.Write({0, 2}, name);
-  shop.Saved({0, 2});
-  shop.Read({1, 2});
-  shop.Answer({1, 2}, name);
-  shop.Read({2, 2});
-  shop.Candidate();
+  tape.Write({0, 2}, name);
+  tape.Saved({0, 2});
+  tape.Read({1, 2});
+  tape.Answer({1, 2}, name);
+  tape.Read({2, 2});
+  tape.Candidate();
 }
 
 void Refused() {
-  Tape shop;
-  shop.Write(kAda, "");
-  shop.Refuse(kAda);
-  shop.Read(kBo);
-  shop.Answer(kBo, "");
-  shop.Emit(shop.ConflictEnd(), {kBo}, "fail 0");
+  Tape tape;
+  tape.Write(kAlice, "");
+  tape.Refuse(kAlice);
+  tape.Read(kBob);
+  tape.Answer(kBob, "");
+  tape.Emit(tape.ConflictEnd(), {kBob}, "fail 0");
 
   Tape empty;
-  empty.Write(kAda, "");
-  empty.Saved(kAda);
-  empty.Read(kBo);
-  empty.Answer(kBo, "");
+  empty.Write(kAlice, "");
+  empty.Saved(kAlice);
+  empty.Read(kBob);
+  empty.Answer(kBob, "");
   empty.Candidate();
 }
 

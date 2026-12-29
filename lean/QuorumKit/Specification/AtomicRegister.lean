@@ -1,11 +1,11 @@
 /-!
 # Did the sign ever say Steve?
 
-Ada starts a write and loses her connection. Bo reads Steve. A second
-reader sees Moon after Bo gets home. Try putting Ada's write anywhere
-in a sequential account of the shop's day.
+Alice starts a write and loses her connection. Bob reads Steve. A second
+reader sees Gale after Bob gets home. Try putting Alice's write anywhere
+in a sequential account of the day's calls.
 
-We can finish a pending write to explain Bo's answer. We still have to
+We can finish a pending write to explain Bob's answer. We still have to
 explain the next read in the same order. See Herlihy and Wing,
 [Linearizability](https://doi.org/10.1145/78969.78972), §2.
 -/

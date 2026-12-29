@@ -6,29 +6,26 @@ description: Use ABD to read and replace one value across replicas. See how a re
 
 # ABD
 
-ABD makes several copies of a value behave like one shared variable,
-called an *atomic register*. Use it for a value that each write
-replaces in full, such as a service address or the name on a sign.
+The National Goose Registry posts the name of the next goose due for
+inspection at each of its three doors. Bob has come to read the notice.
 
-A writer sends out a new version. A reader asks a majority of replicas
-for their copies and writes back the newest version it finds. Both
-operations wait for a majority to confirm that version or a newer one.
-That keeps later reads from going backwards.
+Dave hands him a paintbrush.
 
-## Why does Bo have to write anything?
+## Why does Bob have to write anything? {#why-does-bo-have-to-write-anything}
 
-Bo wants to know the name on a sign. The cashier hands him a paintbrush.
+Yesterday all three boards said *Gale*. This morning Alice got as far
+as changing the one at the front desk to *Steve* before the power failed.
+Each board has a number beside the name. A higher number means a later edit.
 
-We have three copies of that sign, one at each door of the shop.
-Yesterday all three said *Moon*. This morning Ada reached A with a can
-of paint before the shop lost power.
-
-| A | B | C |
+| A: Front desk | B: South door | C: Side entrance |
 | --- | --- | --- |
-| 1, Steve | 0, Moon | 0, Moon |
+| 1, Steve | 0, Gale | 0, Gale |
 
-Bo opens A and B. Which name should he tell the astronomers? What
-will they see if they check B and C after Bo walks home?
+Bob can see the front desk from the south door. Which goose will he
+call in? Carol arrives at the side entrance after the front desk has
+closed. She checks her own notice and the one at the south door.
+
+If Bob handed the paintbrush straight back, whom will Carol call in?
 
 ## Try both trips
 
@@ -40,23 +37,48 @@ lake env lean lean/examples/abd/Sign.lean
 ```
 
 ```text
-some ("Steve", "Moon", "Steve")
+some ("Steve", "Gale", "Steve")
 ```
 
-The [example][example] runs two versions of the morning. Both start
-with Bo seeing *Steve*. The middle answer comes from letting Bo leave
-right away. The last comes from handing Bo that paintbrush.
+The [example][example] gives Bob the first answer. He finds Steve at A.
+If he goes straight home, Carol finds Gale at both B and C. That's the
+middle answer. The last one is hers too, this time with the paintbrush.
 
 In the [original algorithm][abd] by Attiya, Bar-Noy and Dolev, one
-writer gives each new name a higher number. Bo sees version 1 at A
-and version 0 at B. On his second trip, the **write-back**, he sends
-`1, Steve` to all three doors. A and B confirm version 1. Now Bo can
-leave.
+writer numbers the edits. A reader asks a majority of servers and picks
+the newest pair. On a second trip, the **write-back**, Bob sends that
+same pair to all three. Follow just the replies he needs. Where does
+Carol pick up the name?
 
-B has Steve. C can still have Moon. Every pair of doors includes at
-least one of A and B. Follow the [server rule][server] if Ada has
-already written *Shirley* at number 2 when B gets Bo's message. What
-number should B keep? Can it still answer Bo?
+```mermaid
+sequenceDiagram
+    accTitle: How Steve gets from A to C
+    accDescr: B saves Steve and confirms with A. Carol can then read Steve at C by asking B.
+    participant A as Front desk
+    participant B as South door
+    participant C as Side entrance
+    Note over A,B: Bob reads at the south door
+    B->>A: Which name?
+    A-->>B: 1, Steve
+    Note over B: Save 1, Steve
+    B->>A: Copy 1, Steve
+    A-->>B: Already saved
+    Note over A,B: Bob leaves with Steve
+    C->>B: Carol asks
+    B-->>C: 1, Steve
+```
+
+A and B have both confirmed version 1. Every pair of doors includes at
+least one of them. Carol picks Steve and takes her own second trip.
+
+That's how several copies act like one shared variable, an **atomic
+register**. Each write replaces the whole value. Both reads and writes
+wait for a majority to confirm that version or a newer one before they
+return. The [proof](./history.md) shows why later reads can't go back.
+
+What if B already has *Shirley* at number 2 when Bob asks it to save
+Steve? Check the [server rule][server]. Which number does B keep? Can
+it still answer Bob?
 
 ## Run a register
 
@@ -66,7 +88,7 @@ Each door has its own copy. Pull the plug after the first save.
 - <span id="keep-the-names-in-c" />[C: Pick the reply to copy](./c.md).
   <span id="can-a-one-door-shop-reply-right-away" />[Cut power during a save](./c.md#can-a-one-door-shop-reply-right-away)
   or <span id="can-bo-finish-an-interrupted-write-in-c" />[stop two doors](./c.md#can-bo-finish-an-interrupted-write-in-c).
-- <span id="lose-every-packet-from-ada" />[C++: Drop every packet from Ada](./cpp.md).
+- <span id="lose-every-packet-from-ada" />[C++: Drop every packet from Alice](./cpp.md).
   <span id="take-a-door-offline-in-c" />[Replay the read](./cpp.md#take-a-door-offline-in-c),
   then <span id="give-every-door-a-paintbrush" />[race two writers](./cpp.md#give-every-door-a-paintbrush).
 - [Java: Read the sign twice](../java/sign.md). Add [a second writer](../java/writers.md)
@@ -104,12 +126,12 @@ one host before opening the next. For a power cut during a save, try
 
 ## Follow the proof
 
-- <span id="put-the-day-back-in-order" />[Place Bo's read in a history](./history.md).
-  <span id="what-if-bo-can-write-too" />[Give Bo a paintbrush too](./history.md#what-if-bo-can-write-too).
+- <span id="put-the-day-back-in-order" />[Place Bob's read in a history](./history.md).
+  <span id="what-if-bo-can-write-too" />[Give Bob a paintbrush too](./history.md#what-if-bo-can-write-too).
 - <span id="can-a-late-reply-finish-a-new-read" />[Deliver an old acknowledgment](./history.md#can-a-late-reply-finish-a-new-read)
   or <span id="can-bo-save-a-trip" />[try a one-trip read](./history.md#can-bo-save-a-trip).
 - <span id="what-does-the-theorem-assume" />[Check the assumptions](./history.md#what-does-the-theorem-assume).
-  <span id="find-the-shortest-bad-morning" />[Find the shortest failure](./history.md#find-the-shortest-bad-morning) when Bo skips write-back.
+  <span id="find-the-shortest-bad-morning" />[Find the shortest failure](./history.md#find-the-shortest-bad-morning) when Bob skips write-back.
 
 [abd]: https://groups.csail.mit.edu/tds/papers/Attiya/JACM95.pdf
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/abd/Sign.lean

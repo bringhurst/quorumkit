@@ -54,12 +54,12 @@ struct Message {
   std::string bytes;
 };
 
-class Shop {
+class Boards {
  public:
-  explicit Shop(Call call) : call_(call) {
+  explicit Boards(Call call) : call_(call) {
     const auto writer = call == Call::kSingleWrite ? std::optional{kLast} : std::nullopt;
     for (Peer peer = 0; peer < kDoors; ++peer) {
-      doors_.push_back(Register::Create({"moon", peer, kDoors, writer, "Moon"}, disks_[peer]));
+      doors_.push_back(Register::Create({"sign", peer, kDoors, writer, "Gale"}, disks_[peer]));
     }
   }
 
@@ -166,9 +166,9 @@ void Measure(benchmark::State& state, Call call) {
   const auto callers = static_cast<Peer>(state.range(0));
   Cost cost;
   for (auto _ : state) {
-    Shop shop(call);
+    Boards boards(call);
     const auto start = Clock::now();
-    cost = shop.Run(callers);
+    cost = boards.Run(callers);
     state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
   }
 

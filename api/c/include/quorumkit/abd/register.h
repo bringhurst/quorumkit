@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-// Can Bo send his query before he saves its number? A crash could give
+// Can Bob send his query before he saves its number? A crash could give
 // the same number to another read. Save the image first. Then call
 // quorumkit_abd_release to get the packets and any answer. See ABD, §4.
 typedef struct quorumkit_abd_register quorumkit_abd_register;

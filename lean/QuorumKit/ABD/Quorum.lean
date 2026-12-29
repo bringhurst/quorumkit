@@ -1,11 +1,11 @@
 import QuorumKit.Foundation.Majority
 
 /-!
-# Can Bo miss every server that answered Ada?
+# Can Bob miss every server that answered Alice?
 
 With five servers, three replies to a query and two to a write can
 miss each other. Ask for one more reply in either phase. The shared
-server carries a lower limit on the tag Bo will see. See the fixed
+server carries a lower limit on the tag Bob will see. See the fixed
 quorums in Lynch and Shvartsman, §4.
 -/
 

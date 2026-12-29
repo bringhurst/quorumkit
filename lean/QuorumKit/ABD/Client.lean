@@ -4,9 +4,9 @@ import QuorumKit.ABD.Server
 /-!
 # Can a read finish a write?
 
-Only A has seen Ada's new sign. Bo asks A and B. If Bo goes home with
-Steve right now, the next reader can ask B and C and see Moon. Freeze
-Bo's answer and copy it to a quorum first. See Attiya, Bar-Noy and Dolev,
+Only A has seen Alice's new sign. Bob asks A and B. If Bob goes home with
+Steve right now, the next reader can ask B and C and see Gale. Freeze
+Bob's answer and copy it to a quorum first. See Attiya, Bar-Noy and Dolev,
 [Sharing Memory Robustly](https://groups.csail.mit.edu/tds/papers/Attiya/JACM95.pdf), §4.
 -/
 

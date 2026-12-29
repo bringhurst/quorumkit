@@ -4,7 +4,7 @@ import QuorumKit.Specification.AtomicRegister
 /-!
 # Where does a read fit between two writes?
 
-Write Steve at tag 7. Bo and Charlie both read Steve. Put the two
+Write Steve at tag 7. Bob and Carol both read Steve. Put the two
 reads just after the write of 7, in response order. Use the start
 of the call to break a tie in response times. Follow the ordering
 argument in Lynch and Shvartsman, §4.2.
@@ -112,7 +112,7 @@ private theorem reads (op : Call α) (h : op ∈ calls) (t : Nat) (value : α)
     · exact Or.inl (labels.unique other ha written w kept ⟨_, wrote⟩ equal)
     · exact Or.inr (Or.inl less)
 
-/-- The total order is a witness in the protocol-independent specification. -/
+/-- The total order gives the caller a sequential account of the reads and writes. -/
 theorem linearizable (evidence : Labels initial calls) : Linearizable initial calls := by
   refine ⟨evidence.wellFormed, ⟨{
     keep := evidence.keep

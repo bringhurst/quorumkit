@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-// Can Bo return a name he found at just one server? Select a report,
+// Can Bob return a name he found at just one server? Select a report,
 // copy its tag and bytes, then wait for acknowledgments. The host owns
 // all buffers, authenticates senders and keeps each register separate.
 // No call keeps a pointer. Only QUORUMKIT_ABD_OK writes an output.

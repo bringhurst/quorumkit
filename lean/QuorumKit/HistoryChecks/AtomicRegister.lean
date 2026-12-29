@@ -1,7 +1,7 @@
 /-!
-# Can Ada's lost write explain Bo's answer?
+# Can Alice's lost write explain Bob's answer?
 
-Try Ada before Bo. Drop Ada and try again. The checker stops at the
+Try Alice before Bob. Drop Alice and try again. The checker stops at the
 first bad step of each order. The caller chooses the orders to try.
 See Herlihy and Wing, Linearizability, §2.
 -/
