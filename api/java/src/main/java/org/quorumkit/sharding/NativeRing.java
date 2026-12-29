@@ -26,6 +26,8 @@ final class NativeRing {
   private static final BigInteger SIZE = BigInteger.ONE.shiftLeft(64);
   private static final MemoryLayout RANGE = MemoryLayout.structLayout(JAVA_LONG, JAVA_LONG);
   private static final MemoryLayout ROW = MemoryLayout.structLayout(RANGE, JAVA_LONG, JAVA_LONG);
+  private static final MemoryLayout ROUTE =
+      MemoryLayout.structLayout(JAVA_LONG, JAVA_LONG, JAVA_LONG);
 
   // C pads the count to the alignment of its first field.
   private static final MemoryLayout COUNT =
@@ -43,6 +45,10 @@ final class NativeRing {
   private static final MethodHandle PARTITION =
       bind("range_partition", JAVA_INT, COUNT, JAVA_LONG, ADDRESS);
 
+  private static final MethodHandle ALLOWS =
+      bind("row_allows", JAVA_BOOLEAN, ROW, JAVA_LONG, JAVA_BOOLEAN, JAVA_LONG, ROUTE);
+  private static final MethodHandle REASSIGN =
+      bind("ring_reassign", JAVA_INT, ADDRESS, ROW, JAVA_LONG, JAVA_LONG, ADDRESS);
   private static final MethodHandle CREATE =
       bind("ring_create", JAVA_INT, ADDRESS, JAVA_LONG, JAVA_BOOLEAN, ADDRESS);
   private static final MethodHandle DESTROY =
@@ -186,16 +192,50 @@ final class NativeRing {
     }
   }
 
+  private static void writeRow(MemorySegment data, Row row) {
+    data.set(JAVA_LONG, 0, row.range().start());
+    data.set(JAVA_LONG, 8, row.range().stop());
+    data.set(JAVA_LONG, 16, row.group());
+    data.set(JAVA_LONG, 24, row.generation());
+  }
+
+  static boolean allows(Row current, long term, boolean retired, long key, Route request) {
+    try (var arena = Arena.ofConfined()) {
+      var row = arena.allocate(ROW);
+      writeRow(row, current);
+      var route =
+          arena.allocateFrom(JAVA_LONG, request.group(), request.generation(), request.term());
+
+      try {
+        return (boolean) ALLOWS.invokeExact(row, term, retired, key, route);
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+    }
+  }
+
+  static MemorySegment reassign(MemorySegment handle, Row expected, long group, long generation) {
+    try (var arena = Arena.ofConfined()) {
+      var row = arena.allocate(ROW);
+      writeRow(row, expected);
+      var out = arena.allocate(ADDRESS);
+
+      int status;
+      try {
+        status = (int) REASSIGN.invokeExact(handle, row, group, generation, out);
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+
+      return index(status, out, "Stale assignment or epoch");
+    }
+  }
+
   static MemorySegment create(List<Row> rows, boolean complete) {
     try (var arena = Arena.ofConfined()) {
       var data = arena.allocate(ROW, rows.size());
       for (int i = 0; i < rows.size(); i++) {
-        Row row = rows.get(i);
-        var dest = data.asSlice(i * ROW.byteSize(), ROW);
-        dest.set(JAVA_LONG, 0, row.range().start());
-        dest.set(JAVA_LONG, 8, row.range().stop());
-        dest.set(JAVA_LONG, 16, row.group());
-        dest.set(JAVA_LONG, 24, row.generation());
+        writeRow(data.asSlice(i * ROW.byteSize(), ROW), rows.get(i));
       }
 
       // The index copies the rows. Only its handle outlives the arena.
@@ -207,13 +247,17 @@ final class NativeRing {
         throw new IllegalStateException(failure);
       }
 
-      return switch (status) {
-        case 0 -> out.get(ADDRESS, 0);
-        case 1 -> throw new IllegalArgumentException("Overlapping rows or a gap in a complete map");
-        case 2 -> throw new OutOfMemoryError("Could not allocate the ring");
-        default -> throw new IllegalStateException("Could not build the ring");
-      };
+      return index(status, out, "Overlapping rows or a gap in a complete map");
     }
+  }
+
+  private static MemorySegment index(int status, MemorySegment out, String reason) {
+    return switch (status) {
+      case 0 -> out.get(ADDRESS, 0);
+      case 1 -> throw new IllegalArgumentException(reason);
+      case 2 -> throw new OutOfMemoryError("Could not allocate the ring");
+      default -> throw new IllegalStateException("Could not build the ring");
+    };
   }
 
   static Optional<Row> lookup(MemorySegment handle, long key) {

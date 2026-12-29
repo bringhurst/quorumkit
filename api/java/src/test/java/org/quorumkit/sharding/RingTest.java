@@ -119,6 +119,37 @@ class RingTest {
   }
 
   @Test
+  void aLateCorrectionCannotReachTheNewOwner() {
+    var old = new Row(new Range(1042, 1046), 7, 2);
+    var neighbor = new Row(new Range(1046, 0), 9, 2);
+    var delayed = old.atTerm(90);
+    assertTrue(old.allows(1042, delayed, 90, /* retired= */ false));
+    assertFalse(old.allows(1042, delayed, 90, /* retired= */ true));
+
+    try (var prior = Ring.cache(List.of(old, neighbor));
+        var changed = prior.reassign(old, 9, 3)) {
+      var current = changed.lookup(1042).orElseThrow();
+      assertEquals(new Row(old.range(), 9, 3), current);
+      assertEquals(old, prior.lookup(1042).orElseThrow());
+      assertEquals(neighbor, changed.lookup(1046).orElseThrow());
+      assertTrue(changed.lookup(1041).isEmpty());
+
+      // The new group starts at term one. The old group's term 90 has no weight here.
+      assertFalse(current.allows(1042, delayed, 1, /* retired= */ false));
+      assertTrue(current.allows(1042, current.atTerm(1), 1, /* retired= */ false));
+      assertFalse(current.allows(1046, current.atTerm(1), 1, /* retired= */ false));
+      assertThrows(IllegalArgumentException.class, () -> move(changed, old, 4));
+      assertThrows(IllegalArgumentException.class, () -> move(changed, current, 3));
+    }
+  }
+
+  private static void move(Ring map, Row row, long generation) {
+    try (var changed = map.reassign(row, 5, generation)) {
+      throw new AssertionError(changed.overlaps(FULL));
+    }
+  }
+
+  @Test
   void aHitOutlivesItsIndex() throws Exception {
     var input = new ArrayList<>(List.of(LAST, FIRST, MIDDLE));
     Ring closed;
