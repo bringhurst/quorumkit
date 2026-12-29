@@ -4,10 +4,12 @@ sidebar_label: Replay a failure
 
 # Crash the same machine twice
 
-Suppose a follower takes a snapshot just as the network eats its last
-reply. The cluster gets stuck. You turn on tracing, run it again, and
-everything works beautifully. How do you persuade the network to eat
-**that particular reply** again?
+The north office takes a snapshot. Its last reply to the leader goes
+missing. The leader sends the same append again. The north office has
+already thrown away the entry it needs to check.
+
+Will the leader keep backing up through entries that no longer exist?
+Try losing that particular reply twice.
 
 Give the simulator a seed. It controls election jitter and packet delays,
 so we can replay the same events on one laptop. You'll need [the build
@@ -54,14 +56,13 @@ The successor serves both kinds of read.
 
 Now add `--pipeline` for three outstanding one-entry appends per follower.
 The client test checks they actually overlap. Nightly CI tries 128 seeds
-× 5 modes × 2 pipeline settings. That's 1,280 chances to ruin somebody's
-evening.
+× 5 modes × 2 pipeline settings. That gives 1,280 schedules.
 
 ## Cut power during repair
 
-So far we've moved messages around. Let's interrupt the disk instead.
-Suppose two old log segments conflict with the new leader. What if we
-remove the first and the sync fails before we can remove the second?
+Two old segments at the north office conflict with the new leader's
+log. Remove the first. Now fail the sync before removing the second.
+Can the follower acknowledge the repair?
 On Linux or macOS, run:
 
 ```sh

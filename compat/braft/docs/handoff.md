@@ -4,14 +4,17 @@ sidebar_label: Roll out and roll back
 
 # Can we put braft back?
 
-Let's find out with three writes. Give a disposable single-voter group
-one job: append each color it receives to a list. Use your exact braft
-build and keep the rehearsal isolated from live peers.
+The Registry records the color of each leg band in the order it went
+on. Dave fitted a red band on Friday and a green one on Saturday. On
+Sunday he found a goose wearing both. His report adds a third color.
+
+Can Alice roll the north office back to stock braft on Monday without
+losing a color? Rehearse with a disposable single-voter group, isolated
+from live peers. Use your exact braft build and an application that
+appends each color it receives to a list.
 
 Write **red**, take a snapshot, then write **green**. Stop and join the
-node and copy the stores. We've arranged for one color to come back
-from the image and one from the log. The third will tell us whether
-rollback works.
+node and copy its stores. Which color must come back from the log?
 
 | Open the copy with | What to check |
 | --- | --- |
@@ -29,8 +32,8 @@ so it's up to you to keep a second writer out.
 
 ## Before rollout
 
-Three short words fit comfortably into a packet, and our single voter
-never had to accept one from a stranger. Before you try a real group:
+The three colors fit in one packet. A single voter can finish without
+hearing from a peer. Before you try a live group:
 
 - Rehearse interrupted snapshots, voter changes, and restart on the
   [target filesystem](./storage.md). Check the [compatibility matrix](./coverage.md).
@@ -60,10 +63,10 @@ CI runs a three-voter round trip. Two stock peers write while the third
 is down. It returns as QuorumKit, catches up, leads a write, then hands
 leadership back. All three apply the same sequence.
 
-**Rollback:** remember blue? We want the old program to read the new
-writes. Transfer leadership first, stop and join, then open the
-**latest stores** with the old binary. Yesterday's copy may be missing
-something even more important than blue: a vote you already promised.
+**Rollback:** transfer leadership first. Stop and join the replacement.
+Open the **latest stores** with the old binary. Friday's copy could
+lose blue. It could also make the north office forget a vote it granted
+on Sunday.
 
 ## Recover after quorum loss
 
@@ -79,3 +82,6 @@ writes. Choose the recovery point and plan reconciliation.
    voters, checkpoint index, and application state on every replica.
 3. Verify the state and commit a write before routing clients. Renew
    sessions and fences. Never attach an old voter using its old files.
+
+[Start the replacement](./live.md). A vote request arrives while the
+application is loading red. When can the voter answer?
