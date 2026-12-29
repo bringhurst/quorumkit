@@ -8,6 +8,10 @@
 // The word operations compile to scalar arithmetic. The partition cuts
 // use Lean naturals to hold the last cut before wrapping it back to zero.
 uint8_t quorumkit_lean_ring_contains(uint64_t, uint64_t, uint64_t);
+uint8_t quorumkit_lean_ring_allows(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint8_t, uint64_t, uint64_t,
+                                   uint64_t, uint64_t);
+uint8_t quorumkit_lean_ring_reassign(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                                     uint64_t);
 uint8_t quorumkit_lean_ring_overlaps(uint64_t, uint64_t, uint64_t, uint64_t);
 uint8_t quorumkit_lean_ring_within(uint64_t, uint64_t, uint64_t, uint64_t);
 uint8_t quorumkit_lean_ring_split(uint64_t, uint64_t, uint64_t);
@@ -62,6 +66,11 @@ quorumkit_ring_status quorumkit_range_partition(quorumkit_range_count count, uin
   row->start = quorumkit_lean_ring_cut(count.low, count.full, index, false);
   row->stop = quorumkit_lean_ring_cut(count.low, count.full, index, true);
   return QUORUMKIT_RING_OK;
+}
+
+bool quorumkit_row_allows(quorumkit_row current, uint64_t term, bool retired, uint64_t key, quorumkit_route request) {
+  return quorumkit_lean_ring_allows(current.range.start, current.range.stop, current.group, current.generation, term,
+                                    retired, key, request.group, request.generation, request.term);
 }
 
 struct quorumkit_ring {
@@ -155,6 +164,34 @@ const quorumkit_row* quorumkit_ring_lookup(const quorumkit_ring* ring, uint64_t 
 
   const quorumkit_row* row = &ring->rows[first == ring->count ? 0 : first];
   return quorumkit_range_contains(row->range, key) ? row : NULL;
+}
+
+quorumkit_ring_status quorumkit_ring_reassign(const quorumkit_ring* ring, quorumkit_row expected, uint64_t group,
+                                              uint64_t generation, quorumkit_ring** out) {
+  if (!out) {
+    return QUORUMKIT_RING_INVALID;
+  }
+
+  *out = NULL;
+  const quorumkit_row* owner = quorumkit_ring_lookup(ring, expected.range.start);
+  if (!owner || !quorumkit_lean_ring_reassign(owner->range.start, owner->range.stop, owner->group, owner->generation,
+                                              expected.range.start, expected.range.stop, expected.group,
+                                              expected.generation, generation)) {
+    return QUORUMKIT_RING_INVALID;
+  }
+
+  // Creation checked the size. Changing the owner leaves both endpoints
+  // alone, so the sorted positions and coverage hold for the copy too.
+  const size_t bytes = sizeof(*ring) + ring->count * sizeof(*owner);
+  quorumkit_ring* copy = malloc(bytes);
+  if (!copy) {
+    return QUORUMKIT_RING_NO_MEMORY;
+  }
+
+  memcpy(copy, ring, bytes);
+  copy->rows[owner - ring->rows] = (quorumkit_row){owner->range, group, generation};
+  *out = copy;
+  return QUORUMKIT_RING_OK;
 }
 
 size_t quorumkit_ring_overlaps(const quorumkit_ring* ring, quorumkit_range query, quorumkit_row* hits,

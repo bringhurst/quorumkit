@@ -120,7 +120,61 @@ static void lookup(void) {
   quorumkit_ring_destroy(ring);
 }
 
+// A delayed packet from term 90 reaches a new owner at term one.
+static void reassignment(void) {
+  const quorumkit_row rows[] = {{{0, 1042}, 5, 1}, {{1042, 1046}, 7, 2}, {{1046, 0}, 9, 2}};
+  quorumkit_ring* before;
+  assert(quorumkit_ring_create(rows, 3, true, &before) == QUORUMKIT_RING_OK);
+  const quorumkit_route old = {7, 2, 90};
+  assert(quorumkit_row_allows(rows[1], 90, false, 1042, old));
+  assert(!quorumkit_row_allows(rows[1], 90, true, 1042, old));
+
+  quorumkit_ring* after;
+  assert(quorumkit_ring_reassign(before, rows[1], 9, 3, &after) == QUORUMKIT_RING_OK);
+  assert(quorumkit_ring_lookup(before, 1042)->group == 7);
+  quorumkit_ring_destroy(before);
+
+  const quorumkit_row* current = quorumkit_ring_lookup(after, 1042);
+  const quorumkit_route now = {9, 3, 1};
+  assert(current->group == 9 && current->generation == 3);
+  assert(quorumkit_row_allows(*current, 1, false, 1042, now));
+  assert(!quorumkit_row_allows(*current, 1, false, 1042, old));
+  assert(!quorumkit_row_allows(*current, 1, false, 1042, (quorumkit_route){7, 3, 1}));
+  assert(!quorumkit_row_allows(*current, 1, false, 1042, (quorumkit_route){9, 2, 1}));
+  assert(!quorumkit_row_allows(*current, 2, false, 1042, now));
+
+  // The same group owns the neighboring range under a different epoch.
+  assert(!quorumkit_row_allows(*current, 1, false, 1046, now));
+  assert(quorumkit_ring_lookup(after, 1046)->generation == 2);
+  assert(quorumkit_ring_lookup(after, 1041)->group == 5);
+
+  quorumkit_ring* result = after;
+  assert(quorumkit_ring_reassign(after, rows[1], 7, 4, &result) == QUORUMKIT_RING_INVALID && !result);
+  assert(quorumkit_ring_reassign(after, *current, 7, 3, &result) == QUORUMKIT_RING_INVALID && !result);
+  assert(quorumkit_ring_reassign(after, *current, 7, 1, &result) == QUORUMKIT_RING_INVALID && !result);
+  assert(quorumkit_ring_reassign(after, *current, 7, 4, NULL) == QUORUMKIT_RING_INVALID);
+
+  quorumkit_row partial = *current;
+  partial.range.start++;
+  assert(quorumkit_ring_reassign(after, partial, 7, 4, &result) == QUORUMKIT_RING_INVALID && !result);
+  partial = *current;
+  partial.range.stop--;
+  assert(quorumkit_ring_reassign(after, partial, 7, 4, &result) == QUORUMKIT_RING_INVALID && !result);
+  quorumkit_ring_destroy(after);
+
+  // Gaps survive copying. Even the last epoch must never wrap to zero.
+  assert(quorumkit_ring_create(rows, 1, false, &before) == QUORUMKIT_RING_OK);
+  assert(quorumkit_ring_reassign(before, rows[1], 9, 3, &after) == QUORUMKIT_RING_INVALID && !after);
+  assert(quorumkit_ring_reassign(before, rows[0], 5, UINT64_MAX, &after) == QUORUMKIT_RING_OK);
+  assert(!quorumkit_ring_lookup(after, 1042));
+  current = quorumkit_ring_lookup(after, 0);
+  assert(quorumkit_ring_reassign(after, *current, 9, 0, &result) == QUORUMKIT_RING_INVALID && !result);
+  quorumkit_ring_destroy(before);
+  quorumkit_ring_destroy(after);
+}
+
 int main(void) {
+  reassignment();
   pairs();
   lookup();
   boundary();

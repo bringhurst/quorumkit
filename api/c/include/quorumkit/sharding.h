@@ -28,6 +28,18 @@ typedef struct {
   uint64_t generation;
 } quorumkit_row;
 
+// A request names the assignment epoch for its key and the term of the
+// target group. A new group can start at term one after a reassignment.
+typedef struct {
+  uint64_t group;
+  uint64_t generation;
+  uint64_t term;
+} quorumkit_route;
+
+// Check each key against the receiver's current committed assignment,
+// local term and saved stop. The host must serialize this check with writes.
+bool quorumkit_row_allows(quorumkit_row current, uint64_t term, bool retired, uint64_t key, quorumkit_route request);
+
 typedef enum {
   QUORUMKIT_RING_OK,
   QUORUMKIT_RING_INVALID,
@@ -60,6 +72,13 @@ typedef struct quorumkit_ring quorumkit_ring;
 quorumkit_ring_status quorumkit_ring_create(const quorumkit_row* rows, size_t count, bool require_complete,
                                             quorumkit_ring** out);
 void quorumkit_ring_destroy(quorumkit_ring* ring);
+
+// Copy the index and change one assignment. Require the exact old row and
+// a later epoch. Preserve the range, the other rows and any gaps. The host
+// commits the change and fences the old writer before serving new requests.
+// On failure *out is NULL. Destroy the two indexes separately.
+quorumkit_ring_status quorumkit_ring_reassign(const quorumkit_ring* ring, quorumkit_row expected, uint64_t group,
+                                              uint64_t generation, quorumkit_ring** out);
 
 // Return the unique row or NULL for a gap. A hit lives until destroy.
 const quorumkit_row* quorumkit_ring_lookup(const quorumkit_ring* ring, uint64_t key);

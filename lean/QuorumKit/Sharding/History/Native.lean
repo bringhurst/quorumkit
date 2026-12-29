@@ -1,6 +1,7 @@
 import QuorumKit.Sharding.History.Index
 import QuorumKit.Sharding.History.Partition
 import QuorumKit.Sharding.Native
+import QuorumKit.Sharding.Transfer
 
 /-!
 # Does a word mean the same thing on both sides of the call?
@@ -23,6 +24,46 @@ theorem contains_eq (a b key : UInt64) :
   -- Each comparison in the XOR test uses the unsigned order.
   rw [← Arc.xor_eq]
   simp [contains, Arc.xorContains, token, Fin.lt_def, UInt64.lt_iff_toNat_lt]
+
+def row (start stop group generation : UInt64) : Row (2^64) :=
+  ⟨arc start stop, group.toNat, generation.toNat⟩
+
+/-- The route check runs before duplicate detection. The request ID and
+prior calls have no bearing on the receiving group's authority. -/
+theorem allows_eq (start stop group generation term : UInt64) (retired : Bool)
+    (key target epoch leaderTerm : UInt64) (id : CallId) (seen : List CallId) :
+    allows start stop group generation term retired key target epoch leaderTerm =
+      Gate.allows ⟨row start stop group generation, term.toNat, retired, seen⟩
+        ⟨id, token key, ⟨target.toNat, epoch.toNat, leaderTerm.toNat⟩⟩ := by
+  -- Unpack route equality into three word comparisons. The term matters
+  -- only for the same group at the same assignment epoch.
+  apply Bool.eq_iff_iff.mpr
+  simp [allows, Gate.allows, Gate.route, Row.route, row, contains_eq, UInt64.toNat_inj, and_assoc]
+
+theorem reassign_iff (start stop group generation first last owner epoch nextEpoch : UInt64) :
+    canReassign start stop group generation first last owner epoch nextEpoch ↔
+      row start stop group generation = row first last owner epoch ∧ generation.toNat < nextEpoch.toNat := by
+  -- Endpoints distinguish two ranges served by the same group and epoch.
+  simp [canReassign, row, arc, UInt64.toNat_inj, UInt64.lt_iff_toNat_lt, and_assoc]
+  rw [same_token, same_token]
+
+/-- A successful comparison against the lookup result meets the directory's
+one-range edit rule. The host still has to commit the edit and fence the old writer. -/
+theorem reassign_current (table : RangeMap (2^64)) (operation version : Nat)
+    (start stop group generation first last owner epoch nextGroup nextEpoch : UInt64)
+    (found : table.lookup (token first) = some (row start stop group generation))
+    (checked : canReassign start stop group generation first last owner epoch nextEpoch) :
+    Edit.current ⟨operation, version, [row first last owner epoch], [row first last nextGroup nextEpoch]⟩ table := by
+  -- The old row is in this map. Rewriting by its identity also gives us
+  -- the generation against which the native code checked the increase.
+  obtain ⟨same, newer⟩ := (reassign_iff ..).mp checked
+  have present := (Cache.lookup_iff.mp found).1
+  rw [same] at present
+  have epochEq : generation.toNat = epoch.toNat := congrArg Row.generation same
+  rw [epochEq] at newer
+
+  simp [Edit.current, Edit.shape, row, newer]
+  exact present
 
 theorem overlaps_eq (a b c d : UInt64) :
     overlaps a b c d = (arc a b).overlaps (arc c d) := by

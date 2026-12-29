@@ -15,6 +15,20 @@ def contains (start stop key : UInt64) : Bool :=
   let parity := Bool.xor (decide (start < stop)) (decide (key < start))
   !(Bool.xor parity (decide (key < stop)))
 
+/-- Compare the request with the receiving group's saved assignment and term.
+A committed stop closes this range even to a packet with a matching route. -/
+@[export quorumkit_lean_ring_allows]
+def allows (start stop group generation term : UInt64) (retired : Bool)
+    (key target epoch leaderTerm : UInt64) : Bool :=
+  !retired && target == group && epoch == generation && leaderTerm == term && contains start stop key
+
+/-- Moving a range preserves its endpoints. Check the old assignment again
+so a delayed change cannot replace a newer owner. -/
+@[export quorumkit_lean_ring_reassign]
+def canReassign (start stop group generation : UInt64)
+    (first last owner epoch nextEpoch : UInt64) : Bool :=
+  start == first && stop == last && group == owner && generation == epoch && decide (generation < nextEpoch)
+
 @[export quorumkit_lean_ring_overlaps]
 def overlaps (a b c d : UInt64) : Bool :=
   contains a b c || contains c d a
