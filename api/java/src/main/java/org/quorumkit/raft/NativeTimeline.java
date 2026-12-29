@@ -43,6 +43,7 @@ final class NativeTimeline implements AutoCloseable {
       bind("send", ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS);
   private static final MethodHandle CANCEL = bind("cancel", ADDRESS, JAVA_LONG);
   private static final MethodHandle NEXT = bind("next", ADDRESS, JAVA_LONG, ADDRESS);
+  private static final MethodHandle IN_FLIGHT = bind("in_flight", ADDRESS, JAVA_LONG, ADDRESS);
 
   private static SymbolLookup load() {
     System.loadLibrary("quorumkit_raft_simulation");
@@ -197,6 +198,18 @@ final class NativeTimeline implements AutoCloseable {
     }
     if (status == EMPTY) {
       return 0;
+    }
+
+    check(status);
+    return output.get(JAVA_LONG, 0);
+  }
+
+  long inFlight(long group) {
+    int status;
+    try {
+      status = (int) IN_FLIGHT.invokeExact(handle, group, output);
+    } catch (Throwable failure) {
+      throw new IllegalStateException(failure);
     }
 
     check(status);

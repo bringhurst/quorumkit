@@ -80,6 +80,10 @@ public final class SimulatedNetwork {
       return List.copyOf(events);
     }
 
+    long inFlight() {
+      return clock.host().inFlight(id);
+    }
+
     boolean isolated(String peer) {
       return clock.host().isolated(id, peer);
     }

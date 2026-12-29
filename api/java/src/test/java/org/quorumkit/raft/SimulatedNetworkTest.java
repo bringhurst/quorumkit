@@ -137,12 +137,16 @@ class SimulatedNetworkTest {
     var second = receipts.send("receipts", "c", "b", new byte[] {7});
     a.close();
     b.close();
+    assertEquals(1, fees.inFlight());
+    assertEquals(1, receipts.inFlight());
 
     try (var restarted = fees.bind("fees", "b", listener);
         var printer = receipts.bind("receipts", "b", listener)) {
       network.advanceTime(Duration.ofMillis(30));
       assertEquals(3, first.toCompletableFuture().resultNow()[0]);
       assertEquals(7, second.toCompletableFuture().resultNow()[0]);
+      assertEquals(0, fees.inFlight());
+      assertEquals(0, receipts.inFlight());
 
       long time = received.getFirst().time();
       assertEquals(List.of(new Delivery(time, "a", 3), new Delivery(time, "c", 7)), received);
