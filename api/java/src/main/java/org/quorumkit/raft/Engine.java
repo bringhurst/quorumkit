@@ -461,7 +461,7 @@ final class Engine<S, C, R> {
           checkTerm(term);
           var guard = expected.orElseGet(this::localGuard);
           if (!guard.stable()) {
-            throw new RejectedException("The approval needs a stable voter list");
+            throw new StaleMembershipException();
           }
 
           var voters = new ArrayList<>(guard.voters());
@@ -487,6 +487,10 @@ final class Engine<S, C, R> {
           pending.admit(loop.now());
           var change = event(Op.VOTERS, request);
           pending.admitted = change.code == 0;
+          if (change.code == Response.STALE_MEMBERSHIP) {
+            throw new StaleMembershipException();
+          }
+
           requireSuccess(change);
 
           long attempt = voterChange;

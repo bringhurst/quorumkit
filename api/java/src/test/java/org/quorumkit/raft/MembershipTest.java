@@ -144,7 +144,8 @@ class MembershipTest {
       var four = leader.readMembership(WAIT);
       assertEquals(List.of("a", "b", "c", "d"), four.voters());
       assertEquals(3, four.configurationIndex());
-      assertThrows(RejectedException.class, () -> leader.removeVoterIfCurrent("a", bob, WAIT));
+      assertThrows(
+          StaleMembershipException.class, () -> leader.removeVoterIfCurrent("a", bob, WAIT));
 
       leader.removeVoter("d", WAIT);
       var back = leader.readMembership(WAIT);
@@ -152,7 +153,7 @@ class MembershipTest {
       assertEquals(bob.voters(), back.voters());
       assertEquals(5, back.configurationIndex());
       assertEquals(0, bob.configurationIndex());
-      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", bob, WAIT));
+      assertThrows(StaleMembershipException.class, () -> leader.addVoterIfCurrent("d", bob, WAIT));
       assertEquals(back, leader.readMembership(WAIT));
 
       leader.addVoterIfCurrent("d", back, WAIT);
@@ -173,7 +174,8 @@ class MembershipTest {
       assertEquals(fees.configurationIndex(), permits.configurationIndex());
 
       group.startLearner("d");
-      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", permits, WAIT));
+      assertThrows(
+          StaleMembershipException.class, () -> leader.addVoterIfCurrent("d", permits, WAIT));
       assertEquals(fees, leader.readMembership(WAIT));
     }
   }
@@ -236,7 +238,8 @@ class MembershipTest {
       assertEquals(5, stable.appliedIndex());
       assertEquals(4, stable.configurationIndex());
       assertEquals(joint.voters(), stable.voters());
-      assertThrows(RejectedException.class, () -> leader.removeVoterIfCurrent("b", joint, WAIT));
+      assertThrows(
+          StaleMembershipException.class, () -> leader.removeVoterIfCurrent("b", joint, WAIT));
     }
   }
 
@@ -272,7 +275,8 @@ class MembershipTest {
       var current = next.readMembership(WAIT);
       assertTrue(current.term() > approved.term());
       assertEquals(approved.voters(), current.voters());
-      assertThrows(RejectedException.class, () -> next.addVoterIfCurrent("d", approved, WAIT));
+      assertThrows(
+          StaleMembershipException.class, () -> next.addVoterIfCurrent("d", approved, WAIT));
       group.healNetwork();
       group.advanceTime(Duration.ofSeconds(1));
       assertThrows(NotLeaderException.class, () -> old.readMembership(WAIT));
@@ -291,7 +295,8 @@ class MembershipTest {
       var after = leader.readMembership(WAIT);
       assertEquals(2, after.configurationIndex());
       assertEquals(before.voters(), after.voters());
-      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", before, WAIT));
+      assertThrows(
+          StaleMembershipException.class, () -> leader.addVoterIfCurrent("d", before, WAIT));
 
       group.startLearner("d");
       var receipt = leader.addVoterIfCurrent("d", after, WAIT);
@@ -317,7 +322,8 @@ class MembershipTest {
               "fees", view.term(), 1, 0, view.voters().reversed(), List.of(), Optional.empty());
 
       group.startLearner("d");
-      assertThrows(RejectedException.class, () -> leader.addVoterIfCurrent("d", wrong, WAIT));
+      assertThrows(
+          StaleMembershipException.class, () -> leader.addVoterIfCurrent("d", wrong, WAIT));
       assertEquals(view, leader.readMembership(WAIT));
 
       leader.submit(2L);
