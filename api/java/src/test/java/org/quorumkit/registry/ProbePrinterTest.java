@@ -145,7 +145,7 @@ final class ProbePrinterTest {
   }
 
   @Test
-  void adaLeavesWhileTheListIsOnItsWay() throws InterruptedException {
+  void aliceLeavesWhileTheListIsOnItsWay() throws InterruptedException {
     try (var group = PLAN.open(Tree.stateMachine())) {
       var service = Coordination.serve(group, IDLE);
       try (var alice = Coordination.connect(service);
@@ -155,6 +155,7 @@ final class ProbePrinterTest {
             (request, timeout) -> {
               var reply = service.exchange(request, timeout);
               if (leave.getAndSet(false)) {
+                // The reply already names Alice's printer. Remove it before Bob reads the list.
                 old.close();
               }
 
