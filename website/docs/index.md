@@ -6,7 +6,8 @@ description: Build a replicated service, check a recorded history or try a new p
 
 # QuorumKit
 
-QuorumKit is a toolkit for building and checking distributed systems.
+QuorumKit is a distributed systems toolkit for building reliable systems, verifying existing implementations and experimenting with new algorithms.
+
 Choose a question to try with the National Goose Registry.
 
 - <span id="run-an-example" />**[Build a service](./api/index.md).** Correct the name in one file.
@@ -14,7 +15,7 @@ Choose a question to try with the National Goose Registry.
   [Ask two noticeboards](./abd/index.md) or [elect a new leader](./raft/index.md).
 - <span id="follow-the-sale" />**[Check an existing system](./storage/shop.md).** Replay the calls and
   replies from a day when the records moved. Which claims can you check
-  with the receipts alone? What else does the operator need to record?
+  from the replies alone? What else does the operator need to record?
 - **[Try a new algorithm](./storage/stores.md).** Change how four machines
   share the work of keeping three copies of each record. Count the
   writers and copies on each host.
