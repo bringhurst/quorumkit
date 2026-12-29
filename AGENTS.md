@@ -289,7 +289,7 @@ proof connects its rules to the caller's contract.
   the segment and every field reaches the host intact. Check `LastBatch`
   and `FullTakeover` in `tests/cpp/paxos/batch.cpp` when changing limits.
 - `Paxos/Fast.lean` checks the highest round in a prepare. In a split
-  fast round count the votes each customer could have won. Follow the
+  fast round count the votes each caption could have won. Follow the
   common voter in `Paxos/History/Fast/Quorum.lean` through `pick_possible`
   in `Fast/Selection.lean`. `Drawing.forces` in `Paxos/History/Fast.lean`
   carries a winner through every higher prepare. `Fast/Steps.lean`
@@ -303,7 +303,7 @@ proof connects its rules to the caller's contract.
   and command. Check Steve's four votes in `HistoryTests.FastDrawing`.
   `fast_paxos_c` tries every way of hiding two of five voters.
   `api/cpp/src/paxos/fast/drawing.cpp` freezes one invitation. Follow a
-  customer from `Propose` to `Cast`, `Report` and `Hear`. A restart
+  proposal from `Propose` to `Cast`, `Report` and `Hear`. A restart
   needs only the promise and the last vote. Check the last voter's
   interrupted save in `fast_paxos_cpp`. Keep direct Paxos, Fast and
   Ring separate in `tests/lean/axiom_audit.lean`.
@@ -539,7 +539,7 @@ proof connects its rules to the caller's contract.
   the suffix. Run `JournalPublicationTest` and `paxos.ExchangeTest`.
   `JournalBridgeTest` counts the request and reply bytes for a directory
   and a Java store. Keep the checkpoint off the path of a new vote.
-  `paxos.fast.Replica` opens a fast round for direct customer orders.
+  `paxos.fast.Replica` opens a fast round for direct proposals.
   Follow the fourth matching vote from C++ to Java in `paxos.ExchangeTest`.
   `FastPaxosTest` cuts power before and after Java saves a winning vote.
   `paxos.ring.Replica` drives one unicast drawing. Both drawing bridges
@@ -822,7 +822,7 @@ Run commands from the repository root unless a command changes directory.
   `paxos_oracle` with two copies of B's reply.
 - Run `paxos_fast` to race two names against a three-voter prepare.
   The model tries every pair of missing votes and checks both decisions
-  against the saves. Two weaker rules must each yield a double sale.
+  against the saves. Two weaker rules must each choose two captions.
   `paxos_fast_replay` reads native disk images and packets on its own.
   It starts a classic prepare after losing every fast vote report.
 - For storage, transport or driver work, build with

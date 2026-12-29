@@ -1,6 +1,6 @@
 ---
 sidebar_label: Fast Paxos
-description: Ask whether D and E could have settled a Fast Paxos drawing before the new cashier took over.
+description: Ask whether D and E could have settled a Fast Paxos drawing before the new coordinator took over.
 ---
 
 # Fast Paxos
@@ -12,24 +12,24 @@ round to find out which proposals could have won.
 
 ## What did D and E hear first?
 
-Ada wants to name the Moon *Steve*. Bo wants *Shirley*. This time
-the cashier opens a fast round. Each customer sends a name straight
-to all five voters. Each voter saves the first name it hears.
+The annual report goes to press at noon. Alice has sent *Steve* to all
+five desks for the cover caption. Bob has sent *Shirley*. Each desk
+saves the first name it hears after the coordinator opens a fast round.
 
-The cashier goes home. Nobody has a receipt. A new cashier asks for
-promises and learns three things:
+The coordinator loses power before anyone gets a receipt. The next
+coordinator asks for promises. Only three desks answer.
 
 - A voted for Steve.
 - B voted for Shirley.
 - C promised to sit out the old round. C never voted in it.
 
 D and E haven't answered. Suppose three votes could settle the
-drawing. What should the new cashier put on the sign?
+drawing. Which caption can go to press?
 
 ## Try both stories
 
-Give D and E to Ada. Now ADE have chosen Steve. Rewind and give D
-and E to Bo. Now BDE have chosen Shirley. The new cashier saw exactly
+Give D and E to Alice. Now ADE have chosen Steve. Rewind and give D
+and E to Bob. Now BDE have chosen Shirley. The new coordinator saw exactly
 the same answers both times.
 
 Try requiring four votes to settle a fast round. Then change C's
@@ -53,13 +53,13 @@ Propose Steve
 `valid` checks the voting rules. [The example][drawing] tries the
 first rule on purpose. It asks which names are possible even when
 the rule is unsafe. In the last line, ACDE might have chosen Steve.
-The new cashier has to protect Ada's sale. Ada still needs a decision
-before she can take a receipt home.
+The coordinator has to propose Steve. Alice still needs to hear
+that enough desks voted for that proposal.
 
 ## Count the missing votes
 
 Start with one drawing, a fixed group and honest voters. Each vote
-survives a crash. The new cashier gets one genuine answer from each
+survives a crash. The new coordinator gets one genuine answer from each
 voter in a prepare quorum. Each reports its latest vote and promises
 to stop voting in earlier rounds. No clock tells us what D and E did.
 
@@ -79,17 +79,17 @@ Write `N` for the group size, `P` for the prepare count, `C` for the
 classic vote count and `F` for the fast vote count. Check both rules
 from [Fast Flexible Paxos, equations 11–14][flex]:
 
-- `P + C > N`. A new cashier hears from every winning classic quorum.
+- `P + C > N`. A new coordinator hears from every winning classic quorum.
 - `P + 2F > 2N`. Two fast quorums share at least `2F - N` names.
-  A new cashier hears from someone in that overlap.
+  A new coordinator hears from someone in that overlap.
 
 [Try every ordered pair of fast quorums][tests] and every prepare of
 three on five voters. Three fast votes leave 180 of 1,000 triples with
 no shared name. Four leave zero of 250.
 
-## What can the next cashier propose?
+## What can the next coordinator propose? {#what-can-the-next-cashier-propose}
 
-Give the cashier two consecutive rounds. Odd rounds are fast. Even
+Give the coordinator two consecutive rounds. Odd rounds are fast. Even
 rounds are classic. Save the number with each vote so the same vote
 keeps its kind after a restart. The example runs a full prepare for
 classic round two. It uses [Figure 2 of Fast Paxos][fast].
@@ -102,21 +102,21 @@ classic round two. It uses [Figure 2 of Fast Paxos][fast].
    test on each name at the top. Propose the one that passes. If no
    name passes, choose any proposal.
 
-Now suppose C reports *Moon* from classic round two. A and B still
+Now suppose C reports *Gale* from classic round two. A and B still
 report their split from round one. What should a prepare in round three
-do? It has to protect Moon. Each classic coordinator can pick just one
+do? It has to protect Gale. Each classic coordinator can pick just one
 name in its round. Try [the other cases][tests], including a pair of
 conflicting classic votes that must stop recovery.
 
 `Quorums.recover` returns a restriction on the coordinator. A free
 choice lets it pick a proposed name. In a fast round it can also let
-the customers propose directly. Only matching votes in one round count
+each applicant propose directly. Only matching votes in one round count
 toward a decision. `Quorums.learned` checks four votes in round one
-and three in round two in this shop.
+and three in round two in this drawing.
 
 ## Race the two rounds
 
-Can D vote for Ada after the new cashier has heard from ABC? Try it
+Can D vote for Steve after the new coordinator has heard from ABC? Try it
 in [the five-voter model][model]. From the root of the checkout run:
 
 ```sh
@@ -124,10 +124,10 @@ in [the five-voter model][model]. From the root of the checkout run:
 .lake/build/smoke-cmake/paxos_fast
 ```
 
-Start right after a fast invitation. Lose every reply to the customers.
+Start right after a fast invitation. Lose every reply to the applicants.
 Each voter can save either name once. A classic prepare can interrupt
 at any point. One step saves a promise and reports that voter's last
-vote. Freeze the first three answers. Try both customers' proposals for
+vote. Freeze the first three answers. Try both proposals for
 recovery. Any three voters can then save the classic proposal. D can
 still vote in the fast round until D promises or votes in the new round.
 
@@ -137,16 +137,16 @@ save erased. With four votes to win the fast round, the search visits
 85,878 states and takes 243,555 steps between them. It reaches 30,600
 terminal states at depths up to 12 with zero cutoffs.
 
-Now break one rule at a time. The search prints a shortest double sale
-in each of these two graphs:
+Now break one rule at a time. The search prints a shortest path to
+two winners in each graph:
 
 - Allow three fast votes. A reports Steve. B and C report Shirley.
   D votes for Shirley. Counting both missing voters for Steve would
-  give him three. The cashier picks Steve and ABC save it. Bo had
+  give Steve three. The coordinator picks Steve and ABC save it. Bob had
   already won with BCD. This takes 11 steps.
 - Forget to count the missing voters. ABCD choose Steve. ABE report
-  Steve, Steve, Shirley. The cashier sees no four matching answers and
-  lets Bo pick Shirley. ABC save Shirley in step 12.
+  Steve, Steve, Shirley. The coordinator sees no four matching answers and
+  lets Bob pick Shirley. ABC save Shirley in step 12.
 
 Each edge costs one step. The search stops at the third classic vote.
 It covers one slot, two names, a fast round and a classic round. It
@@ -198,25 +198,25 @@ sending Steve to B in round one. Its disk still says Shirley.
 A owns rounds one and two, B owns three and four, and so on around the
 group. A can now prepare classic round two. ABC report their votes. A
 wants Shirley and [the prepare forces Steve][invitation]. When ABC vote
-in round two, A and C replace the votes that helped Ada win round one.
-The proof remembers both sales.
+in round two, A and C replace the votes that helped Alice win round one.
+The proof tracks both decisions.
 
 [`Run.drawing`][reachable] builds the agreement premises from these
 kinds of events. Each invitation has a prepare behind it. Every saved
-vote follows one invitation. `Run.validity` traces a chosen name to a
-customer proposal, even across several recoveries.
+vote follows one invitation. `Run.validity` traces a chosen name back
+to a proposal, even across several recoveries.
 
 The model uses the [ordinary acceptor](./index.md) at one slot. It
 assumes honest voters, authenticated messages, fixed membership and a
 single owner of each durable disk. It allows lost, delayed and repeated
-messages. The proof covers safety. This shop recovers with a full
+messages. The proof covers safety. This example recovers with a full
 classic prepare. Progress needs a stable coordinator, working disks and
 enough replies for that prepare and a classic decision.
 
 [Try the power cut in Java](../java/fast.md). Change one vote and
 predict what A will hear when it opens the store again.
 
-## Ask the cashier in C
+## Ask the coordinator in C {#ask-the-cashier-in-c}
 
 What happens if A and C both voted for Steve and used different
 buffers? [The C caller][caller] passes the whole name in each reply.
@@ -229,8 +229,8 @@ include [`quorumkit/paxos/fast.h`][header]. Try the same drawing:
 ```
 
 The program tries 243 ways to fill five disks with Steve, Shirley or
-no vote. Hide two voters and try both customer orders. In 440 of the
-4,860 recoveries someone already owns the drawing. Every one of those
+no vote. Hide two voters and try both proposals. In 440 of the
+4,860 recoveries four disks already agree. Every one of those
 recoveries must pick that name.
 
 Use one group of 1 to 64 voters. The host checks the group identity,
@@ -265,21 +265,21 @@ his votes in the full reports. [Try the split][replay] with
 ## Cut power at the last voter in C++
 
 Link `QuorumKit::FastPaxos` and include
-[`quorumkit/paxos/fast/drawing.hpp`][peer]. Run [the shop][shop] with
+[`quorumkit/paxos/fast/drawing.hpp`][peer]. Run [the drawing][case] with
 `.lake/build/smoke-cmake/fast_paxos_cpp`. Look at `LastVote`. This
-time the customer who gets the drawing depends on one disk write.
+time one disk write decides which caption reaches the press.
 
-Give each cashier its own [store](./shop.md). Open A with
-`Drawing::Create({"moon", 0, {5, 3, 3, 4}}, store)`. Give B through E
-numbers 1 through 4. Use `Drawing::Reopen` to restart a cashier from
-the latest complete image. Drive each cashier on one thread. Deliver
+Give each voter its own [store](./shop.md). Open A with
+`Drawing::Create({"book", 0, {5, 3, 3, 4}}, store)`. Give B through E
+numbers 1 through 4. Use `Drawing::Reopen` to restart a voter from
+the latest complete image. Drive each voter on one thread. Deliver
 its outgoing packets with `Receive(sender, bytes)` after authenticating
 the sender. Check `ready` on every step.
 
 1. Call `OpenFast()` on A. A saves a promise and prepares round one.
    ABC answer. A sends an open invitation. At each voter,
    `GetStatus().open` now reads 1.
-2. Send each customer's order straight to each voter for this drawing.
+2. Send each applicant's proposal straight to each voter for this drawing.
    At A, C and D deliver `Propose(1, "Steve")` first. At B deliver
    `Propose(1, "Shirley")` first. Each voter saves its first name
    and tells every other voter. Lose all those packets.
@@ -294,8 +294,8 @@ to pick Shirley. ABE can now choose that name in round four.
 
 `Retry()` starts a new round of the same kind while the coordinator
 waits for promises. After issuing an invitation it repeats the exact
-invitation. Any voter can repeat its saved vote. A customer can repeat
-an order if it arrived before the invitation. A restart forgets pending
+invitation. Any voter can repeat its saved vote. An applicant can repeat
+a proposal if it arrived before the invitation. A restart forgets pending
 prepares and invitations. Use a fresh classic prepare if the fast round
 stalls or the coordinator loses its invitation.
 
@@ -304,10 +304,10 @@ peer and a checksum. Give each drawing a unique name of 1 to 255 bytes.
 `FastDisk1` stores a promise and at most one vote. `Fast1` carries one
 message. Allow 2,048 bytes for either record. Each voter keeps the latest
 report from each peer in memory. Learning releases slot one once per
-handle. A restart can learn it again. Save the order number and receipt
-in the application before answering the customer.
+handle. A restart can learn it again. Save the request number and receipt
+in the application before answering the applicant.
 
-## Can a separate reader find the sale?
+## Can the checker find the hidden votes? {#can-a-separate-reader-find-the-sale}
 
 Run `.lake/build/smoke-cmake/paxos_fast_replay` after `./test.sh`.
 [The checker][observer] reads the bytes at each save. It checks the
@@ -324,15 +324,15 @@ The driver always includes the coordinator's own promise.
 
 The checker tries all nine ways to fill in the two missing reports. It
 predicts the command before recovery starts. It checks both rounds from
-the saves, including the fast votes since replaced on disk. Each of the
-440 hidden sales survives. Try `Controls` in the same file. It moves a
+the saves, including the fast votes since replaced on disk. All 440
+hidden decisions survive. Try `Controls` in the same file. It moves a
 reply ahead of a save, puts an old disk back, prints a receipt too soon
-and tries selling the drawing twice. Each fails a different check.
+and tries to print two different captions. Each fails a different check.
 
 [observer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/paxos/fast_replay.cpp
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/paxos/Fast.lean
 [peer]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/paxos/fast/drawing.hpp
-[shop]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/fast/drawing.cpp
+[case]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/fast/drawing.cpp
 [records]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/fast/records.cpp
 [caller]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/paxos/fast.c
 [header]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos/fast.h

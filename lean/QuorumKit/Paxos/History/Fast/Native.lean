@@ -8,7 +8,7 @@ import QuorumKit.Paxos.Native.Fast
 
 B is the first voter to answer. B has voted for the empty string.
 Row zero must give the host an empty command. Only a free invitation
-can let the customer send any name.
+can let the applicant send any name.
 -/
 
 namespace QuorumKit.Paxos.History.Fast

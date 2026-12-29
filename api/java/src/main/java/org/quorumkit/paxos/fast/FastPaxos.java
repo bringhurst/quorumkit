@@ -65,7 +65,7 @@ public record FastPaxos(String group, int size, int prepareCount, int classicCou
     return new Replica<>(this, peer, store, machine, /* create= */ true);
   }
 
-  /// Restore the last promise and vote. The learner starts empty. A customer can retry an order
+  /// Restore the last promise and vote. The learner starts empty. An applicant can retry a proposal
   /// once the invitation arrives again. Use [Replica#recover] if that invitation was lost.
   ///
   /// @param <S> application state

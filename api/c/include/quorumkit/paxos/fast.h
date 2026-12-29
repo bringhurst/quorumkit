@@ -33,7 +33,7 @@ typedef enum {
 } quorumkit_paxos_round_kind;
 
 // Return NO_ROUND for zero or a runtime failure. Only a fast round
-// can invite customers to propose directly.
+// can invite applicants to propose directly.
 quorumkit_paxos_round_kind quorumkit_paxos_fast_kind(uint64_t round);
 
 // Set floor to the highest round seen, including the saved promise.
@@ -78,7 +78,7 @@ bool quorumkit_paxos_fast_invite(quorumkit_paxos_fast_configuration group, uint6
 
 // Match the invitation from sender to incoming.round. Pass NULL for
 // fixed only when the coordinator invited direct proposals. In that
-// case the customer sends the command. On success save the incoming
+// case the applicant sends the command. On success save the incoming
 // round as the promise and the whole vote before reporting it.
 bool quorumkit_paxos_fast_cast(quorumkit_paxos_fast_configuration group, uint64_t peer, uint64_t sender,
                                uint64_t promised, quorumkit_paxos_fast_vote previous,

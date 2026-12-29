@@ -1,9 +1,9 @@
 import QuorumKit.Paxos.History.Fast.Selection
 
 /-!
-# Can a later round undo a fast sale?
+# Can a later round change the winning caption?
 
-ACDE chose Steve in round one. The next cashier finds one vote from
+ACDE chose Steve in round one. The next coordinator finds one vote from
 round three. Could that vote say Shirley? Look at the promises that
 allowed it. Keep going back until the highest vote is in round one.
 
@@ -151,7 +151,7 @@ theorem forces {round : Ballot} {replies : List (Promise α)} (won : run.Chosen 
 termination_by round.toNat
 decreasing_by exact UInt64.lt_iff_toNat_lt.mp below
 
-/-- The fresh branch rules out every lower choice, including a sale
+/-- The fresh branch rules out every lower choice, including a decision
 whose acknowledgments all went missing. -/
 theorem free (genuine : ∀ r ∈ replies, Reported run.logs 1 round r)
     (openRound : run.rules.recover round replies = some .free)
@@ -170,7 +170,7 @@ private theorem preserves (first : run.Chosen win) (second : run.Chosen next)
   exact (of_decide_eq_true allowed).symm
 
 /-- In one fast round the two sets of voters meet. Across rounds the
-later coordinator has to protect the first sale. -/
+later coordinator has to protect the first decision. -/
 theorem agreement (first : run.Chosen win) (second : run.Chosen next) :
     win.value = next.value := by
   by_cases equal : win.ballot = next.ballot

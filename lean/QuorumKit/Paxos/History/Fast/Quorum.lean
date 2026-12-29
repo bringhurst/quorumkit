@@ -4,7 +4,7 @@ import QuorumKit.Paxos.Fast
 /-!
 # Can two names pass the same recovery test?
 
-Give D and E to both customers. If each still has four possible votes,
+Give D and E to both applicants. If each still has four possible votes,
 the two lists share at least three names. At least one of those three
 answered the prepare. What vote did that peer report?
 

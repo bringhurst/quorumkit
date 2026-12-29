@@ -42,7 +42,7 @@ def promise (peer round : UInt64) (previous : Option (Vote ByteArray)) : Promise
   ⟨peer, round, previous⟩
 
 /-- Rows 0 through 63 belong to promise replies. The host can also use
-its own command or let customers send directly. -/
+its own command or let applicants send directly. -/
 def source (replies : List (Promise ByteArray)) (fresh : Option ByteArray)
     (result : Option (Permission ByteArray)) : UInt64 :=
   match result with

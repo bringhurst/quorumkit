@@ -11,12 +11,12 @@ import org.quorumkit.paxos.Step;
 import org.quorumkit.paxos.Store;
 import org.quorumkit.paxos.internal.DrawingHost;
 
-/// Can B change its vote after hearing from a second customer? Each voter saves the first order it
-/// accepts in a fast round. A collision can leave both customers waiting. Recover with a new
-/// classic round. The result can still belong to the other customer.
+/// Can B change its vote after hearing from a second applicant? Each voter saves the first proposal
+/// it accepts in a fast round. A collision can leave both applicants waiting. Recover with a new
+/// classic round. The result can still belong to the other applicant.
 ///
 /// Drive the voter from one platform thread. Deliver every outgoing packet. Check [Step#applied]
-/// after every event. Match the order before returning a receipt. Slot one is the only slot.
+/// after every event. Match the request before returning a receipt. Slot one is the only slot.
 /// [Step#submittedSlot] stays zero. A failed save, decode or application closes the voter. Reopen
 /// from disk and keep external effects safe to repeat.
 ///
@@ -77,11 +77,11 @@ public final class Replica<S, C, R> implements AutoCloseable {
     return host.event(OPEN_FAST, 0, () -> new byte[0], host::finish);
   }
 
-  /// Deliver a customer's proposal to this voter. Send it separately to each voter. A command
+  /// Deliver an applicant's proposal to this voter. Send it separately to each voter. A command
   /// arriving before its invitation can be lost. Repeat it in the same round to try again.
   ///
   /// @param round fast round in the invitation for this drawing
-  /// @param command customer's proposal, up to 1,024 bytes
+  /// @param command applicant's proposal, up to 1,024 bytes
   /// @return packets and any new receipt, empty for a missed invitation or a conflicting vote
   /// @throws IllegalArgumentException for an oversized command
   /// @throws IOException if saving the vote failed
@@ -90,7 +90,7 @@ public final class Replica<S, C, R> implements AutoCloseable {
   }
 
   /// Start a new classic prepare here. The coordinator asks which command could have won even when
-  /// every reply to the customer went missing.
+  /// every reply to the applicant went missing.
   ///
   /// @param command candidate if the prepare leaves the coordinator free to choose, up to 1,024
   ///   bytes

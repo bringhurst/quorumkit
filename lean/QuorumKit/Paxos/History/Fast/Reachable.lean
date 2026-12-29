@@ -95,8 +95,8 @@ private theorem invite (s : Sound q proposed w) {b replies fresh m}
       exact (unused x old).elim
     · exact s.unique i x y old prior
   · intro peer v vote
-    obtain ⟨order, msg, sent, allowed⟩ := s.backed peer v vote
-    exact ⟨order, msg, List.mem_cons_of_mem _ sent, allowed⟩
+    obtain ⟨proposal, msg, sent, allowed⟩ := s.backed peer v vote
+    exact ⟨proposal, msg, List.mem_cons_of_mem _ sent, allowed⟩
 
 private theorem vote (s : Sound q proposed w) {p v m disk}
     (sent : (v.ballot, m) ∈ w.sent) (direct : m = .free → proposed v.value)
@@ -155,7 +155,7 @@ theorem sound (run : Run q proposed w) : Sound q proposed w := by
     split at active <;> first | contradiction | exact ih.waiting i active
 
 /-- All the premises used by the agreement proof now follow from saves,
-customer proposals and messages that the coordinator could have sent. -/
+applicant proposals and messages that the coordinator could have sent. -/
 def drawing (run : Run q proposed w) : Drawing α where
   rules := q
   valid := run.sound.valid

@@ -12,7 +12,7 @@
 namespace quorumkit::paxos::fast {
 namespace {
 
-// What survives if A invites both customers and immediately crashes?
+// What survives if A invites both applicants and immediately crashes?
 // Each voter keeps its promise and vote. An old invitation can still
 // arrive. A must start a fresh round to issue another invitation.
 // See Fast Paxos, sections 3.1 to 3.3.
@@ -40,7 +40,7 @@ void CheckCommand(std::string_view command) {
 }
 
 // The C rule can point into any reply. Copy the selected command
-// before dropping the prepare table. A null pointer invites both orders.
+// before dropping the prepare table. A null pointer allows either proposal.
 Message Select(const Group& group, Ballot round, const Prepare& prepare) {
   std::vector<quorumkit_paxos_fast_promise> replies;
   for (const auto& [peer, vote] : prepare.replies) {
@@ -282,7 +282,7 @@ class Drawing::State {
   }
 
   // Keep at most one report per voter. A newer report can delay learning
-  // a past sale. A fresh prepare still has to carry that sale forward.
+  // a past decision. A fresh prepare still has to carry that decision forward.
   void Hear(Step& step, Peer sender, const Vote& vote) {
     if (heard_[sender].round >= vote.round) {
       return;

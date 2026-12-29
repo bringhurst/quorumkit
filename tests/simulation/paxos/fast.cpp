@@ -13,10 +13,10 @@ namespace quorumkit::paxos::test {
 namespace {
 
 // A says Steve. B says Shirley. C never voted. D and E stay silent.
-// Could the missing replies hide a sale? Try every way to finish the
+// Could the missing replies hide a decision? Try every way to finish the
 // drawing. See Fast Paxos, figure 2, and Fast Flexible Paxos, eq. 12.
 enum class Name : uint8_t { kNone, kSteve, kShirley };
-constexpr std::array kOrders{Name::kSteve, Name::kShirley};
+constexpr std::array kCaptions{Name::kSteve, Name::kShirley};
 using Votes = std::array<Name, 5>;
 
 enum class Fault { kNone, kThreeVotes, kIgnoreMissing };
@@ -34,7 +34,7 @@ std::string Text(Name name) {
 }
 
 // The coordinator sees three answers. A report of no vote rules out
-// that voter. Give both missing voters to each customer in turn.
+// that voter. Give both missing voters to each applicant in turn.
 using Reports = std::array<Name, 3>;
 
 Name Recover(const Reports& reports, Name fresh, Fault fault) {
@@ -52,7 +52,7 @@ Name Recover(const Reports& reports, Name fresh, Fault fault) {
   return fresh;
 }
 
-// Look behind the two missing replies. Which winners can the cashier
+// Look behind the two missing replies. Which winners can the coordinator
 // rule out from ABC alone? Enumerate the nine possible pairs of disks.
 bool CouldWin(Reports abc, Name name, int needed) {
   constexpr std::array choices{Name::kNone, Name::kSteve, Name::kShirley};
@@ -68,18 +68,18 @@ bool CouldWin(Reports abc, Name name, int needed) {
 }
 
 void Split() {
-  constexpr auto ada = Name::kSteve;
-  constexpr auto bo = Name::kShirley;
-  const Reports split{ada, bo, Name::kNone};
-  const Reports sale{ada, bo, ada};
+  constexpr auto alice = Name::kSteve;
+  constexpr auto bob = Name::kShirley;
+  const Reports split{alice, bob, Name::kNone};
+  const Reports withC{alice, bob, alice};
 
-  for (auto name : kOrders) {
+  for (auto name : kCaptions) {
     assert(CouldWin(split, name, 3));
     assert(!CouldWin(split, name, 4));
     assert(Recover(split, name, Fault::kNone) == name);
 
-    assert(CouldWin(sale, name, 4) == (name == ada));
-    assert(Recover(sale, name, Fault::kNone) == ada);
+    assert(CouldWin(withC, name, 4) == (name == alice));
+    assert(Recover(withC, name, Fault::kNone) == alice);
   }
 }
 
@@ -103,7 +103,7 @@ class Model {
     // whether it picked a safe value or who might have voted for it.
     if (std::popcount(state.classic) == 3) {
       const int threshold = fault_ == Fault::kThreeVotes ? 3 : 4;
-      for (auto name : kOrders) {
+      for (auto name : kCaptions) {
         if (std::count(state.fast.begin(), state.fast.end(), name) >= threshold && name != state.proposal) {
           return "fast chose " + Text(name) + ", classic chose " + Text(state.proposal);
         }
@@ -125,7 +125,7 @@ class Model {
       const auto door = std::string(1, 'A' + i);
       const unsigned bit = 1u << i;
       if (!((state.promised | state.classic) & bit) && state.fast[i] == Name::kNone) {
-        for (auto name : kOrders) {
+        for (auto name : kCaptions) {
           auto next = state;
           next.fast[i] = name;
           emit(door + " saves " + Text(name), next);
@@ -155,13 +155,13 @@ class Model {
       }
       assert(heard == reports.size());
 
-      for (auto name : kOrders) {
+      for (auto name : kCaptions) {
         auto next = state;
         next.proposal = Recover(reports, name, fault_);
 
         // In the two faulty runs, keep going to show two actual choices.
         if (fault_ == Fault::kNone) {
-          for (auto winner : kOrders) {
+          for (auto winner : kCaptions) {
             assert(!CouldWin(reports, winner, 4) || next.proposal == winner);
           }
         }
