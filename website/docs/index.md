@@ -16,11 +16,7 @@ QuorumKit is a distributed systems toolkit for building reliable systems, verify
 - **[Try a new algorithm](./storage/stores.md).** Change how replicas are
   placed. Count the writers and copies on each host.
 
-The examples run a shop where a dollar buys the right to rename the Moon.
-Ada buys *Steve*. The cashier sends a receipt and loses power. Can the next
-cashier still find the sale?
-
-## Follow the sale
+## Where do you want to start?
 
 - **[Protocol guides](./guides.md).** Choose Raft, Paxos, ABD or BPCon.
   Follow a decision from a running example to the proof in Lean.
