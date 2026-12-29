@@ -1,4 +1,4 @@
-import QuorumKit.SegmentedLog.History.Host
+import QuorumKit.SegmentedLog.History.Append
 
 /-!
 # Did the archive apply Alice's correction before it lost power?
@@ -44,6 +44,31 @@ private theorem cut : Execution 7 start [.deliver command, .saved, .restart fals
       (.step (t := finish) trivial (by decide +revert) (.step trivial (by decide) .done)))
 
 example : ∃ entries, Run initial entries corrected := (cut.project aligned).2
+
+private def frozen : State := { corrected with applied := 3, fenced := true }
+private def retired : Replica := ⟨{ saved with log := [command, stop], committed := 3 }, frozen, .idle⟩
+
+-- Lose the callback a second time, now at the stop. Derive the retry
+-- result and the bytes Bob reads from the contract for this execution.
+private theorem contract : QuorumKit.Specification.AppendGuarantee (History.result change) change.value
+    (History.view corrected.book) (History.view frozen.book) := by
+  let writing := { finish with phase := Phase.writing stop }
+  let waiting : Replica := ⟨retired.disk, corrected, .awaitingApply stop⟩
+  have stoppedRun : Execution 7 finish [.deliver stop, .saved, .restart true] retired :=
+    .step (t := writing) trivial (by decide +revert)
+      (.step (t := waiting) ⟨frozen, .stop⟩ rfl (.step trivial (by decide +revert) .done))
+  have savedFrame : initial.book.commit writer 1 = some (finish.state.book, change) := by decide
+  exact stoppedRun.guarantee (cut.project aligned).1 savedFrame
+
+example : (History.view frozen.book).lookup 42 [42, 0, 255] = some ⟨7, 1⟩ :=
+  (contract.retry _ _).mpr ⟨rfl, rfl⟩
+
+example : (History.view frozen.book).reads 1 1 [change.value] ∧
+    ∀ page, (History.view frozen.book).reads 1 1 page → page[0]? = some [42, 0, 255] := by
+  constructor
+  · exact ⟨[⟨segment, [first, change], none⟩], [change], by decide, by decide, rfl⟩
+  · intro page observed
+    exact contract.read _ _ _ observed 0 (by decide) rfl
 
 #guard run [.deliver command, .restart false] == some start
 #guard run [.deliver command, .saved, .restart false] == some finish
