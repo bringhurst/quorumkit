@@ -97,12 +97,17 @@ The guide runs the corrections, restarts and reads with the moved libraries.
 drawing. Leave that JAR out of your service. Ship `quorumkit-all.jar` and
 the native libraries for the target platform.
 
-To try [Correction.java](../java/first-order.md) with this copy, run:
+Still in `api/java`, save the [one-voter program](../java/first-order.md#one-voter-on-one-machine)
+as `Correction.java`. Can Bob get the old name back with just the
+library JAR and the moved SDK?
 
 ```sh
 java --enable-native-access=ALL-UNNAMED -Djava.library.path="$kit/sdk/lib" \
   -cp "$kit/sdk/quorumkit-all.jar" Correction.java
 ```
+
+Look for `Before: Dave` and `After: Steve`. The example starts with a
+fresh in-memory voter each time. Remove `Correction.java` when you're done.
 
 ## Record the build
 
