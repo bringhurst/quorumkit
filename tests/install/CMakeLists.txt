@@ -50,6 +50,10 @@ add_test(NAME installed_election_replay COMMAND "${CMAKE_COMMAND}"
   "-DELECTION=$<TARGET_FILE:election>" "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckLog>"
   -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_election.cmake")
 
+add_test(NAME installed_raft_flush_replay COMMAND "${CMAKE_COMMAND}"
+  "-DHOST=$<TARGET_FILE:acknowledge>" "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckLog>"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/../simulation/raft/flush.cmake")
+
 add_test(NAME installed_lost_reply_replay COMMAND "${CMAKE_COMMAND}"
   "-DHOST=$<TARGET_FILE:lost_reply>" "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckHistory>"
   -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_lost_reply.cmake")

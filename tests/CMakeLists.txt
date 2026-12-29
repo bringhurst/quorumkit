@@ -20,6 +20,14 @@ add_test(NAME election_replay COMMAND "${CMAKE_COMMAND}"
   "-DELECTION=$<TARGET_FILE:election>" "-DCHECKER=$<TARGET_FILE:quorumkit-check-log>"
   -P "${CMAKE_CURRENT_SOURCE_DIR}/check_election.cmake")
 
+add_executable(acknowledge ../api/cpp/examples/history/flush.cpp)
+target_compile_options(acknowledge PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(acknowledge PRIVATE QuorumKit::Raft QuorumKit::History)
+add_test(NAME raft_flush_replay COMMAND "${CMAKE_COMMAND}"
+  "-DHOST=$<TARGET_FILE:acknowledge>" "-DCHECKER=$<TARGET_FILE:quorumkit-check-log>"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/simulation/raft/flush.cmake")
+set_tests_properties(raft_flush_replay PROPERTIES LABELS simulation)
+
 add_executable(lost_reply ../api/cpp/examples/history/lost_reply.cpp)
 target_compile_options(lost_reply PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(lost_reply PRIVATE QuorumKit::History)
