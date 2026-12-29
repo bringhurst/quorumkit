@@ -1,7 +1,7 @@
 import QuorumKit.Sharding.Map
 
 /-!
-# What does the shop see at every cut?
+# Which side of each cut owns the boundary key?
 
 Print one row per arc. The Python check walks the keys and builds a
 set for each row. The last key of a 64-bit ring should lead to zero.

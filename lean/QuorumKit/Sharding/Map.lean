@@ -1,9 +1,9 @@
 import QuorumKit.Sharding.Arc
 
 /-!
-# Can Bo use a map with a missing page?
+# Can Bob use a map with a missing page?
 
-Bo has the entries for [12,4) and [6,8). He can route key 14.
+Bob has the entries for [12,4) and [6,8). He can route key 14.
 He needs another page for key 5. The service checks for a full
 turn before it publishes the map.
 
