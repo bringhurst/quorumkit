@@ -4,9 +4,9 @@ import QuorumKit.Paxos.History.Recovery
 /-!
 # Can E forget the vote that links BE to DEF?
 
-BE chose Ada at slot one. E saved the till and erased the vote. A new
-cashier hears from DEF. Before proposing Bo, the cashier has to install
-Ada's receipt. Above E's cut, the same replies work in the full log.
+BE chose Alice at slot one. E saved the list and erased the vote. A new
+proposer hears from DEF. Before proposing Bob, the proposer has to install
+Alice's receipt. Above E's cut, the same replies work in the full log.
 See *Flexible Paxos*, §4.3 and *Paxos Made Moderately Complex*, §4.2.
 -/
 
@@ -18,13 +18,13 @@ variable {α σ : Type} {group : Families} {owner : Ballot → Peer} {logs next 
 /-- A checkpoint includes the application results of a consecutive chosen prefix. -/
 def Printed (group : Families) (logs : Disks α) (update : σ → α → σ) (initial : σ)
     (copy : Checkpoint σ) : Prop :=
-  ∃ orders : List α, copy = ⟨orders.length, orders.foldl update initial⟩ ∧
-    ∀ i value, orders[i]? = some value → ∃ b, Chosen group logs (i + 1) ⟨b, value⟩
+  ∃ commands : List α, copy = ⟨commands.length, commands.foldl update initial⟩ ∧
+    ∀ i value, commands[i]? = some value → ∃ b, Chosen group logs (i + 1) ⟨b, value⟩
 
 theorem Printed.keep (printed : Printed group logs update initial copy)
     (more : ∀ p, (logs p).votes ⊆ (next p).votes) : Printed group next update initial copy := by
-  obtain ⟨orders, same, applied⟩ := printed
-  refine ⟨orders, same, ?_⟩
+  obtain ⟨commands, same, applied⟩ := printed
+  refine ⟨commands, same, ?_⟩
   intro i value atSlot
   obtain ⟨b, voters, enough, saved⟩ := applied i value atSlot
   exact ⟨b, voters, enough, fun p member => more p (saved p member)⟩

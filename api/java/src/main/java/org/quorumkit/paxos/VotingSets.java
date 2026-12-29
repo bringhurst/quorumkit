@@ -17,7 +17,7 @@ import org.jspecify.annotations.NullMarked;
 /// @param group unique name for this fixed group and log
 /// @param size number of peers, from 1 through 64
 /// @param prepares 1 to 64 sets of peers who can prepare a ballot
-/// @param accepts 1 to 64 sets of peers who can choose an order
+/// @param accepts 1 to 64 sets of peers who can choose a command
 /// @param checkpointFormat name of the saved state format, empty for a full log
 @NullMarked
 public record VotingSets(
@@ -61,7 +61,7 @@ public record VotingSets(
     for (long row : this.prepares) {
       for (long column : this.accepts) {
         if ((row & column) == 0) {
-          throw new IllegalArgumentException("A prepare could miss every vote for an order");
+          throw new IllegalArgumentException("A prepare could miss every vote for a command");
         }
       }
     }

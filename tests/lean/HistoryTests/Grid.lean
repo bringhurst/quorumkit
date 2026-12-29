@@ -4,7 +4,7 @@ import QuorumKit.Paxos.Families
 # Do two replies settle the drawing?
 
 A and B share a floor. B and E share a column. Only the column can
-choose Ada. Check each of the 64 ways to leave cashiers at work.
+choose Alice. Check each of the 64 ways to leave desks online.
 -/
 
 namespace GridTests
@@ -12,25 +12,25 @@ namespace GridTests
 open QuorumKit.Paxos
 
 private def grid : Families := ⟨6, [7, 56], [9, 18, 36]⟩
-private def ada : Vote String := ⟨1, "Ada"⟩
+private def alice : Vote String := ⟨1, "Alice"⟩
 
 example : grid.valid = true := by decide
-example : grid.learned ada [(0, ada), (1, ada)] = false := by decide
-example : grid.learned ada [(1, ada), (1, ada)] = false := by decide
-example : grid.learned ada [(1, ada), (4, ⟨2, "Ada"⟩)] = false := by decide
-example : grid.learned ada [(1, ada), (4, ⟨1, "Bo"⟩)] = false := by decide
-example : grid.learned ada [(1, ada), (4, ada)] = true := by decide
+example : grid.learned alice [(0, alice), (1, alice)] = false := by decide
+example : grid.learned alice [(1, alice), (1, alice)] = false := by decide
+example : grid.learned alice [(1, alice), (4, ⟨2, "Alice"⟩)] = false := by decide
+example : grid.learned alice [(1, alice), (4, ⟨1, "Bob"⟩)] = false := by decide
+example : grid.learned alice [(1, alice), (4, alice)] = true := by decide
 
-private def promises : List (Promise String) := [⟨3, 2, none⟩, ⟨4, 2, some ada⟩, ⟨5, 2, none⟩]
-example : grid.propose 2 promises "Bo" = some ⟨2, "Ada"⟩ := by decide
-example : grid.propose 2 promises.tail "Bo" = none := by decide
-example : grid.propose 3 promises "Bo" = none := by decide
-example : grid.propose 2 (⟨6, 2, none⟩ :: promises) "Bo" = none := by decide
+private def promises : List (Promise String) := [⟨3, 2, none⟩, ⟨4, 2, some alice⟩, ⟨5, 2, none⟩]
+example : grid.propose 2 promises "Bob" = some ⟨2, "Alice"⟩ := by decide
+example : grid.propose 2 promises.tail "Bob" = none := by decide
+example : grid.propose 3 promises "Bob" = none := by decide
+example : grid.propose 2 (⟨6, 2, none⟩ :: promises) "Bob" = none := by decide
 
 -- DEF have all answered. A repeated E or a vote from this ballot
--- would give the cashier a bad row even with a whole floor present.
-example : grid.propose 2 (⟨4, 2, none⟩ :: promises) "Bo" = none := by decide
-example : grid.propose 2 (⟨0, 2, some ⟨2, "Bo"⟩⟩ :: promises) "Bo" = none := by decide
+-- would give the proposer a bad row even with a whole floor present.
+example : grid.propose 2 (⟨4, 2, none⟩ :: promises) "Bob" = none := by decide
+example : grid.propose 2 (⟨0, 2, some ⟨2, "Bob"⟩⟩ :: promises) "Bob" = none := by decide
 
 -- AB would miss DEF. ADE would give E a role already covered by AD.
 example : ({ grid with accepts := [3, 9, 18, 36] }).valid = false := by decide

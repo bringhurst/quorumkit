@@ -374,7 +374,7 @@ proof connects its rules to the caller's contract.
   `api/cpp/src/paxos/` owns the fixed group and direct Paxos journal.
   `group.cpp` checks the counts or named sets once at open. Match the
   whole policy in `record_header.hpp`, including on a checkpoint page.
-  `paxos_grid` reopens E after a sale and checks both ways to recover it.
+  `paxos_grid` reopens E after the drawing and checks both ways to recover it.
   `records.cpp` packs a checkpoint, promise and suffix into one generation.
   Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
   `batch.cpp` replays promises and consecutive votes from that base.
@@ -531,7 +531,7 @@ proof connects its rules to the caller's contract.
   one group and restart a peer with a packet still on the wire.
   `paxos.PaxosGroup` opens the same log with `Paxos` counts or `VotingSets`.
   Check `paxos.Header` against `api/cpp/src/paxos/group.cpp` and the native
-  bridge. `VotingSetsTest` lets a column finish a sale and stalls a takeover.
+  bridge. `VotingSetsTest` lets a column record a fee and stalls a takeover.
   `paxos.Replica` uses the machine's state codec for checkpoint groups.
   `Journal.directory` opens the C++ directory owner and writer lock.
   For `Journal.Storage`, pass every update from `api/java/native/paxos/journal.hpp`

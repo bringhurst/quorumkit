@@ -113,23 +113,24 @@ The driver stops and withholds every packet and receipt from that step.
 ## Can D run the drawing?
 
 Return to the [two floors](./grid.md).
-BE chose Ada. A and B have gone home. D asks C and F for promises and
-adds its own. Three replies. Can D start selling?
+BE chose Alice for the Monday berth. A and B have closed. D asks C and F for promises and
+adds its own. Three replies. Can D start a ballot?
 
 ```cpp
 quorumkit::paxos::MemoryJournal disk;
-const quorumkit::paxos::FamilyOptions downstairs{"moon", 3, 6, {7, 56}, {9, 18, 36}};
+const quorumkit::paxos::FamilyOptions downstairs{"berths", 3, 6, {7, 56}, {9, 18, 36}};
 auto d = quorumkit::paxos::Driver::Create(downstairs, disk);
 ```
 
 D needs a whole floor. The first list names ABC and DEF. Bit zero is
-A. E completes DEF and tells D about Ada. The second list names the
+A. E completes DEF and tells D about Alice. The second list names the
 three columns AD, BE and CF. C and F can now settle the drawing again.
 D saves a local promise and vote too. Keep D's disk online even when
 CF can do all the voting.
 
-[Run the shop][grid-driver] twice. On the second run, every cashier who
-voted for Ada has erased that vote. Look at the checkpoint E sends to D.
+[Run the drawing][grid-driver] twice. On the second run, every desk that
+voted for Alice has erased that vote. Look at the checkpoint E sends
+to D. Where can Bob get a berth on the next crossing?
 
 ```sh
 cmake -S tests -B build/paxos
@@ -139,8 +140,8 @@ cmake --build build/paxos --target paxos_grid
 
 ```text
 Live owner: prepare=15 accept=37 both=13
-Full log: Ada in 1, Bo in 2
-Checkpoint: Ada in 1, Bo in 2
+Full log: Alice in 1, Bob in 2
+Checkpoint: Alice in 1, Bob in 2
 ```
 
 Use a fresh group. List 1 to 64 minimal sets per phase in increasing
@@ -153,7 +154,7 @@ Keep the driver on one thread from open through close. `FamilyOptions`
 uses `SetPaxos1` for full logs and `SetPaxos2` for checkpoint groups.
 Every packet, base and batch carries both lists. Each list starts with
 a four-byte length in masks. Each mask takes eight bytes. A peer drops
-a packet from a shop with different columns, even if the row and column
+a packet from a group with different columns, even if the row and column
 sizes match. Reopening such a disk fails.
 
 [grid-driver]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/grid.cpp

@@ -2,9 +2,9 @@ import QuorumKit.Paxos.Families
 import QuorumKit.Paxos.History.Agreement
 
 /-!
-# Can the next cashier miss Ada's column?
+# Can the next proposer miss Alice's column?
 
-B and E save Ada. The next cashier hears from DEF. E's promise is
+B and E save Alice. The next proposer hears from DEF. E's promise is
 the one link between those two ballots. Look for that link in `protects`.
 The rest of the proof follows the same votes as the count rule.
 -/

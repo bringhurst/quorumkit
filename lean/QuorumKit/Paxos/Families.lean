@@ -5,8 +5,8 @@ import QuorumKit.Paxos.Proposer
 # What if A and D share a power cord?
 
 Put ABC upstairs and DEF downstairs. Prepare with either floor. Choose
-an order with AD, BE or CF. Pull the plug on AD. B and E can choose an
-order in an open ballot. Who can get a fresh ballot through prepare?
+a name with AD, BE or CF. Pull the plug on AD. B and E can choose a
+name in an open ballot. Who can get a fresh ballot through prepare?
 
 See Howard, Malkhi and Spiegelman, [Flexible Paxos](https://arxiv.org/abs/1608.06696),
 §4.3, Figure 3. Each list below names the smallest sets that suffice.
