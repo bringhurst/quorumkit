@@ -173,7 +173,65 @@ static void reassignment(void) {
   quorumkit_ring_destroy(after);
 }
 
+// Split across zero and move a child before trying the original merge.
+static void split_and_merge(void) {
+  const quorumkit_row rows[] = {{{UINT64_MAX - 3, 4}, 7, 2}, {{4, 10}, 8, 1}};
+  const quorumkit_row left = {{UINT64_MAX - 3, 0}, 9, 3};
+  const quorumkit_row right = {{0, 4}, 10, 4};
+  const quorumkit_row parent = {rows[0].range, 11, 6};
+  quorumkit_ring* cache;
+  assert(quorumkit_ring_create(rows, 2, false, &cache) == QUORUMKIT_RING_OK);
+
+  quorumkit_ring* split;
+  assert(quorumkit_ring_split(cache, rows[0], left, right, &split) == QUORUMKIT_RING_OK);
+  assert(quorumkit_ring_lookup(cache, 0)->group == 7);
+  assert(quorumkit_ring_lookup(split, UINT64_MAX)->group == 9);
+  assert(quorumkit_ring_lookup(split, 0)->group == 10);
+  assert(quorumkit_ring_lookup(split, 4)->group == 8);
+  assert(!quorumkit_ring_lookup(split, 10));
+
+  quorumkit_ring* result = cache;
+  assert(quorumkit_ring_split(split, rows[0], left, right, &result) == QUORUMKIT_RING_INVALID && !result);
+  assert(quorumkit_ring_split(cache, rows[0], left, right, NULL) == QUORUMKIT_RING_INVALID);
+  assert(quorumkit_ring_merge(split, left, right, parent, NULL) == QUORUMKIT_RING_INVALID);
+  assert(quorumkit_ring_merge(split, right, left, parent, &result) == QUORUMKIT_RING_INVALID && !result);
+  assert(quorumkit_ring_merge(split, left, left, parent, &result) == QUORUMKIT_RING_INVALID && !result);
+
+  // Reject a stale epoch on either side and a cut one key too far.
+  quorumkit_row a = left;
+  quorumkit_row b = right;
+  a.generation = b.generation = 2;
+  assert(quorumkit_ring_split(cache, rows[0], a, right, &result) == QUORUMKIT_RING_INVALID && !result);
+  assert(quorumkit_ring_split(cache, rows[0], left, b, &result) == QUORUMKIT_RING_INVALID && !result);
+  a = left;
+  b = right;
+  a.range.stop = b.range.start = 1;
+  assert(quorumkit_ring_split(cache, rows[0], a, b, &result) == QUORUMKIT_RING_INVALID && !result);
+  assert(quorumkit_ring_split(cache, rows[0], a, right, &result) == QUORUMKIT_RING_INVALID && !result);
+  quorumkit_ring_destroy(cache);
+
+  quorumkit_row stale = parent;
+  stale.generation = right.generation;
+  assert(quorumkit_ring_merge(split, left, right, stale, &result) == QUORUMKIT_RING_INVALID && !result);
+
+  quorumkit_ring* moved;
+  assert(quorumkit_ring_reassign(split, right, 8, 5, &moved) == QUORUMKIT_RING_OK);
+  assert(quorumkit_ring_merge(moved, left, right, parent, &result) == QUORUMKIT_RING_INVALID && !result);
+  const quorumkit_row current = *quorumkit_ring_lookup(moved, 0);
+  assert(quorumkit_ring_merge(moved, left, current, parent, &result) == QUORUMKIT_RING_OK);
+  quorumkit_ring_destroy(moved);
+  quorumkit_ring_destroy(split);
+
+  assert(quorumkit_ring_lookup(result, 0)->generation == 6);
+  assert(quorumkit_ring_lookup(result, UINT64_MAX)->group == 11);
+  assert(quorumkit_ring_lookup(result, 4)->group == 8);
+  assert(!quorumkit_ring_lookup(result, 10));
+  assert(!quorumkit_row_allows(parent, 1, false, 0, (quorumkit_route){8, 5, 1}));
+  quorumkit_ring_destroy(result);
+}
+
 int main(void) {
+  split_and_merge();
   reassignment();
   pairs();
   lookup();
