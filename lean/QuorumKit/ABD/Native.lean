@@ -2,11 +2,11 @@ import QuorumKit.ABD
 import QuorumKit.ABD.Records
 
 /-!
-# Which name should Bo copy?
+# Which name should Bob copy?
 
-A reports Steve at tag seven. B reports Moon at tag six. Let the host
+A reports Steve at tag seven. B reports Gale at tag six. Let the host
 keep both names. Pass the tag and peer number through the query rule
-and return the peer whose bytes Bo should send back.
+and return the peer whose bytes Bob should send back.
 -/
 
 namespace QuorumKit.ABD.Native
@@ -42,33 +42,33 @@ def report (peer owner sequence counter writer : UInt64) : Report UInt64 :=
   ⟨request owner sequence, peer.toNat, tag counter writer, peer⟩
 
 /-- A peer number names the row to copy. `size` asks for more replies.
-Reject a bad request or voter even when Bo has only one report. -/
+Reject a bad request or voter even when Bob has only one report. -/
 @[export quorumkit_lean_abd_select]
 def select (size queries copies owner sequence : UInt64) (reports : Array (Report UInt64)) : UInt64 :=
-  let shop := group size queries copies
+  let config := group size queries copies
   let id := request owner sequence
   let answers := reports.toList
 
-  match ABD.select shop id answers with
+  match ABD.select config id answers with
   | some best => best.cell.value
   | none =>
-    if answers.all (·.request == id) && shop.eligible (answers.map (·.peer)) then size
+    if answers.all (·.request == id) && config.eligible (answers.map (·.peer)) then size
     else 0xffff_ffff_ffff_ffff
 
 @[export quorumkit_lean_abd_ack]
 def ack (peer owner sequence counter writer floor source : UInt64) : Ack :=
   ⟨request owner sequence, peer.toNat, tag counter writer, tag floor source⟩
 
-/-- Return the C status for success, invalid evidence or a short batch. -/
+/-- Return the C status for success, invalid replies or a short batch. -/
 @[export quorumkit_lean_abd_acknowledged]
 def acknowledged (size queries copies owner sequence counter writer : UInt64) (acks : Array Ack) : UInt8 :=
-  let shop := group size queries copies
+  let config := group size queries copies
   let id := request owner sequence
   let wanted := tag counter writer
   let answers := acks.toList
 
-  if ABD.acknowledged shop id wanted answers then 0
-  else if shop.eligible (answers.map (·.peer)) && answers.all (Ack.confirms id wanted) then 2
+  if ABD.acknowledged config id wanted answers then 0
+  else if config.eligible (answers.map (·.peer)) && answers.all (Ack.confirms id wanted) then 2
   else 1
 
 /-! ## Can the host release a receipt now?
@@ -79,50 +79,50 @@ after the disk confirms it. See `History.start_saved` and `History.restart`.
 -/
 
 structure Frame where
-  shop : Register
+  config : Register
   step : Step ByteArray
   save : ByteArray
 
 /-- A new generation is the only reason to replace an image. -/
-def frame (shop : Register) (previous : Nat) (step : Step ByteArray) : Frame :=
+def frame (config : Register) (previous : Nat) (step : Step ByteArray) : Frame :=
   let r := step.next
   let save := if r.disk.generation = previous then ByteArray.empty
-    else Record.image shop r.site.peer r.disk
-  ⟨shop, step, save⟩
+    else Record.image config r.site.peer r.disk
+  ⟨config, step, save⟩
 
 @[export quorumkit_lean_abd_open]
 def openPeer (name : ByteArray) (peer size writer : UInt64) (initial encoding : ByteArray)
     (create : Bool) (generation : UInt64) (data : ByteArray) : Option Frame := do
   let writers := if writer = 0xffff_ffff_ffff_ffff then Writers.multi else .single writer.toNat
-  let shop : Register := ⟨name, size.toNat, writers, encoding, initial⟩
-  guard (shop.valid peer.toNat)
+  let config : Register := ⟨name, size.toNat, writers, encoding, initial⟩
+  guard (config.valid peer.toNat)
 
   if create then
-    let fresh : Replica ByteArray := { site := shop.site peer.toNat, disk := .initial initial }
-    return frame shop 0 { next := fresh }
+    let fresh : Replica ByteArray := { site := config.site peer.toNat, disk := .initial initial }
+    return frame config 0 { next := fresh }
 
-  let boot ← Record.recover shop peer.toNat generation.toNat data
-  return frame shop generation.toNat { next := boot }
+  let boot ← Record.recover config peer.toNat generation.toNat data
+  return frame config generation.toNat { next := boot }
 
 @[export quorumkit_lean_abd_begin]
 def start (f : Frame) (writing : Bool) (value : ByteArray) : Except Failure Frame := do
   let r := f.step.next
   let step ← r.beginCall (if writing then some value else none)
-  return frame f.shop r.disk.generation step
+  return frame f.config r.disk.generation step
 
 @[export quorumkit_lean_abd_receive]
 def deliver (f : Frame) (sender : UInt64) (data : ByteArray) : Except Failure Frame := do
   let r := f.step.next
-  let some message := Record.decode f.shop sender.toNat data
-    | return frame f.shop r.disk.generation { next := r }
+  let some message := Record.decode f.config sender.toNat data
+    | return frame f.config r.disk.generation { next := r }
 
   let step ← r.receive sender.toNat message
-  return frame f.shop r.disk.generation step
+  return frame f.config r.disk.generation step
 
 @[export quorumkit_lean_abd_retry]
 def retry (f : Frame) : Except Failure Frame :=
   let r := f.step.next
-  .ok (frame f.shop r.disk.generation r.retry)
+  .ok (frame f.config r.disk.generation r.retry)
 
 /-- Match `quorumkit_abd_status`. Only a successful event owns a new frame. -/
 @[export quorumkit_lean_abd_status]
@@ -168,7 +168,7 @@ def fields (f : Frame) : Array UInt64 :=
 @[export quorumkit_lean_abd_packet]
 def packet (f : Frame) : ByteArray :=
   match f.step.send with
-  | some out => Record.packet f.shop f.step.next.site.peer out.message
+  | some out => Record.packet f.config f.step.next.site.peer out.message
   | none => ByteArray.empty
 
 @[export quorumkit_lean_abd_value]

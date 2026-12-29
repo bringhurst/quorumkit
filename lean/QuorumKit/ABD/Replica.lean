@@ -1,11 +1,11 @@
 import QuorumKit.ABD.Storage
 
 /-!
-# Which name goes home with Bo?
+# Which name goes home with Bob?
 
-C reports Steve. Bo starts copying Steve. Ada sends Shirley to Bo's
+C reports Steve. Bob starts copying Steve. Alice sends Shirley to Bob's
 server before the last acknowledgment comes back. The server should
-keep Shirley. Bo should still go home with Steve. Follow the two pairs
+keep Shirley. Bob should still go home with Steve. Follow the two pairs
 in `Replica.disk` and `Pending.copy`. See Attiya, Bar-Noy and Dolev, §4.
 -/
 

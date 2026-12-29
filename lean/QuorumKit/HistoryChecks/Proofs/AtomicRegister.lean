@@ -2,7 +2,7 @@ import QuorumKit.HistoryChecks.AtomicRegister
 import QuorumKit.Specification.AtomicRegister
 
 /-!
-# Where did Bo's answer come from?
+# Where did Bob's answer come from?
 
 After each step, keep the last write and its place in the order.
 Every earlier write comes before it. This gives `ReadsFrom` in both

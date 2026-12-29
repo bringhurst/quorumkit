@@ -1,7 +1,7 @@
 import QuorumKit.HistoryChecks.AtomicRegister
 
 /-!
-# Can Bo check an order from the C++ search?
+# Can Bob check an order from the C++ search?
 
 Each line covers one register through one event. A pending write can
 explain a later read. A missing field makes the line unreadable.

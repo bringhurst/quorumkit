@@ -4,7 +4,7 @@ import QuorumKit.ABD.History.Read
 /-!
 # What survives the trip home?
 
-Bo has a receipt for Steve and a disk that says Shirley. Look at the
+Bob has a receipt for Steve and a disk that says Shirley. Look at the
 acknowledgments for the receipt and the last published generation for
 the next boot. Only one of those records has to name Steve.
 -/

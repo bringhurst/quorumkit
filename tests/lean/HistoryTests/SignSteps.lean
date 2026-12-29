@@ -1,19 +1,19 @@
 import QuorumKit.ABD.History.Replica
 
 /-!
-# Can Bo read Steve after Ada loses power?
+# Can Bob read Steve after Alice loses power?
 
 Run `InterruptedWrite` and `FrozenAnswer` from `tests/cpp/abd/register_test.cpp`
 against the Lean peer. Drop the writer after its local save. Then let
-Shirley arrive between Bo's query and the last copy of Steve.
+Shirley arrive between Bob's query and the last copy of Steve.
 -/
 
 open QuorumKit.ABD
 
 namespace SignSteps
 
-private def shop (peer : Nat) (writers : Writers := .single 0) : Replica String :=
-  { site := ⟨peer, Group.majority [0, 1, 2], writers⟩, disk := .initial "Moon" }
+private def replica (peer : Nat) (writers : Writers := .single 0) : Replica String :=
+  { site := ⟨peer, Group.majority [0, 1, 2], writers⟩, disk := .initial "Gale" }
 
 private def rejected (expected : Failure) (step : Except Failure (Step String)) : Bool :=
   match step with
@@ -26,26 +26,26 @@ private def deliver (source : Step String) (target : Replica String) : Option (S
   (target.receive source.next.site.peer sent.message).toOption
 
 private def steve : Cell String := ⟨⟨1, 0⟩, "Steve"⟩
-private def bo : Request := ⟨1, 1⟩
+private def bob : Request := ⟨1, 1⟩
 
 private def interrupted : Option Bool := do
-  let sale ← ((shop 0).beginCall (some "Steve")).toOption
-  guard (sale.next.disk.generation = 2 ∧ sale.next.disk.reserved = 1)
-  guard (sale.completed = none)
+  let update ← ((replica 0).beginCall (some "Steve")).toOption
+  guard (update.next.disk.generation = 2 ∧ update.next.disk.reserved = 1)
+  guard (update.completed = none)
 
-  let query ← ((shop 1).beginCall none).toOption
+  let query ← ((replica 1).beginCall none).toOption
   guard (rejected .busy (query.next.beginCall none))
-  let report ← deliver query sale.next
+  let report ← deliver query update.next
   let copy ← deliver report query.next
-  guard (copy.send = some ⟨[0, 2], .copy bo steve⟩ ∧ copy.completed = none)
+  guard (copy.send = some ⟨[0, 2], .copy bob steve⟩ ∧ copy.completed = none)
   guard (copy.next.retry.send = copy.send)
 
   -- Only B and C remain. The stale query reply cannot count as an ack.
   let late ← deliver report copy.next
   guard (late.next = copy.next ∧ late.send = none)
-  let ack ← deliver copy (shop 2)
+  let ack ← deliver copy (replica 2)
   let result ← deliver ack copy.next
-  guard (result.completed = some (.read bo steve))
+  guard (result.completed = some (.read bob steve))
   let again ← deliver ack result.next
   guard (again.completed = none ∧ again.next.pending = .idle)
 
@@ -55,12 +55,12 @@ private def interrupted : Option Bool := do
   return next.started == some ⟨1, 2⟩ && lost.next == next.next && lost.completed.isNone
 
 #guard interrupted == some true
-#guard rejected .notWriter ((shop 1).beginCall (some "Steve"))
+#guard rejected .notWriter ((replica 1).beginCall (some "Steve"))
 
 private def frozen : Option Bool := do
-  let sale ← ((shop 0).beginCall (some "Steve")).toOption
-  let saved ← deliver sale (shop 1)
-  let first ← deliver saved sale.next
+  let update ← ((replica 0).beginCall (some "Steve")).toOption
+  let saved ← deliver update (replica 1)
+  let first ← deliver saved update.next
   let query ← (saved.next.beginCall none).toOption
   let report ← deliver query first.next
   let copy ← deliver report query.next
@@ -70,18 +70,18 @@ private def frozen : Option Bool := do
   guard (latest.next.retry.send = copy.send)
   let ack ← deliver copy second.next
   let result ← deliver ack latest.next
-  return result.completed == some (.read bo steve) && result.next.disk.cell.value == "Shirley"
+  return result.completed == some (.read bob steve) && result.next.disk.cell.value == "Shirley"
 
 #guard frozen == some true
 
 private def writers : Option Bool := do
-  let ada ← ((shop 0 .multi).beginCall (some "Steve")).toOption
-  let shirley ← ((shop 1 .multi).beginCall (some "Shirley")).toOption
-  guard (ada.next.disk.reserved = 0 ∧ shirley.next.disk.reserved = 0)
+  let alice ← ((replica 0 .multi).beginCall (some "Steve")).toOption
+  let shirley ← ((replica 1 .multi).beginCall (some "Shirley")).toOption
+  guard (alice.next.disk.reserved = 0 ∧ shirley.next.disk.reserved = 0)
 
-  let fromB ← deliver ada shirley.next
-  let fromA ← deliver shirley ada.next
-  let first ← deliver fromB ada.next
+  let fromB ← deliver alice shirley.next
+  let fromA ← deliver shirley alice.next
+  let first ← deliver fromB alice.next
   let second ← deliver fromA shirley.next
 
   let saved ← deliver first second.next
@@ -89,14 +89,14 @@ private def writers : Option Bool := do
   let a ← deliver saved first.next
   let b ← deliver second a.next
   let done ← deliver b second.next
-  guard (done.completed = some (.written bo ⟨1, 1⟩))
+  guard (done.completed = some (.written bob ⟨1, 1⟩))
 
   -- B's reservation rules out A's lower tag, even with the same counter.
   let disk := second.next.disk
   guard ((Replica.reopen second.next.site { disk with cell := steve }).isNone)
   let fresh ← Replica.reopen second.next.site disk
-  let query ← (fresh.beginCall (some "Ada")).toOption
-  let report ← deliver query (shop 2 .multi)
+  let query ← (fresh.beginCall (some "Alice")).toOption
+  let report ← deliver query (replica 2 .multi)
   let copy ← deliver report query.next
   return copy.next.disk.reserved == 2 && copy.next.disk.sequence == 2 &&
     a.completed == some (.written ⟨0, 1⟩ steve.tag)
@@ -104,7 +104,7 @@ private def writers : Option Bool := do
 #guard writers == some true
 
 private def alone : Replica String :=
-  { site := ⟨0, Group.majority [0], .multi⟩, disk := .initial "Moon" }
+  { site := ⟨0, Group.majority [0], .multi⟩, disk := .initial "Gale" }
 
 #guard (alone.beginCall (some "")).toOption == some {
   next := { alone with disk := ⟨2, 1, 1, ⟨⟨1, 0⟩, ""⟩⟩ }
@@ -113,9 +113,9 @@ private def alone : Replica String :=
 
 private def last := { alone with disk.generation := 2^63 - 1 }
 #guard rejected .exhausted (last.beginCall none)
-#guard rejected .lostReservation ((shop 0).receive 1 (.copy bo steve))
-#guard ((shop 1).receive 2 (.copy bo steve)).toOption == some { next := shop 1 }
-#guard ((shop 1).receive 2 (.query ⟨2, 0⟩)).toOption == some { next := shop 1 }
-#guard ((shop 1).receive 2 (.copy ⟨2, 1⟩ ⟨⟨2, 2⟩, "x"⟩)).toOption == some { next := shop 1 }
+#guard rejected .lostReservation ((replica 0).receive 1 (.copy bob steve))
+#guard ((replica 1).receive 2 (.copy bob steve)).toOption == some { next := replica 1 }
+#guard ((replica 1).receive 2 (.query ⟨2, 0⟩)).toOption == some { next := replica 1 }
+#guard ((replica 1).receive 2 (.copy ⟨2, 1⟩ ⟨⟨2, 2⟩, "x"⟩)).toOption == some { next := replica 1 }
 
 end SignSteps

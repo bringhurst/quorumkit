@@ -1,33 +1,41 @@
 import QuorumKit.ABD
 
 /-!
-# What happens if Bo skips the second trip?
+# What happens if Bob skips the second trip?
 
-Ada loses power after changing one copy of the Moon sign. Bo asks A
-and B. Charlie asks B and C. Predict Charlie's answer before and after
-Bo writes his answer back to B. Run `lake env lean lean/examples/abd/Sign.lean`.
+Alice posts Steve at the front desk before the power fails. Bob can
+see that board from the south door. Carol can't. Predict what she reads
+with and without Bob's write-back.
+
+Run `lake env lean lean/examples/abd/Sign.lean`.
 -/
 
 open QuorumKit.ABD
 
-private def shop := Group.majority [0, 1, 2]
-private def moon := Cell.initial "Moon"
+private def group := Group.majority [0, 1, 2]
+private def gale := Cell.initial "Gale"
 
 private def names : Option (String × String × String) := do
-  let order ← singleWrite 0 0 (reserve 0 0) "Steve"
-  let a ← moon.install order
+  -- Only the front desk (0) has the new tag when Bob starts his read.
+  let update ← singleWrite 0 0 (reserve 0 0) "Steve"
+  let a ← gale.install update
 
-  let bo := reserve 1 0
-  let sign ← select shop bo [⟨bo, 0, a⟩, ⟨bo, 1, moon⟩]
-  let charlie := reserve 2 0
-  let read := fun b => select shop charlie [⟨charlie, 1, b⟩, ⟨charlie, 2, moon⟩]
+  let bob := reserve 1 0
+  let sign ← select group bob [⟨bob, 0, a⟩, ⟨bob, 1, gale⟩]
 
-  let tooSoon ← read moon
-  let b ← moon.install sign.cell
-  let acks := [Ack.mk bo 0 sign.cell.tag a.tag, Ack.mk bo 1 sign.cell.tag b.tag]
-  guard (acknowledged shop bo sign.cell.tag acks)
+  -- Both readers can see the south door (1). Vary just that reply.
+  let carol := reserve 2 0
+  let read := fun b => select group carol [⟨carol, 1, b⟩, ⟨carol, 2, gale⟩]
+
+  let tooSoon ← read gale
+
+  -- Bob can leave once both desks confirm copies at least as new as his answer.
+  let b ← gale.install sign.cell
+  let acks := [Ack.mk bob 0 sign.cell.tag a.tag, Ack.mk bob 1 sign.cell.tag b.tag]
+  guard (acknowledged group bob sign.cell.tag acks)
+
   let afterCopy ← read b
   return (sign.cell.value, tooSoon.cell.value, afterCopy.cell.value)
 
-#guard names == some ("Steve", "Moon", "Steve")
+#guard names == some ("Steve", "Gale", "Steve")
 #eval names

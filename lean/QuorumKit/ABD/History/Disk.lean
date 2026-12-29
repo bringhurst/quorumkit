@@ -4,7 +4,7 @@ import QuorumKit.Specification.AtomicRegister
 /-!
 # Can a copied name outlive the writer?
 
-The writer reserves seven and sends Steve to A. Bo copies it to B.
+The writer reserves seven and sends Steve to A. Bob copies it to B.
 B restarts. Follow that copy back to A and then to the reservation.
 Each hop visits an earlier event, including hops through a stale packet.
 -/
@@ -54,7 +54,7 @@ structure Issued (w : Call α) (t : Nat) : Prop where
   stored : log.reserved (t + 1) (log.tag w).writer = (log.tag w).counter
 
 /-- A successful multi-writer allocation and the host's save give the
-same reservation evidence used to trace a late copy. -/
+same reservation used to trace a late copy. -/
 theorem issue_multi {w : Call α} {t : Nat} {id : Request} {value : α}
     {answers : List (Report α)} (mode : log.writers = .multi)
     (member : w ∈ log.calls) (started : w.start ≤ t) (assigned : log.owner t = some w)

@@ -4,7 +4,7 @@ import QuorumKit.ABD.History.Replica
 /-!
 # Does selecting a peer select the right bytes?
 
-Bo sees two replies with the same tag. Look up the name in the row the
+Bob sees two replies with the same tag. Look up the name in the row the
 binding chose. Would we get the same answer if we sent both names to Lean?
 The comparison never inspects a value, even on a tie.
 -/
@@ -62,10 +62,10 @@ theorem waiting_for_reports (size queries copies owner sequence : UInt64)
     (reports : Array (Report UInt64)) (small : size ≤ 64)
     (rows : ∀ r ∈ reports.toList, r.cell.value.toNat = r.peer)
     (waiting : Native.select size queries copies owner sequence reports = size) :
-    let shop := Native.group size queries copies
+    let config := Native.group size queries copies
     let id := Native.request owner sequence
-    select shop id reports.toList = none ∧
-      (∀ r ∈ reports.toList, r.request = id) ∧ shop.eligible (reports.toList.map (·.peer)) := by
+    select config id reports.toList = none ∧
+      (∀ r ∈ reports.toList, r.request = id) ∧ config.eligible (reports.toList.map (·.peer)) := by
   simp only [Native.select] at waiting
   split at waiting
   · rename_i best chosen
@@ -99,10 +99,10 @@ theorem acknowledged_iff (size queries copies owner sequence counter writer : UI
 theorem waiting_for_copies (size queries copies owner sequence counter writer : UInt64)
     (acks : Array Ack)
     (waiting : Native.acknowledged size queries copies owner sequence counter writer acks = 2) :
-    let shop := Native.group size queries copies
+    let config := Native.group size queries copies
     let id := Native.request owner sequence
     let tag := Native.tag counter writer
-    acknowledged shop id tag acks.toList = false ∧ shop.eligible (acks.toList.map (·.peer)) ∧
+    acknowledged config id tag acks.toList = false ∧ config.eligible (acks.toList.map (·.peer)) ∧
       ∀ a ∈ acks.toList, a.request = id ∧ a.requested = tag ∧ tag ≤ a.saved := by
   simp only [Native.acknowledged] at waiting
   split at waiting
@@ -140,12 +140,12 @@ theorem install_bytes [DecidableEq α] (stored owner counter writer : UInt64) (o
   by_cases equal : Native.tag stored owner = Native.tag counter writer <;>
     by_cases same : old = incoming <;> simp [same, equal]
 
-private theorem next_image (shop : Register) (before : Nat) (step : Step ByteArray)
+private theorem next_image (config : Register) (before : Nat) (step : Step ByteArray)
     (generation : step.next.disk.generation = before + 1) (fits : step.next.disk.generation < 2^63) :
-    let f := Native.frame shop before step
+    let f := Native.frame config before step
     (Native.generation f).toNat = before + 1 ∧
-    Native.save f = Record.image shop step.next.site.peer step.next.disk := by
-  have nonempty : (Record.image shop step.next.site.peer step.next.disk).isEmpty = false := by
+    Native.save f = Record.image config step.next.site.peer step.next.disk := by
+  have nonempty : (Record.image config step.next.site.peer step.next.disk).isEmpty = false := by
     simp [Record.image, Record.checksum, ByteArray.isEmpty, Record.word,
       Foundation.BigEndian.bytes_length]
   simp only [Native.frame, generation, Nat.succ_ne_self, ite_false, Native.generation,
@@ -157,7 +157,7 @@ immediate answer. Zero in the generation field means no save. -/
 theorem start_image {f next : Native.Frame} {writing : Bool} {value : ByteArray}
     (ok : Native.start f writing value = .ok next) :
     (Native.generation next).toNat = f.step.next.disk.generation + 1 ∧
-    Native.save next = Record.image f.shop next.step.next.site.peer next.step.next.disk ∧
+    Native.save next = Record.image f.config next.step.next.site.peer next.step.next.disk ∧
     next.step.next.disk.sequence = f.step.next.disk.sequence + 1 := by
   simp only [Native.start, bind, Except.bind] at ok
   split at ok
@@ -165,7 +165,7 @@ theorem start_image {f next : Native.Frame} {writing : Bool} {value : ByteArray}
   · rename_i step started
     obtain ⟨_, _, sequence, generation, fits⟩ := start_saved started
     cases ok
-    obtain ⟨number, image⟩ := next_image f.shop _ step generation fits
+    obtain ⟨number, image⟩ := next_image f.config _ step generation fits
     exact ⟨number, image, sequence⟩
 
 /-- Every incoming packet that changes the disk gives C the new
@@ -173,7 +173,7 @@ image to save before releasing an acknowledgment or forwarding a copy. -/
 theorem deliver_image {f next : Native.Frame} {sender : UInt64} {data : ByteArray}
     (ok : Native.deliver f sender data = .ok next) (changed : next.step.next.disk ≠ f.step.next.disk) :
     (Native.generation next).toNat = f.step.next.disk.generation + 1 ∧
-    Native.save next = Record.image f.shop next.step.next.site.peer next.step.next.disk := by
+    Native.save next = Record.image f.config next.step.next.site.peer next.step.next.disk := by
   simp only [Native.deliver, bind, Except.bind, pure, Except.pure] at ok
   split at ok
   · split at ok
@@ -181,7 +181,7 @@ theorem deliver_image {f next : Native.Frame} {sender : UInt64} {data : ByteArra
     · rename_i step received
       cases ok
       obtain ⟨generation, fits⟩ := receive_saved received changed
-      exact next_image f.shop _ step generation fits
+      exact next_image f.config _ step generation fits
   · cases ok
     exact False.elim (changed rfl)
 

@@ -3,7 +3,7 @@ import QuorumKit.ABD.Client
 /-!
 # What if A and B already agree?
 
-Both doors show Steve at version seven. With three doors, Bo already
+Both doors show Steve at version seven. With three doors, Bob already
 has the two durable copies he would ask for on the second trip. With
 five doors and a propagation threshold of four, he still needs help.
 Try both cases next to the two trips in `Client.queried`.

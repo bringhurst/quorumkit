@@ -3,8 +3,8 @@ import QuorumKit.ABD.Tag
 /-!
 # Can we acknowledge a write after the sign changes again?
 
-Bo copies (7, Steve) back to a server that already has (8, Moon).
-Keeping eight gives Bo the evidence he needs. The next reader will find
+Bob copies (7, Steve) back to a server that already has (8, Gale).
+Keeping eight gives Bob the confirmation he needs. The next reader will find
 seven or later. See the propagate action in Lynch and Shvartsman, §4.1.
 -/
 
