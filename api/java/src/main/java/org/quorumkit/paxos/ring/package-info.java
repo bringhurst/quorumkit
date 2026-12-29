@@ -1,5 +1,5 @@
-/// Who can announce the winner of the Moon drawing? On the path ABCDE, A, B and C vote. C
-/// announces. D and E carry the news to A and B. See Ring Paxos, section 4.3, Algorithm 3.
+/// Who can send the cover caption to press? On the path ABCDE, A, B and C vote. C announces. D and
+/// E carry the news to A and B. See Ring Paxos, section 4.3, Algorithm 3.
 ///
 /// Open one [Unicast] group for one slot. Its coordinator asks the voting segment for promises and
 /// sends the full command on every hop. Check the immediate sender before calling
