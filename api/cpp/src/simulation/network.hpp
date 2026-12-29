@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <random>
@@ -25,6 +26,12 @@ class Network {
   }
 
   uint64_t Next() const { return packets_.empty() ? UINT64_MAX : packets_.begin()->first; }
+
+  // Look at the pending deliveries without consuming a packet or a random draw.
+  template <typename Predicate>
+  uint64_t Count(Predicate matches) const {
+    return std::ranges::count_if(packets_, [&](const auto& item) { return matches(item.second); });
+  }
 
   Packet Take() {
     auto first = packets_.extract(packets_.begin());

@@ -55,6 +55,10 @@ void quorumkit_raft_sim_close(quorumkit_raft_simulation* sim);
 // Bytes last until the next call. Only OK writes an output parameter.
 quorumkit_raft_sim_status quorumkit_raft_sim_next(quorumkit_raft_simulation* sim, quorumkit_raft_sim_command* out);
 
+// Count queued requests and replies without advancing time. Packets
+// stay in flight across a crash. Timers and transport errors do not count.
+quorumkit_raft_sim_status quorumkit_raft_sim_in_flight(quorumkit_raft_simulation* sim, uint64_t* packets);
+
 // All waits take 1 to 60,000 virtual milliseconds. A ready leader has
 // applied its opening entry. A fresh read still needs its own quorum.
 quorumkit_raft_sim_status quorumkit_raft_sim_wait_for_leader(quorumkit_raft_simulation* sim, uint64_t timeout_ms,

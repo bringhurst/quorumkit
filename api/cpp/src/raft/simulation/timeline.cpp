@@ -195,6 +195,17 @@ Status quorumkit_raft_timeline_send(quorumkit_raft_timeline* clock, uint64_t gro
   });
 }
 
+Status quorumkit_raft_timeline_in_flight(quorumkit_raft_timeline* clock, uint64_t group, uint64_t* packets) {
+  return WithGroup(clock, group, [&](const Channel&) {
+    if (!packets) return QUORUMKIT_RAFT_SIM_INVALID;
+
+    // Count the old packet until delivery decides whether to drop it.
+    *packets = std::ranges::count_if(clock->queue,
+                                     [&](const auto& item) { return item.second && item.second->group == group; });
+    return QUORUMKIT_RAFT_SIM_OK;
+  });
+}
+
 Status quorumkit_raft_timeline_cancel(quorumkit_raft_timeline* clock, uint64_t ticket) {
   return Run(clock, [&] {
     auto item = clock->pending.find(ticket);

@@ -107,6 +107,13 @@ class Simulation final {
     return states_.at(voter.id).state;
   }
 
+  // Count queued requests and replies, including packets sent by a crashed voter.
+  [[nodiscard]] uint64_t PacketsInFlight() const {
+    uint64_t packets;
+    Check(quorumkit_raft_sim_in_flight(Handle(), &packets));
+    return packets;
+  }
+
   void Crash(Voter voter) { Finish(quorumkit_raft_sim_crash(Handle(), voter)); }
 
   [[nodiscard]] Voter Restart(Voter crashed) {

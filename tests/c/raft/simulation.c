@@ -99,6 +99,10 @@ static void LateEdit(void) {
   assert(quorumkit_raft_sim_submit(sim, leader, NULL, 0, 1, &position) == QUORUMKIT_RAFT_SIM_UNKNOWN);
   assert(position.index == 0);
 
+  uint64_t packets;
+  assert(quorumkit_raft_sim_in_flight(sim, NULL) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_in_flight(sim, &packets) == QUORUMKIT_RAFT_SIM_OK && packets > 0);
+
   // The first reply takes at least two ticks. A later read can see the
   // edit even though no receipt came back. A zero-byte command counts.
   assert(quorumkit_raft_sim_read_with_quorum(sim, leader, kWait) == QUORUMKIT_RAFT_SIM_OK);

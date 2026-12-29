@@ -64,6 +64,7 @@ void LateReply() {
   // The packet is still on the wire at the deadline. The next call can
   // apply both commands. Match its result by position, even on one voter.
   Expect<Group::OutcomeUnknown>([&] { (void)registry.Submit(leader, "Steve", 1ms); });
+  assert(registry.PacketsInFlight() > 0);
   assert(registry.Submit(leader, "").result == "Steve");
   assert(registry.ReadWithQuorum(leader).empty());
 }

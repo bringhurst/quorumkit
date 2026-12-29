@@ -55,6 +55,11 @@ class Schedule {
     return true;
   }
 
+  // A simulated transport failure also occupies a queue slot. It has no packet.
+  uint64_t InFlight() const {
+    return network_.Count([](const Flight& flight) { return flight.request || flight.reply; });
+  }
+
   TimeMs Now() const { return now_; }
   std::vector<Voter> voters;
   std::deque<Applied> applied;
