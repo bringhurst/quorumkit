@@ -1,6 +1,7 @@
 #pragma once
 
 #include <braft/raft.h>
+#include <butil/fd_guard.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -38,6 +39,7 @@ class FirstVoter : public ::braft::StateMachine {
       options.initial_conf.add_peer(peer);
     }
 
+    Catchup change;
     ::braft::Node node("first", peer);
     if (node.init(options) != 0) {
       throw std::runtime_error("open first voter");
@@ -59,14 +61,36 @@ class FirstVoter : public ::braft::StateMachine {
       std::_Exit(0);
     }
 
+    // Hold the port open. The learner never answers its first append.
+    auto offline = peer.addr;
+    offline.port = 0;
+    const butil::fd_guard socket(butil::tcp_listen(offline));
+    if (socket < 0 || butil::get_local_side(socket, &offline) != 0) {
+      throw std::runtime_error("reserve learner port");
+    }
+
+    auto outcome = change.code.get_future();
+    node.add_peer(::braft::PeerId(offline), &change);
+    Wait(outcome, "wait for stalled learner");
     node.shutdown(nullptr);
     node.join();
+
+    if (outcome.get() != ::braft::ECATCHUP) {
+      throw std::runtime_error("wrong catch-up error");
+    }
+
     if (result.get() != std::vector<std::string>{"before", "after"}) {
       throw std::runtime_error("wrong log after restart");
     }
   }
 
  private:
+  struct Catchup : ::braft::Closure {
+    std::promise<int> code;
+
+    void Run() override { code.set_value(status().error_code()); }
+  };
+
   template <typename T>
   static void Wait(std::future<T>& future, const char* action) {
     if (future.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {

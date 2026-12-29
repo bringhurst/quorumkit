@@ -425,7 +425,16 @@ class NodeImpl final {
       return;
     }
 
-    if (!change(*open, static_cast<uint64_t>(status.term), [done](auto error) { Finish(done, ToStatus(error)); })) {
+    const auto complete = [done](std::error_code error) {
+      if (error == std::errc::timed_out) {
+        Finish(done, {ECATCHUP, "Peer failed to catch up"});
+        return;
+      }
+
+      Finish(done, ToStatus(error));
+    };
+
+    if (!change(*open, static_cast<uint64_t>(status.term), complete)) {
       Finish(done, {EBUSY, "Node is stopping or its queue is full"});
     }
   }

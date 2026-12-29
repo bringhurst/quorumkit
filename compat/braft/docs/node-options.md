@@ -51,7 +51,9 @@ it, and how close must it get to the tip?
 
 With `NodeOptions::catchup_timeout_ms = 0`, the leader uses the election
 timeout. The shim renews while every lagging learner answers a request
-sent within the current election timeout.
+sent within the current election timeout. If a learner fails to catch up,
+the Node closure gets `braft::ECATCHUP`. Read the voter list again before
+retrying.
 
 `NodeOptions::catchup_margin` permits a lag of 1,000 entries by stock
 default. Zero requires the tip. Even with a large margin, every new

@@ -40,7 +40,7 @@ void ExpireCatchupForOfflinePeer() {
 
   Done add;
   node.add_peer(offline.peer(), &add);
-  assert(add.Result() == ETIMEDOUT);
+  assert(add.Result() == braft::ECATCHUP);
   std::vector<braft::PeerId> voters;
   assert(node.list_peers(&voters).ok() && options.initial_conf.equals(voters));
   assert(Submit(node, "after timeout") == 0);
