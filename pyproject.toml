@@ -1,0 +1,11 @@
+[tool.uv.workspace]
+members = ["api/python"]
+
+[dependency-groups]
+test = ["pytest>=9,<10"]
+dev = [{include-group = "test"}]
+
+[tool.pytest.ini_options]
+testpaths = ["api/python/tests", "tests/simulation/storage"]
+addopts = "--strict-config --strict-markers"
+filterwarnings = ["error"]

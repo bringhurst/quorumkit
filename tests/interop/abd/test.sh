@@ -15,10 +15,10 @@ class=org/quorumkit/abd/SignHandoff.class
 mkdir -p "${work}/$(dirname "${class}")"
 cp "api/java/build/classes/java/test/${class}" "${work}/${class}"
 
-python3 -m venv "${work}/env"
+uv venv --python '>=3.11' "${work}/env"
+uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
-"${python}" -I -m pip wheel --no-deps --wheel-dir "${work}" api/python
-"${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
+uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
 cp tests/interop/abd/handoff.py "${work}"
 
 export CARGO_TARGET_DIR="${work}/target"

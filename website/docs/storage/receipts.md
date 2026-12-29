@@ -50,7 +50,8 @@ Try removing `6 retire 14 west 1` from a copy of the trace. The
 [observer](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/history.py)
 reports `two owners` when east starts. Restore that line and repeat
 `5 issue 2 4 1`. The observer reports `duplicate receipt`. Run
-`python3 -m unittest discover` here to check both failures.
+`uv run --locked pytest test_history.py` here to check both failures.
+[uv](https://docs.astral.sh/uv/getting-started/installation/) installs pytest.
 
 ## What can go wrong?
 

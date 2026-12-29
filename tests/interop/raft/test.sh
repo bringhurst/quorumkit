@@ -21,10 +21,10 @@ awk '/^```java$/ { print_code = (++example == 2); next }
      print_code' website/docs/java/first-order.md > "${work}/RegistryPeer.java"
 javac -proc:none -cp "${sdk}/quorumkit-all.jar" "${work}/RegistryPeer.java"
 
-python3 -m venv "${work}/env"
+uv venv --python '>=3.11' "${work}/env"
+uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
-"${python}" -I -m pip wheel --no-deps --wheel-dir "${work}" api/python
-"${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
+uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
 cp api/python/examples/peer.py tests/interop/raft/{grow,mixed,records,resize,voters}.py "${work}"
 
 export LIBRARY_PATH="${sdk}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"

@@ -19,12 +19,13 @@ her what to put in the box marked “Previous name”?
 
 <RaftSdk />
 
-Use Python 3.11 or newer with `venv` and pip. Install the Python package
-from the same checkout. Keep this shell open at the repository root:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Use it to create an environment with Python 3.11 or newer and install the
+package from the same checkout. Run these commands from the repository root:
 
 ```sh
-python3 -m venv build/registry
-build/registry/bin/python -m pip install ./api/python
+uv venv --python '>=3.11' build/registry
+uv pip install --python build/registry/bin/python ./api/python
 
 if [[ $(uname) == Darwin ]]; then
   export QUORUMKIT_NATIVE="$PWD/build/sdk/lib/libquorumkit_native.dylib"

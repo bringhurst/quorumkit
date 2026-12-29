@@ -2,9 +2,9 @@
 
 import itertools
 import subprocess
-import unittest
 from collections import defaultdict
 
+import pytest
 from search import ROOT, compare
 
 PROGRAM = "lean/examples/atomic-commit/Decision.lean"
@@ -75,7 +75,10 @@ def observe(lines):
                 else:
                     for slot, answer in slots.items():
                         witnesses = inbox[ballot, slot, answer]
-                        check(witnesses, {"1", "2"} if ballot == "1" else {"2", "3"})
+                        check(
+                            witnesses,
+                            {"1", "2"} if ballot == "1" else {"2", "3"},
+                        )
                 pending = group, value
             case ["save", "learned", group, value]:
                 check((group, value), pending)
@@ -103,43 +106,38 @@ def observe(lines):
     return east, learned["8"]
 
 
-class DecisionTest(unittest.TestCase):
-    def test_recovery(self):
-        command = [
-            "lake",
-            "env",
-            "lean",
-            "-DwarningAsError=true",
-            "--run",
-            PROGRAM,
-            "--trace",
-        ]
-        log = subprocess.check_output(command, cwd=ROOT, text=True)
-        replay = subprocess.check_output(command, cwd=ROOT, text=True)
-        compare(log.splitlines(), replay.splitlines())
+def test_recovery():
+    command = [
+        "lake",
+        "env",
+        "lean",
+        "-DwarningAsError=true",
+        "--run",
+        PROGRAM,
+        "--trace",
+    ]
+    log = subprocess.check_output(command, cwd=ROOT, text=True)
+    replay = subprocess.check_output(command, cwd=ROOT, text=True)
+    compare(log.splitlines(), replay.splitlines())
 
-        cuts = defaultdict(dict)
-        runs = ("\n" + log).split("\nstart ")[1:]
-        titles = itertools.product(
-            ("live", "crash"), ("yes", "no"), ("two", "one", "each")
-        )
-        for run, (cut, vote, kind) in zip(runs, titles, strict=True):
-            lines = run.splitlines()
-            self.assertEqual(lines[0], f"{kind} {vote} {cut}")
-            local, final = observe(lines)
-            if local:
-                cuts[kind][vote] = local, final
+    cuts = defaultdict(dict)
+    runs = ("\n" + log).split("\nstart ")[1:]
+    titles = itertools.product(
+        ("live", "crash"), ("yes", "no"), ("two", "one", "each")
+    )
+    for run, (cut, vote, kind) in zip(runs, titles, strict=True):
+        lines = run.splitlines()
+        assert lines[0] == f"{kind} {vote} {cut}"
+        local, final = observe(lines)
+        if local:
+            cuts[kind][vote] = local, final
 
-            for index, row in enumerate(lines):
-                if row.startswith("save accepted "):
-                    with self.assertRaisesRegex(ValueError, "send accepted"):
-                        observe(lines[:index] + lines[index + 1 :])
+        for index, row in enumerate(lines):
+            if row.startswith("save accepted "):
+                with pytest.raises(ValueError, match="send accepted"):
+                    observe(lines[:index] + lines[index + 1 :])
 
-        for pair in cuts.values():
-            self.assertEqual(pair["yes"][0], pair["no"][0])
-            for guess in ("commit", "abort"):
-                self.assertEqual(sum(answer != guess for _, answer in pair.values()), 1)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    for pair in cuts.values():
+        assert pair["yes"][0] == pair["no"][0]
+        for guess in ("commit", "abort"):
+            assert sum(answer != guess for _, answer in pair.values()) == 1

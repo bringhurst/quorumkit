@@ -3,12 +3,13 @@
 import os
 import subprocess
 import sys
-import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from quorumkit import raft
+import pytest
 from quorumkit._native import path
+
+from quorumkit import raft
 
 LAUNCHER = Path(__file__).with_name("voters.py")
 if not LAUNCHER.exists():
@@ -26,7 +27,6 @@ def reopen(local: str, directory: str, keys: str, running: str) -> None:
         raise ValueError("broken sign")
 
     # Jump to the election deadline between wait and step.
-    check = unittest.TestCase()
     clock = iter([0, 0, 10000, 10000])
     with raft.Peer(
         local,
@@ -37,7 +37,7 @@ def reopen(local: str, directory: str, keys: str, running: str) -> None:
         clock_ms=lambda: next(clock),
     ) as voter:
         other = Path(keys).with_name("a" if local != "a" else "b")
-        with check.assertRaisesRegex(OSError, "roster"):
+        with pytest.raises(OSError, match="roster"):
             voter.connect(other, timeout_ms=100)
 
         voter.connect(keys, timeout_ms=100)
@@ -46,13 +46,13 @@ def reopen(local: str, directory: str, keys: str, running: str) -> None:
             raft.Peer(
                 local, local, other_log, bootstrap=[local], apply=fail
             ) as copy,
-            check.assertRaisesRegex(OSError, "bind"),
+            pytest.raises(OSError, match="bind"),
         ):
             copy.connect(keys, timeout_ms=100)
 
         voter.step(0)
-        check.assertTrue(voter.status.leader_ready)
-        with check.assertRaises(raft.ApplicationError):
+        assert voter.status.leader_ready
+        with pytest.raises(raft.ApplicationError):
             voter.propose(voter.status.term, b"Steve")
 
         # The failed apply must release both the listener and the disk.
@@ -69,8 +69,8 @@ def reopen(local: str, directory: str, keys: str, running: str) -> None:
                 reopened.step(50)
 
 
-@unittest.skipUnless(TLS and LIVE, "SDK has no Raft over TLS")
-class VoterTest(unittest.TestCase):
+@pytest.mark.skipif(not (TLS and LIVE), reason="SDK has no Raft over TLS")
+class TestVoter:
     def launch(self, *args):
         with TemporaryDirectory() as root:
             python = [sys.executable, "-I", "-Werror"]
@@ -82,45 +82,45 @@ class VoterTest(unittest.TestCase):
                 text=True,
                 timeout=15,
             )
-            self.assertEqual(list(Path(root).iterdir()), [])
+            assert list(Path(root).iterdir()) == []
             return result
 
     def test_reopen(self):
         result = self.launch(__file__)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "a: Steve\nb: Steve\nc: Steve\n")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "a: Steve\nb: Steve\nc: Steve\n"
 
-    def test_stop_siblings_on_failure(self):
-        for failure in (
+    @pytest.mark.parametrize(
+        "failure",
+        [
             "sys.exit(1)",
             "print('partial', end='')",
             r"sys.stdout.buffer.write(b'\xff\n')",
             "print('x' * 500000)",
-        ):
-            with self.subTest(failure=failure):
-                result = self.launch(
-                    "-c",
-                    "import sys, threading\n"
-                    "if sys.argv[1] != 'b': threading.Event().wait()\n"
-                    + failure,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(result.stdout, "")
-                self.assertNotIn("ResourceWarning", result.stderr)
+        ],
+    )
+    def test_stop_siblings_on_failure(self, failure):
+        result = self.launch(
+            "-c",
+            "import sys, threading\n"
+            "if sys.argv[1] != 'b': threading.Event().wait()\n" + failure,
+        )
+        assert result.returncode != 0
+        assert result.stdout == ""
+        assert "ResourceWarning" not in result.stderr
 
-    def test_wait_for_clean_exit_after_the_reports(self):
-        for failure in ("sys.exit(1)", "print('twice')"):
-            with self.subTest(failure=failure):
-                result = self.launch(
-                    "-c",
-                    "import sys\n"
-                    "print('Steve', flush=True)\n"
-                    "if sys.argv[1] == 'c': " + failure,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Voter c failed", result.stderr)
-                self.assertEqual(result.stdout, "")
-                self.assertNotIn("ResourceWarning", result.stderr)
+    @pytest.mark.parametrize("failure", ["sys.exit(1)", "print('twice')"])
+    def test_wait_for_clean_exit_after_the_reports(self, failure):
+        result = self.launch(
+            "-c",
+            "import sys\n"
+            "print('Steve', flush=True)\n"
+            "if sys.argv[1] == 'c': " + failure,
+        )
+        assert result.returncode != 0
+        assert "Voter c failed" in result.stderr
+        assert result.stdout == ""
+        assert "ResourceWarning" not in result.stderr
 
 
 if __name__ == "__main__":

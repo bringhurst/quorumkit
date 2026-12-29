@@ -24,7 +24,7 @@ jobs:
       - name: Install the packet and storage build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libboost-dev libprotobuf-dev libssl-dev openssl protobuf-compiler python3-venv
+          sudo apt-get install -y ninja-build libboost-dev libprotobuf-dev libssl-dev openssl protobuf-compiler python3
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -37,11 +37,13 @@ jobs:
           cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14
           ./gradlew test --tests org.quorumkit.swim.DetectorTest \
             --tests org.quorumkit.registry.HintTest --tests org.quorumkit.registry.ProbePrinterTest
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
       - name: Check the Python caller with SWIM off
-        working-directory: api/python
         run: |
           export QUORUMKIT_NATIVE="$GITHUB_WORKSPACE/api/java/build/native/libquorumkit_native.so"
-          PYTHONPATH=src python3 -Werror -m unittest discover -s tests -p test_swim.py
+          uv run --locked pytest api/python/tests/test_swim.py
       - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: api/java
         run: ./gradlew build -Pbpcon=true -Ptransport=true -Pswim=true

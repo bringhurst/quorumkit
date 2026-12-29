@@ -63,8 +63,9 @@ The other experiments use the fixed inputs above.
 
 The [short seal failures][cases] give every delivery. An address-only
 delete fails on `delete`. Early activation fails on `split`. Run
-`python3 -B -m unittest discover -s tests/simulation/storage` after
-`./test.sh` to repeat the comparisons. Keep these synthetic inputs and
+`uv run --locked pytest tests/simulation/storage` after `./test.sh`
+to repeat the comparisons. Install [uv](https://docs.astral.sh/uv/getting-started/installation/)
+first. Keep these synthetic inputs and
 records separate from service telemetry.
 
 [register]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AtomicRegister.lean

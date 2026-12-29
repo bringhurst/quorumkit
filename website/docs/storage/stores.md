@@ -46,7 +46,8 @@ hosts rises from 7 to 61 writers for this input. The [safety proof](https://gith
 works for any score. It checks membership, space and spread. It makes
 no prediction about load.
 
-Run `python3 -B tests/simulation/storage/test_stores.py`. The
+Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to run
+`uv run --locked pytest tests/simulation/storage/test_stores.py`. The
 [checker](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_stores.py)
 tries every triple on six disks. It checks 63 partial inventories and
 2,048 combinations of full disks and hosts under maintenance. It tries
