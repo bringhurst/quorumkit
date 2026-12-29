@@ -1,25 +1,26 @@
 ---
 slug: /
 sidebar_label: Start here
-description: Find a runnable example, choose a protocol, build a service or test a change to QuorumKit.
+description: Build a replicated service, check a recorded history or try a new placement rule.
 ---
 
 # QuorumKit
 
-QuorumKit is an experimental library for replicated state machines and
-atomic registers. The examples run a shop where a dollar buys the
-right to rename the Moon.
+QuorumKit is a distributed systems toolkit for building reliable systems, verifying existing implementations and experimenting with new algorithms.
 
-Ada buys *Steve*. The cashier sends a receipt and loses power. Can the
-next cashier still find the sale?
+- **[Build a replicated service](./api/index.md).** Start three Raft voters,
+  submit a command and [read the result after a change of leader](./java/lost-leader.md).
+- **[Check an existing system](./storage/shop.md).** Replay a recorded history
+  offline. Find out whether a write survived a crash and which records you
+  need to prove it.
+- **[Try a new algorithm](./storage/stores.md).** Change how replicas are
+  placed. Count the writers and copies on each host.
 
-## Run an example
+The examples run a shop where a dollar buys the right to rename the Moon.
+Ada buys *Steve*. The cashier sends a receipt and loses power. Can the next
+cashier still find the sale?
 
-Start with the [language APIs](./api/index.md). Run one Raft voter,
-then three voters in separate processes. [Crash the leader](./java/lost-leader.md)
-and ask a second cashier what the Moon is called.
-
-## Where do you want to start?
+## Follow the sale
 
 - **[Protocol guides](./guides.md).** Choose Raft, Paxos, ABD or BPCon.
   Follow a decision from a running example to the proof in Lean.
