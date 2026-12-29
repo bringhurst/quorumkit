@@ -1,4 +1,4 @@
-"""Can every choice of three languages agree on the name of the Moon?"""
+"""Can every trio of languages apply the correction to file 1042?"""
 
 import asyncio
 import sys
@@ -12,14 +12,14 @@ from voters import PEERS, enroll, run
 async def main(sdk: Path, consumer: Path) -> None:
     voters = {
         "C": [str(consumer / "vote/peer_c")],
-        "C++": [str(consumer / "moon/peer_cpp")],
+        "C++": [str(consumer / "raft_cpp/peer_cpp")],
         "Java": [
             "java",
             "--enable-native-access=ALL-UNNAMED",
             f"-Djava.library.path={sdk}/lib",
             "-cp",
             f"{sdk}/quorumkit-all.jar:.",
-            "MoonPeer",
+            "RegistryPeer",
         ],
         "Python": [sys.executable, "-I", "-Werror", "peer.py"],
         "Rust": ["./target/debug/examples/peer"],

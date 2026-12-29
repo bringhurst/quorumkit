@@ -6,10 +6,14 @@ description: Run one Raft voter in memory, then start three JVMs and check what 
 import VoterKeys from '@site/src/components/VoterKeys.mdx'
 import StopVoters from '@site/src/components/StopVoters.mdx'
 
-# Java: Rename the Moon with Raft
+# Java: Correct a Registry entry with Raft
 
-Ada pays to rename the Moon *Steve*. What name goes on her receipt?
-What name goes on the sign?
+Dave has written to the National Goose Registry about file 1042.
+He inspected the goose. The goose is Steve.
+
+Alice finds Dave's name in the wrong box and puts Steve on the sign.
+Now she needs to fill in the box marked “Previous name.” Can she get
+that from the same call?
 
 <span id="getting-started" />
 
@@ -33,9 +37,9 @@ cd api/java
 
 ## One voter on one machine
 
-Put the question in the order. The [state machine][machine] has the
-old name in hand when it applies the new one. Return the old name to
-that customer. Save this as `Moon.java`.
+The [state machine][machine] still has the old name when it applies
+the correction. Which argument to `Transition` puts that name on the
+receipt? Save this as `Correction.java`.
 
 ```java
 import org.quorumkit.machine.Codec;
@@ -44,11 +48,11 @@ import org.quorumkit.machine.Transition;
 import org.quorumkit.raft.Raft;
 
 void main() throws InterruptedException {
-  var moonNames =
+  var names =
       StateMachine.returningCustomResult(
-          "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
+          "Dave", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
 
-  try (var replica = Raft.inMemory("moon").open(moonNames)) {
+  try (var replica = Raft.inMemory("registry").open(names)) {
     IO.println("Before: " + replica.submit("Steve"));
     IO.println("After: " + replica.readWithQuorum());
   }
@@ -61,28 +65,30 @@ from `build/native`.
 
 ```sh
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar Moon.java
+  -cp build/libs/quorumkit-all.jar Correction.java
 ```
 
 ```text
-Before: Moon
+Before: Dave
 After: Steve
 ```
 
-Ada gets *Moon* on her receipt. The sign now reads *Steve*.
-`submit` waits for the command to commit and this replica to apply it.
-The first value in `Transition` becomes the state. The second goes back
-to the caller. `readWithQuorum()` checks with a majority before answering.
+Alice gets Dave on her receipt because `submit` waits for the correction
+to commit and this replica to apply it. The first value in `Transition`
+becomes the state. The second goes back to Alice. When `readWithQuorum()`
+checks with a majority, it finds Steve.
 
 One voter makes a majority here. It elects itself before `open` returns.
 Each run starts with a fresh log in memory. Try submitting *Shirley*
-just before Ada's order. What name will she get on her receipt?
+just before Alice's correction. What will she put in the box?
 
 ## Three voters in separate processes
 
-Can all three cashiers see Steve after a single sale? Start one JVM for
-each of `a`, `b` and `c`. Each voter gets a log directory, a TLS
-directory and the same voter list. Save this as `MoonPeer.java`.
+Now give each voter its own sign. Only the leader submits the correction.
+How long can a sign still say Dave?
+
+Save this as `RegistryPeer.java`. You'll start a JVM for each of `a`, `b`
+and `c` with its own log directory, TLS directory and the same voter list.
 
 ```java
 import java.nio.file.Files;
@@ -94,9 +100,9 @@ import org.quorumkit.raft.Raft;
 import org.quorumkit.raft.Transport;
 
 void main(String[] args) throws Exception {
-  var names = StateMachine.returningNewState("Moon", Codec.utf8(), (oldName, newName) -> newName);
+  var names = StateMachine.returningNewState("Dave", Codec.utf8(), (oldName, newName) -> newName);
   var tls = Transport.tls(Path.of(args[2]), Duration.ofMillis(500));
-  var group = Raft.group("moon").localPeer(args[0]).directory(Path.of(args[1])).transport(tls);
+  var group = Raft.group("registry").localPeer(args[0]).directory(Path.of(args[1])).transport(tls);
   var running = Path.of(args[3]);
   var wait = Duration.ofSeconds(10);
 
@@ -108,7 +114,7 @@ void main(String[] args) throws Exception {
     }
 
     long index = replica.status().appliedIndex();
-    while (replica.readLocal().equals("Moon")) {
+    while (replica.readLocal().equals("Dave")) {
       replica.awaitAppliedAfter(index, wait);
       index = replica.status().appliedIndex();
     }
@@ -123,28 +129,28 @@ void main(String[] args) throws Exception {
 ```
 
 Install Boost 1.83 or newer and OpenSSL 3.5 or newer with its command line
-tools. In `api/java/`, build the TLS transport and compile `MoonPeer.java`
-once. Each JVM will load `MoonPeer.class` from `build/voters`.
+tools. In `api/java/`, build the TLS transport and compile `RegistryPeer.java`
+once. Each JVM will load `RegistryPeer.class` from `build/voters`.
 
 ```sh
 ./gradlew build -Ptransport=true
-javac -cp build/libs/quorumkit-all.jar -d build/voters MoonPeer.java
+javac -cp build/libs/quorumkit-all.jar -d build/voters RegistryPeer.java
 ```
 
 <VoterKeys />
 
 ```sh
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
-  a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
+  -cp build/voters:build/libs/quorumkit-all.jar RegistryPeer \
+  a "$registry/log-a" "$registry/a" "$registry/running" & a=$!
 
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
-  b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
+  -cp build/voters:build/libs/quorumkit-all.jar RegistryPeer \
+  b "$registry/log-b" "$registry/b" "$registry/running" & b=$!
 
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/voters:build/libs/quorumkit-all.jar MoonPeer \
-  c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
+  -cp build/voters:build/libs/quorumkit-all.jar RegistryPeer \
+  c "$registry/log-c" "$registry/c" "$registry/running" & c=$!
 ```
 
 ```text
@@ -154,10 +160,12 @@ c: Steve
 ```
 
 The first wait gives the group time to elect a leader and apply its
-opening entry. The leader submits *Steve*. Two voters can commit the
-sale. The third may hear about it on the next heartbeat. Each cashier
-checks its own sign with `readLocal()`. The replica keeps serving while
-the main thread waits.
+opening entry. When the leader submits Steve, two voters can commit
+the change. The third sign can still say Dave until a later heartbeat
+brings news of the commit.
+
+Each JVM checks its own sign with `readLocal()`. Even after it prints
+Steve, the replica keeps serving while the main thread waits.
 
 <StopVoters />
 
@@ -169,12 +177,13 @@ failure can leave a new log on disk. Check the cause and reopen the log.
 
 Put `printer.print(previousName)` inside the transition and all three
 voters can print it. Recovery can print another copy. Give each voter
-the same rule and keep I/O at the counter. Put dates and order IDs in
+the same rule and keep I/O at the desk. Put dates and request IDs in
 the command so every voter sees the same ones.
 
 Use `bootstrap` once per new directory. [Reopen an existing voter](./restart.md)
-with its saved log. To see which orders survive an election,
-[crash the leader in a simulation](./lost-leader.md).
+with its saved log. If the leader loses power just after sending Alice
+her receipt, can the voter that still lists Dave as a goose [win the
+election](../raft/index.md)? [Try the crash in Java](./lost-leader.md).
 
 ## Use the library in your own application
 
@@ -188,6 +197,6 @@ under `org.quorumkit.internal`. Keep the native access flag and point
 - [Check a signed BPCon receipt](./verify.md) with the optional OpenSSL build.
 - [Check on a silent printer](./probe.md) with SWIM.
 - [Coordinate workers](./printer.md) with sessions and fencing tokens.
-- [Time an order](./telemetry.md) and count the packets it took.
+- [Time a request](./telemetry.md) and count the packets it took.
 
 [machine]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/machine/StateMachine.java

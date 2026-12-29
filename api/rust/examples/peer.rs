@@ -1,4 +1,4 @@
-//! Can all three cashiers see Steve?
+//! When does each voter see the correction to Steve?
 
 use quorumkit::raft::{Entry, Peer, StateMachine};
 use std::error::Error;
@@ -26,13 +26,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let voters = ["a", "b", "c"];
     let sign = Sign {
-        name: String::from("Moon"),
+        name: String::from("Dave"),
     };
-    let mut peer = Peer::create("moon", &local, directory, &voters, sign, Instant::now())?;
+
+    let mut peer = Peer::create("registry", &local, directory, &voters, sign, Instant::now())?;
     peer.connect(keys, Duration::from_millis(500))?;
 
     let mut proposed = false;
-    while peer.state()?.name == "Moon" {
+    while peer.state()?.name == "Dave" {
         // A failed start can leave this voter waiting for a majority.
         if !running.try_exists()? {
             return Err("stopped before the rename".into());

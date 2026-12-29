@@ -56,7 +56,7 @@ def check_store(root: Path, local: str, entries: list[bytes]) -> int:
     initial = (
         struct.pack(">I", 1) + sized(b"a") if local == "a" else struct.pack(">I", 0)
     )
-    identity = sized(sized(b"moon") + sized(local.encode()) + initial)
+    identity = sized(sized(b"registry") + sized(local.encode()) + initial)
     assert (store / "identity.v1").read_bytes() == identity, local
 
     # A retiring voter can miss the last entries. It reported Shirley at

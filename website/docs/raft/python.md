@@ -7,11 +7,14 @@ import RaftSdk from '@site/src/components/RaftSdk.mdx'
 import VoterKeys from '@site/src/components/VoterKeys.mdx'
 import StopVoters from '@site/src/components/StopVoters.mdx'
 
-# Python: Rename the Moon with Raft
+# Python: Correct a Registry entry with Raft
 
-Ada pays to rename the Moon *Steve*. She wants the old name on her
-receipt. Everyone walking past the shop wants to see the new name.
-Which one should the cashier keep?
+Dave has asked the National Goose Registry to correct file 1042.
+He inspected the goose. His name belongs in the next box.
+
+Alice changes the name from Dave to Steve. Her receipt has a space
+for the previous name. Can she fill it in from the same call that
+makes the change?
 
 ## Getting started {#run-the-shop}
 
@@ -21,8 +24,8 @@ Use Python 3.11 or newer with `venv` and pip. Install the Python package
 from the same checkout. Keep this shell open at the repository root:
 
 ```sh
-python3 -m venv build/shop
-build/shop/bin/python -m pip install ./api/python
+python3 -m venv build/registry
+build/registry/bin/python -m pip install ./api/python
 
 if [[ $(uname) == Darwin ]]; then
   export QUORUMKIT_NATIVE="$PWD/build/sdk/lib/libquorumkit_native.dylib"
@@ -37,10 +40,11 @@ before importing `raft`, `abd` or `swim`. Keep the SDK libraries together.
 ## One voter on one machine
 
 [one.py][one] gives one voter a log in memory and a virtual clock.
-`rename` returns both names. Which one will `submit` return?
+The whole file here is a string. When the voter calls `rename`, it has
+both names in hand. Which one will `submit` return?
 
 ```python
-"""What was the Moon called before Steve?"""
+"""Which name goes on Alice's receipt when she corrects file 1042?"""
 
 from quorumkit import raft
 
@@ -50,34 +54,38 @@ def rename(old: str, new: str) -> raft.Transition[str, str]:
 
 
 with raft.Simulation(
-    voters=1, initial="Moon", commands=raft.UTF8, apply=rename
-) as shop:
-    leader = shop.wait_for_leader()
+    voters=1, initial="Dave", commands=raft.UTF8, apply=rename
+) as registry:
+    leader = registry.wait_for_leader()
+
     print("Before:", leader.submit("Steve").result)
     print("After:", leader.read_with_quorum())
 ```
 
 ```sh
-build/shop/bin/python api/python/examples/one.py
+build/registry/bin/python api/python/examples/one.py
 ```
 
 ```text
-Before: Moon
+Before: Dave
 After: Steve
 ```
 
-One vote wins the election here. The leader commits and applies Ada's
-order before returning a receipt. The old name goes on the receipt.
-The new name stays in the shop. Try a second sale before the read.
-What will the second receipt say?
+One vote wins the election here. Once the leader commits the correction,
+it applies `rename`. The `result` goes back to Alice, who can now write
+Dave on the receipt. The next read gets the new `state`, Steve.
+
+Try submitting *Shirley* just before the read. What will the second
+receipt say?
 
 ## Three voters in separate processes
 
-Now give each cashier a sign, a disk and a copy of [peer.py][peer].
-The leader proposes one change. How will the other two find out?
+Now give each voter a sign, a disk and a copy of [peer.py][peer].
+Only the leader proposes the correction. When can the other two take
+Dave's name down?
 
 ```python
-"""Can all three cashiers see Steve?"""
+"""When does each voter see the correction to Steve?"""
 
 import sys
 from dataclasses import dataclass
@@ -88,7 +96,7 @@ from quorumkit import raft
 
 @dataclass
 class Sign:
-    name: str = "Moon"
+    name: str = "Dave"
 
     def rename(self, order: raft.Entry) -> None:
         self.name = order.data.decode()
@@ -98,12 +106,12 @@ local, directory, keys, running = sys.argv[1:]
 sign = Sign()
 
 with raft.Peer(
-    "moon", local, directory, bootstrap=["a", "b", "c"], apply=sign.rename
+    "registry", local, directory, bootstrap=["a", "b", "c"], apply=sign.rename
 ) as peer:
     peer.connect(keys, timeout_ms=500)
 
     proposed = False
-    while sign.name == "Moon":
+    while sign.name == "Dave":
         # A failed start can leave this voter waiting for a majority.
         if not Path(running).exists():
             raise SystemExit("stopped before the rename")
@@ -124,9 +132,9 @@ with raft.Peer(
 <VoterKeys />
 
 ```sh
-build/shop/bin/python -I api/python/examples/peer.py a "$shop/log-a" "$shop/a" "$shop/running" & a=$!
-build/shop/bin/python -I api/python/examples/peer.py b "$shop/log-b" "$shop/b" "$shop/running" & b=$!
-build/shop/bin/python -I api/python/examples/peer.py c "$shop/log-c" "$shop/c" "$shop/running" & c=$!
+build/registry/bin/python -I api/python/examples/peer.py a "$registry/log-a" "$registry/a" "$registry/running" & a=$!
+build/registry/bin/python -I api/python/examples/peer.py b "$registry/log-b" "$registry/b" "$registry/running" & b=$!
+build/registry/bin/python -I api/python/examples/peer.py c "$registry/log-c" "$registry/c" "$registry/running" & c=$!
 ```
 
 ```text
@@ -137,15 +145,15 @@ c: Steve
 
 `peer.step()` waits for a message or a Raft timer. The leader needs
 a second voter to commit the change. Each `Peer` calls `sign.rename`
-when it learns the order committed. `step(50)` lets the voter check for
+when it learns the change committed. `step(50)` lets the voter check for
 shutdown every 50 ms. Leaving the `with` block closes the listener and log.
 
 <StopVoters />
 
 ## Add a fourth voter
 
-How many replies does the leader need for the next sale? With three
-voters, the leader needs one other vote. With four, it needs two.
+How many replies will the next correction take? The leader needs one
+other voter in a group of three and two in a group of four.
 
 [Enroll D](./processes.md#give-b-a-vote) before opening the listeners.
 Use `join_as_learner=True` for D's first `Peer`. Give D its own log,
@@ -172,7 +180,7 @@ maintenance? Try [both joint changes](./changing-voters.md#can-we-afford-another
 with A, B and D available.
 
 ```python
-"""C is down. When can the shop afford to lose one more voter?"""
+"""C is down. When can the Registry afford to lose one more voter?"""
 
 from quorumkit.raft import Voters
 
@@ -189,7 +197,7 @@ print("After removal:", Voters(up).can_lose(up, 1))
 ```
 
 ```sh
-build/shop/bin/python api/python/examples/outages.py
+build/registry/bin/python api/python/examples/outages.py
 ```
 
 ```text
@@ -209,8 +217,8 @@ assumes the survivors can communicate and vote. It contacts no peers.
 
 `propose` returns a log position. To issue a receipt, match its term,
 index and command bytes in `apply`. A proposal can still commit after
-you lose contact with the leader. Give each sale an [order number](../java/retry.md)
-before retrying it.
+you lose contact with the leader. Give each request a [number](../java/retry.md)
+that stays the same on a retry.
 
 Keep the [peer][driver] on one thread. [Enroll the voter](./processes.md#connect-a-voter-over-tls)
 and call `connect` before the first event. Give each exchange enough time
@@ -232,8 +240,9 @@ A failed callback stops the voter. Fix the cause before reopening.
 <span id="pull-the-plug" />
 <span id="what-if-the-receipt-takes-too-long" />
 
-What if the cashier loses power between sales? [Crash the leader and
-replay the till](./python-replay.md) or [give Ada one millisecond](./python-replay.md#what-if-the-receipt-takes-too-long).
+Can a voter that still lists Dave as a goose [win the next election](./index.md)?
+Try a failure at the Registry's fee counter. [Crash the leader and replay
+the till](./python-replay.md) or [give Alice one millisecond](./python-replay.md#what-if-the-receipt-takes-too-long).
 For a single value, [restart an ABD writer](../abd/python.md).
 To check on a silent printer, [run two SWIM detectors](../swim/python.md).
 

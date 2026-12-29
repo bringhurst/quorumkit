@@ -15,7 +15,7 @@ clocks in milliseconds and drops the first ping. No printer runs here.
 ## Give the desks a clock
 
 Follow the [Python setup](../raft/python.md#run-the-shop) for the build
-tools, Python 3.11 or newer and the `build/shop` virtual environment.
+tools, Python 3.11 or newer and the `build/registry` virtual environment.
 Build the SDK with SWIM enabled. Run these commands from the repository
 root:
 
@@ -67,7 +67,7 @@ with (
 ```
 
 ```sh
-build/shop/bin/python api/python/examples/printer.py
+build/registry/bin/python api/python/examples/printer.py
 ```
 
 ```text

@@ -57,7 +57,7 @@ check() {
 #######################################
 check_processes() {
   local page=../../website/docs/java/first-order.md
-  local source="${WORK_DIR}/MoonPeer.java"
+  local source="${WORK_DIR}/RegistryPeer.java"
 
   block java "${page}" 2 > "${source}"
   block text "${page}" 2 > "${WORK_DIR}/expected"
@@ -67,7 +67,7 @@ check_processes() {
   javac -cp "${JAR}" -d "${WORK_DIR}/voters" "${source}"
 
   python3 -I -Werror ../../tests/interop/raft/voters.py java --enable-native-access=ALL-UNNAMED \
-    "-Djava.library.path=${LIBRARY}" -cp "${WORK_DIR}/voters:${JAR}" MoonPeer > "${WORK_DIR}/actual"
+    "-Djava.library.path=${LIBRARY}" -cp "${WORK_DIR}/voters:${JAR}" RegistryPeer > "${WORK_DIR}/actual"
   diff -u "${WORK_DIR}/expected" "${WORK_DIR}/actual"
 }
 
@@ -201,7 +201,7 @@ main() {
   readonly WORK_DIR
   trap 'rm -rf "${WORK_DIR}"' EXIT
 
-  check first-order Moon
+  check first-order Correction
   if enabled TRANSPORT; then
     check_processes
   fi

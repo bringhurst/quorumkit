@@ -1,4 +1,4 @@
-"""Can all three cashiers see Steve?"""
+"""When does each voter see the correction to Steve?"""
 
 import sys
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from quorumkit import raft
 
 @dataclass
 class Sign:
-    name: str = "Moon"
+    name: str = "Dave"
 
     def rename(self, order: raft.Entry) -> None:
         self.name = order.data.decode()
@@ -19,12 +19,12 @@ local, directory, keys, running = sys.argv[1:]
 sign = Sign()
 
 with raft.Peer(
-    "moon", local, directory, bootstrap=["a", "b", "c"], apply=sign.rename
+    "registry", local, directory, bootstrap=["a", "b", "c"], apply=sign.rename
 ) as peer:
     peer.connect(keys, timeout_ms=500)
 
     proposed = False
-    while sign.name == "Moon":
+    while sign.name == "Dave":
         # A failed start can leave this voter waiting for a majority.
         if not Path(running).exists():
             raise SystemExit("stopped before the rename")
