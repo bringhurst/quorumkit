@@ -70,6 +70,7 @@ add_custom_target(quorumkit_lean_build DEPENDS ${lean_archives})
 add_library(quorumkit_native SHARED
   src/runtime/initialize.c
   src/history/log.c
+  src/history/recording.c
   src/abd/register.c
   src/abd/handle.c
   src/paxos/ballot.c

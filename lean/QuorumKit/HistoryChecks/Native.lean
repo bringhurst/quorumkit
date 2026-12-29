@@ -1,3 +1,4 @@
+import QuorumKit.HistoryChecks.Recording
 import QuorumKit.HistoryChecks.ReplicatedLog
 
 /-!
@@ -24,5 +25,17 @@ record as a separate byte array so empty records also have positions. -/
 @[export quorumkit_lean_log_difference]
 def difference (left right : Array ByteArray) : Option Nat :=
   ReplicatedLog.difference 0 left.toList right.toList
+
+/-- Return the first failing observation with its number in the input.
+The caller can keep the message after releasing the recording. -/
+@[export quorumkit_lean_check_history]
+def checkHistory (input : ByteArray) : UInt8 × String :=
+  match String.fromUTF8? input with
+  | none => (3, "invalid UTF-8")
+  | some text => match Recording.check text with
+    | .pass => (0, "ok")
+    | .conflict line reason => (1, s!"event {line}: {reason}")
+    | .missing line => (2, s!"incomplete: missing event {line}")
+    | .malformed line => (3, s!"event {line}: invalid input")
 
 end QuorumKit.HistoryChecks.Native

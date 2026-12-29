@@ -51,6 +51,21 @@ typedef enum {
 quorumkit_log_status quorumkit_check_log(const quorumkit_log_reading* left, const quorumkit_log_reading* right,
                                          uint64_t* offset);
 
+typedef enum {
+  QUORUMKIT_HISTORY_OK,
+  QUORUMKIT_HISTORY_CONFLICT,
+  QUORUMKIT_HISTORY_INCOMPLETE,
+  QUORUMKIT_HISTORY_INVALID,
+  QUORUMKIT_HISTORY_UNAVAILABLE
+} quorumkit_history_status;
+
+// Check a numbered append or ownership recording. Borrow size UTF-8 bytes
+// from data for the call. A null pointer requires a zero size. The optional
+// message buffer gets at most capacity - 1 bytes followed by a zero byte.
+// Pass capacity zero to omit the message. The status never depends on how
+// much of the diagnostic fits. A missing event means incomplete evidence.
+quorumkit_history_status quorumkit_check_history(const uint8_t* data, size_t size, char* message, size_t capacity);
+
 #ifdef __cplusplus
 }
 #endif
