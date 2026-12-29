@@ -7,6 +7,7 @@ import QuorumKit.SegmentedLog.History.Inventory
 import QuorumKit.SegmentedLog.History.Journal
 import QuorumKit.SegmentedLog.History.Read
 import QuorumKit.SegmentedLog.History.Rejoin
+import QuorumKit.SegmentedLog.History.RepairProgress
 import QuorumKit.SegmentedLog.History.Replication
 import QuorumKit.SegmentedLog.History.Requests
 import QuorumKit.SegmentedLog.History.Retention
