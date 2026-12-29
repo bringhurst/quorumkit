@@ -120,6 +120,12 @@ def library() -> ctypes.CDLL:
     # All other calls return a status with the default C int width.
     lib.quorumkit_raft_peer_next.argtypes = [_handle, ctypes.POINTER(Effect)]
     lib.quorumkit_raft_peer_inspect.argtypes = [_handle, ctypes.POINTER(View)]
+    lib.quorumkit_raft_peer_leadership.argtypes = [
+        _handle,
+        ctypes.POINTER(_name),
+        ctypes.POINTER(ctypes.c_bool),
+    ]
+    lib.quorumkit_raft_peer_transfer.argtypes = [_handle, _word, _word, _name]
     lib.quorumkit_raft_peer_connect.argtypes = [_handle, _name, ctypes.c_uint32]
     lib.quorumkit_raft_peer_wait.argtypes = [_handle, _word, ctypes.c_uint32]
     lib.quorumkit_raft_peer_step.argtypes = [_handle, _word]
