@@ -64,6 +64,13 @@ class Peer final {
     Ticket ticket;
   };
 
+  class QuorumRead {
+   private:
+    friend class Peer;
+    explicit QuorumRead(quorumkit_raft_quorum_read read) : read_(read) {}
+    quorumkit_raft_quorum_read read_;
+  };
+
   class MembershipRead {
    private:
     friend class Peer;
@@ -185,12 +192,32 @@ class Peer final {
   void Tick(uint64_t now_ms = Now()) { Finish(quorumkit_raft_peer_tick(Handle(), now_ms)); }
 
   // Propose up to 64 MiB in the observed term. NotLeader means refusal.
-  // Match term, index and bytes in apply before issuing a receipt. A
-  // proposal can still commit after the caller times out.
+  // Match term, index and bytes in apply before replying. A proposal
+  // can still commit after the caller times out.
   [[nodiscard]] LogPosition Propose(uint64_t term, std::string_view command, uint64_t now_ms = Now()) {
     quorumkit_raft_log_position position;
     Finish(quorumkit_raft_peer_submit(Handle(), now_ms, term, Borrow(command), &position));
     return {position.term, position.index};
+  }
+
+  // Start after the caller asks to read. A successful start replaces
+  // the previous application read. Membership reads have their own slot.
+  [[nodiscard]] QuorumRead BeginRead(uint64_t term, uint64_t now_ms = Now()) {
+    quorumkit_raft_quorum_read read;
+    Finish(quorumkit_raft_peer_begin_read(Handle(), now_ms, term, &read));
+    return QuorumRead(read);
+  }
+
+  // On false, drive the peer and check again. True consumes the ticket.
+  // Read local state before processing another event.
+  [[nodiscard]] bool CheckRead(QuorumRead read) {
+    const auto result = quorumkit_raft_peer_check_read(Handle(), read.read_);
+    if (result == QUORUMKIT_RAFT_PEER_PENDING) {
+      return false;
+    }
+
+    Finish(result);
+    return true;
   }
 
   // Ask a quorum who can vote. A new read replaces the previous read.

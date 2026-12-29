@@ -197,6 +197,7 @@ void Resize(const std::filesystem::path& path) {
 
   const auto add = a.AddVoter("b", start, now);
   Refuses<Peer::Busy>([&] { (void)a.AddVoter("c", start, now); });
+  Refuses<Peer::Busy>([&] { (void)a.BeginRead(term, now); });
   const auto catchup = a.CheckMembership(a.ReadMembership(term, now)).value();
   assert(catchup.voters.peers == one && catchup.target == pair);
   Refuses<Peer::StaleMembership>([&] { (void)a.CheckMembership(first); });
@@ -225,7 +226,16 @@ void Resize(const std::filesystem::path& path) {
   assert(current.voters.peers == pair && current.voters.old_peers.empty() && !current.target);
   assert(start.voters.peers == one && !start.target);
 
-  // A snapshot moves the guard. The receipt still names the final entry.
+  // A needs a new reply from B even though both just confirmed the list.
+  const auto query = a.BeginRead(term, now);
+  assert(!a.CheckRead(query));
+  Refuses<std::invalid_argument>([&] { (void)b.CheckRead(query); });
+  Exchange(a, b, now);
+  assert(a.CheckRead(query));
+  assert(a.GetStatus().applied == current.applied);
+  Refuses<std::invalid_argument>([&] { (void)a.CheckRead(query); });
+
+  // A snapshot moves the guard. The reply still names the final entry.
   a.Snapshot({}, now);
   const auto receipt = a.CheckChange(add).value();
   assert(receipt.group == "registry" && receipt.position.term == term && receipt.position.index == 4);
