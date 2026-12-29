@@ -24,6 +24,18 @@ class Row(c.Structure):
     ]
 
 
+class Route(c.Structure):
+    _fields_ = [
+        ("group", c.c_uint64),
+        ("generation", c.c_uint64),
+        ("term", c.c_uint64),
+    ]
+
+
+allows = library.quorumkit_row_allows
+allows.argtypes = [Row, c.c_uint64, c.c_bool, c.c_uint64, Route]
+allows.restype = c.c_bool
+
 contains = library.quorumkit_range_contains
 contains.argtypes = [Range, c.c_uint64]
 contains.restype = c.c_bool
@@ -55,6 +67,16 @@ partition.restype = c.c_int
 create = library.quorumkit_ring_create
 create.argtypes = [c.POINTER(Row), c.c_size_t, c.c_bool, c.POINTER(c.c_void_p)]
 create.restype = c.c_int
+
+reassign = library.quorumkit_ring_reassign
+reassign.argtypes = [
+    c.c_void_p,
+    Row,
+    c.c_uint64,
+    c.c_uint64,
+    c.POINTER(c.c_void_p),
+]
+reassign.restype = c.c_int
 
 destroy = library.quorumkit_ring_destroy
 destroy.argtypes = [c.c_void_p]

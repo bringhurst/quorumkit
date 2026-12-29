@@ -3,7 +3,7 @@
 import pytest
 from invalid import rejects
 
-from quorumkit.sharding import Range, Ring, Row
+from quorumkit.sharding import Range, Ring, Route, Row
 
 SIZE = 1 << 64
 LAST = SIZE - 1
@@ -68,6 +68,45 @@ def test_lookup() -> None:
     full = Row(Range(0, 0), 7, 1)
     with Ring([full]) as ring:
         assert ring.lookup(0) == full
+
+
+def test_handoff() -> None:
+    old = Row(Range(1042, 1046), 7, 2)
+    neighbor = Row(Range(1046, 0), 9, 2)
+    delayed = old.at_term(90)
+    assert old.allows(1042, delayed, term=90, retired=False)
+    assert not old.allows(1042, delayed, term=90, retired=True)
+
+    with Ring([old, neighbor], require_complete=False) as prior:
+        with pytest.raises(ValueError, match="Stale"):
+            prior.reassign(old, 9, 2)
+        with pytest.raises(OverflowError):
+            prior.reassign(old, 9, SIZE)
+
+        changed = prior.reassign(old, 9, 3)
+        assert prior.lookup(1042) == old
+
+    with changed:
+        owner = changed.lookup(1042)
+        assert owner == Row(old.range, 9, 3)
+        assert changed.lookup(1041) is None
+        assert changed.lookup(1046) == neighbor
+        with pytest.raises(ValueError, match="Stale"):
+            changed.reassign(old, 5, 4)
+
+    # Both the old route and a request for the neighboring range fail.
+    now = owner.at_term(1)
+    assert now == Route(9, 3, 1)
+    assert owner.allows(1042, now, term=1, retired=False)
+    assert not owner.allows(1042, delayed, term=1, retired=False)
+    assert not owner.allows(1046, now, term=1, retired=False)
+    assert not owner.allows(1042, now, term=2, retired=False)
+    with pytest.raises(OverflowError):
+        owner.at_term(SIZE)
+    rejects("boolean for retired", owner.allows, 1042, now, term=1, retired=0)
+
+    with pytest.raises(RuntimeError, match="closed"):
+        changed.reassign(owner, 7, 4)
 
 
 def test_limits() -> None:

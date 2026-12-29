@@ -91,6 +91,20 @@ class Range:
 
 
 @dataclass(frozen=True, slots=True)
+class Route:
+    """Target group, assignment epoch and Raft term on a request."""
+
+    group: int
+    generation: int
+    term: int
+
+    def __post_init__(self) -> None:
+        uint64(self.group)
+        uint64(self.generation)
+        uint64(self.term)
+
+
+@dataclass(frozen=True, slots=True)
 class Row:
     """The owner of a range at one assignment generation."""
 
@@ -107,6 +121,26 @@ class Row:
 
     def _native(self) -> native.Row:
         return native.Row(self.range._native(), self.group, self.generation)
+
+    def at_term(self, term: int) -> Route:
+        """Address a request to this group in the given term."""
+        return Route(self.group, self.generation, term)
+
+    def allows(
+        self, key: int, request: Route, *, term: int, retired: bool
+    ) -> bool:
+        """Check the route at the receiver in the same step as the write."""
+        if not isinstance(request, Route):
+            raise TypeError("Expected a Route")
+        if type(retired) is not bool:
+            raise TypeError("Expected a boolean for retired")
+
+        route = native.Route(request.group, request.generation, request.term)
+        return bool(
+            native.allows(
+                self._native(), uint64(term), retired, uint64(key), route
+            )
+        )
 
 
 def _range(value: native.Range) -> Range:
@@ -134,22 +168,52 @@ class Ring:
 
         values = [row._native() for row in rows]
         array = (native.Row * len(values))(*values)
-        self._lock = Lock()
-        self._handle = ctypes.c_void_p()
-        status = native.create(
-            array, len(values), require_complete, self._handle
-        )
+        handle = ctypes.c_void_p()
+        status = native.create(array, len(values), require_complete, handle)
         if status == native.NO_MEMORY:
             raise MemoryError("Could not allocate the ring")
         if status:
             raise ValueError("Overlapping rows or a gap in a complete map")
 
-        self._release = weakref.finalize(self, native.destroy, self._handle)
+        self._own(handle)
+
+    def _own(self, handle: ctypes.c_void_p) -> None:
+        self._lock = Lock()
+        self._handle = handle
+        self._release = weakref.finalize(self, native.destroy, handle)
 
     def _open(self) -> ctypes.c_void_p:
         if not self._release.alive:
             raise RuntimeError("Ring is closed")
         return self._handle
+
+    def reassign(self, expected: Row, group: int, generation: int) -> Ring:
+        """Copy the index with a new owner and a later assignment epoch.
+
+        A stale row or epoch raises ValueError. Commit the new map and
+        fence the old writer before serving requests on the new assignment.
+        """
+        if not isinstance(expected, Row):
+            raise TypeError("Expected a Row")
+
+        handle = ctypes.c_void_p()
+        with self._lock:
+            status = native.reassign(
+                self._open(),
+                expected._native(),
+                uint64(group),
+                uint64(generation),
+                handle,
+            )
+        if status == native.NO_MEMORY:
+            raise MemoryError("Could not copy the ring")
+        if status:
+            raise ValueError("Stale assignment or epoch")
+
+        # The native call built the new index. Give it its own lifetime.
+        result = Ring.__new__(Ring)
+        result._own(handle)
+        return result
 
     def lookup(self, key: int) -> Row | None:
         """Return the owner, or None for a gap in the cache."""
