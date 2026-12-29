@@ -270,7 +270,8 @@ void PaxosWindowIdle(benchmark::State& state) { Idle(state, Window(state)); }
 void PaxosWindowDuplicate(benchmark::State& state) { Duplicate(state, Window(state)); }
 void PaxosWindowTakeover(benchmark::State& state) { Takeover(state, Window(state)); }
 
-void Windows(benchmark::internal::Benchmark* cases) { cases->Args({8, 64})->Args({1024, 64})->Args({1024, 65537}); }
+// Let Apply choose the argument type. Google Benchmark moved it out of internal.
+constexpr auto Windows = [](auto* cases) { cases->Args({8, 64})->Args({1024, 64})->Args({1024, 65537}); };
 
 BENCHMARK(PaxosWindowRetry)->Apply(Windows);
 BENCHMARK(PaxosWindowIdle)->Apply(Windows);
