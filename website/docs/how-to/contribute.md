@@ -21,6 +21,11 @@ output before you send the patch.
 the tools and commands. Run `./test.sh` from the repository root to check
 the Lean proofs, imports, axioms, C ABI and C++ driver.
 
+For [Python changes](./build-and-test.md#check-the-python-code), use a
+dataclass for a record and a dictionary for a lookup. Keep annotations
+short. Split a function when its type gets hard to read. Use pytest and
+fix warnings at the source.
+
 ## Name the guarantee
 
 Use [standard terms](../storage/terms.md) in APIs, proofs and traces.
