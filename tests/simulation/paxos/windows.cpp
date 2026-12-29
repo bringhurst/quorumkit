@@ -13,24 +13,24 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// C misses three windows of orders. It asks A for a checkpoint and A
-// crashes. Can C recover from B and still give Ada her first receipt?
-// Keep every order and every reply in the test. Give each cashier room
+// C misses three windows of requests. It asks A for a checkpoint and A
+// crashes. Can C recover from B and still give Alice her first receipt?
+// Keep every request and every reply in the test. Give each desk room
 // for just eight slots between checkpoints. See Paxos Made Live, §5.5.
 constexpr Peer kA = 0, kB = 1, kC = 2, kD = 3;
 constexpr Slot kBatch = 8;
 
-// Ada numbers her tickets from one with no gaps. Odd tickets cost one
+// Alice numbers her tickets from one with no gaps. Odd tickets cost one
 // dollar and even tickets cost two. Receipt n shows the balance after
-// sale n. How many numbers does the cashier need to save?
+// ticket n. How many numbers does the desk need to save?
 struct Till {
   Slot applied = 0;
   Slot issued = 0;
 
-  Slot Apply(const Decision& sale) {
-    assert(sale.slot == applied + 1);
-    applied = sale.slot;
-    const auto number = std::stoull(sale.command.value());
+  Slot Apply(const Decision& entry) {
+    assert(entry.slot == applied + 1);
+    applied = entry.slot;
+    const auto number = std::stoull(entry.command.value());
     assert(number > 0 && number <= issued + 1);
     if (number == issued + 1) {
       ++issued;
@@ -52,9 +52,9 @@ struct Door {
   Till till;
 };
 
-class Shop {
+class Offices {
  public:
-  explicit Shop(quorumkit_paxos_configuration quorum) : quorum_(quorum) {
+  explicit Offices(quorumkit_paxos_configuration quorum) : quorum_(quorum) {
     for (Peer id = 0; id < doors_.size(); ++id) {
       doors_[id].peer.emplace(Driver::Create(Group(id), doors_[id].disk));
     }
@@ -64,7 +64,7 @@ class Shop {
     assert(Prepare(kA).outgoing.empty());
     doors_[kC].peer.reset();
     for (Slot slot = 1; slot <= count; ++slot) {
-      Sell(slot);
+      File(slot);
       if (slot % kBatch == 0) {
         Save(kA);
         Save(kB);
@@ -113,7 +113,7 @@ class Shop {
   }
 
  private:
-  Options Group(Peer peer) const { return {"moon", peer, quorum_, "tickets/1"}; }
+  Options Group(Peer peer) const { return {"fees", peer, quorum_, "tickets/1"}; }
   Driver& At(Peer id) { return doors_[id].peer.value(); }
 
   void Save(Peer id) {
@@ -154,10 +154,10 @@ class Shop {
   }
 
   void Apply(Peer id, const Step& step) {
-    for (const auto& sale : step.ready) {
-      assert(sale.command == commands_.at(sale.slot - 1));
-      const auto reply = doors_[id].till.Apply(sale);
-      assert(reply == replies_.at(sale.slot - 1));
+    for (const auto& entry : step.ready) {
+      assert(entry.command == commands_.at(entry.slot - 1));
+      const auto reply = doors_[id].till.Apply(entry);
+      assert(reply == replies_.at(entry.slot - 1));
     }
   }
 
@@ -167,8 +167,8 @@ class Shop {
     assert(vote.ballot == ballot && vote.value.command == commands_.at(slot - 1));
   }
 
-  void Sell(Slot slot) {
-    // Keep the full receipt table here. Retry Ada's first order every
+  void File(Slot slot) {
+    // Keep the full receipt table here. Retry Alice's first request every
     // 17 slots. The retry must leave the money in the drawer alone.
     const bool repeat = slot % 17 == 0;
     if (!repeat) {
@@ -242,6 +242,6 @@ int main(int argc, char** argv) {
   assert(argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--long"));
   const auto count = argc == 1 ? 197 : 3 * 65536 + 5;
   for (unsigned prepare : {3, 4, 5}) {
-    quorumkit::paxos::test::Shop({5, prepare, 6 - prepare}).Run(count);
+    quorumkit::paxos::test::Offices({5, prepare, 6 - prepare}).Run(count);
   }
 }

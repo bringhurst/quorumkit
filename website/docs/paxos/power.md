@@ -1,13 +1,16 @@
 ---
 sidebar_label: Storage and recovery
-description: Try every power cut while a voter saves Ada's receipt and Steve's next order arrives.
+description: Cut power while the front desk saves Alice's receipt and a second fee arrives.
 ---
 
 # Which copy survives the power cut?
 
-A and B sell the telescope to Ada. A sends B the next order, *Steve*,
-in slot 2. B has started writing a [checkpoint](./checkpoint.md)
-through slot 1. Can B finish the write after it votes for Steve?
+Alice pays for a certified copy. The front desk B starts writing a
+[checkpoint](./checkpoint.md) through slot 1. Before it finishes,
+the north office A sends the next fee. This copy is for *Steve*.
+
+Let B save Steve in slot 2. Can it finish publishing the checkpoint
+it started before that vote?
 
 Try it in [the model][model]. Put Steve's vote between the file sync
 and the rename. Predict what B will tell C after a restart.
@@ -23,7 +26,7 @@ checkpoint states=220 transitions=520 depth=12 terminals=10 cutoffs=0 complete
 ```
 
 In this model each **generation** holds the whole local record. It includes the
-promise, the till with its cut and receipts, and the votes above the
+promise, the fee book with its cut and receipts, and the votes above the
 cut. Here's how B publishes one generation:
 
 1. Write the replacement and sync its contents.
@@ -53,7 +56,7 @@ write could hide.
 
 Try losing a promise the same way. Or retire the old generation before
 the replacement has a name. Each change has its own failing run. In the
-second run, C ignores the cut in B's reply and sells Ada's slot to Bo.
+second run, C ignores the cut in B's reply and puts Bob in Alice's slot.
 A can still vote in that slot. A and C make a majority.
 
 ## Could B write just the change?
@@ -61,7 +64,7 @@ A can still vote in that slot. A and C make a majority.
 B has a checkpoint through slot 1 and votes in slots 2 to 9.
 A asks B to promise ballot 4.
 Which of those eight votes changed? None. The driver appends one promise.
-For `moon` with three voters, majority quorums and format `till/1`,
+For `fees` with three voters, majority quorums and format `till/1`,
 that takes 105 bytes plus a 67-byte publication. An 8 MiB till costs
 exactly the same as an empty one. In [the Lean model][journal], replay
 `promise 4` against the previous disk. Check the floor and all eight votes.
@@ -77,25 +80,25 @@ Drop B's reply for slot 10. A sends the same request again. B compares
 both entries, including the original ballot on a read marker. Pass that
 comparison and the ballots to [`quorumkit_paxos_check_vote`][vote].
 At ballot 4 B can answer from its earlier save. Raise the promise to 5
-and try again. B must now refuse ballot 4. A vote for the same order
+and try again. B must now refuse ballot 4. A vote for the same command
 at ballot 5 needs a new save.
 
 [The proof][vote-proof] checks all three answers against the full entry.
 `Compact.accept` checks the vote. `Journal.vote` gives the list of changes
 B needs to save. A retry that passes both checks has an empty list.
 
-[Run.replay][journal-proof] covers every point in the shop's history.
+[Run.replay][journal-proof] covers every point in the log.
 Each peer recovers the same disk from its journal as it does from the
 full image. `Run.resume` lets B replace a prefix with the image it
 recovered and replay the rest. Both proofs assume a store that publishes
 complete batches and finishes the save before the reply. A store that
-loses the last batch can still cause the double sale above.
+loses the last batch can still cause the same slot to go to two applicants.
 
-## Which orders made it to disk?
+## Which votes made it to disk? {#which-orders-made-it-to-disk}
 
-B starts from generation 7 with Ada's receipt. Look at `kEight` and
+B starts from generation 7 with Alice's receipt. Look at `kEight` and
 `kNine` in [the batch test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/batch.cpp).
-The first 102 bytes raise B's promise to ballot 6. The next 157 bytes
+The first 102 bytes raise B's promise to ballot 6. The next 158 bytes
 carry four votes. Cut the file after the third vote. How many can B use?
 
 ```sh
@@ -113,7 +116,7 @@ batch. A zero vote count means a promise.
 
 Read the tags in order. Slot 2 fills a hole. Slot 3 runs an empty
 command. Slot 4 carries a read from ballot 1. Slot 5 starts with `B`,
-then a zero byte, then `o`. Try changing the marker's origin to ballot 7
+then a zero byte, then `ob`. Try changing the marker's origin to ballot 7
 and fixing the checksum. The reader rejects a read from a future ballot.
 
 ## Where does the next batch go?
@@ -133,7 +136,7 @@ A voter at the last sequence must stop before another save.
 
 ## What happens after 65,536 promises?
 
-B's next save carries a hole, an empty order and a read marker.
+B's next save carries a hole, an empty command and a read marker.
 Look for `Rotate` in [the log test](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/log.cpp).
 Predict which of those slots B can recover from an empty segment.
 
@@ -144,8 +147,8 @@ cmake --build build/drawing --target paxos_log
 
 All three votes are in the new base. [The writer](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/paxos/log.cpp)
 starts with B's disk after the vote. `Growth` checks the usual case
-with room in the segment. In group `moon` with three voters and format
-`till/1`, a promise takes 105 bytes. A vote for a 64-byte order takes
+with room in the segment. In group `fees` with three voters and format
+`till/1`, a promise takes 105 bytes. A vote for a 64-byte command takes
 182 bytes. Try an 8 MiB till and 65,535 earlier votes. Both sizes stay
 the same. B also keeps the till and its checksum ready to share with
 another leader.
@@ -179,10 +182,10 @@ both files and replay exactly the published bytes. A short segment or
 a damaged publication stops B. Only an empty directory can start a new
 voter. Keep the whole directory safe from rollback.
 
-## Can two people buy slot one?
+## Can two names win slot one? {#can-two-people-buy-slot-one}
 
-A sent Steve a receipt. B is the only other voter with a copy. B
-restarts and A goes home. C wants to sell slot one to Shirley. Which
+A sent Alice a receipt for Steve. B is the only other voter with a copy. B
+restarts and A goes home. C proposes Shirley for slot one. Which
 file would you have to lose for that to happen?
 
 ```sh
@@ -213,7 +216,8 @@ publication was last.
 ## What's in one generation?
 
 Open [the sample disk](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/paxos/generation.cpp).
-Look for `kGolden`. B saved Ada's receipt through slot 1. B kept its
+Look for `kGolden`. The receipt is `Alice` followed by a zero byte.
+B saved all six bytes through slot 1. B kept its
 vote for Steve in slot 2. Can you find B's promise for ballot 6?
 
 ```sh
@@ -236,7 +240,7 @@ visits that slot before slot 9.
 The last 12 bytes hold the body length and the Adler-32 checksum of
 the body and length. The reader checks both before allocating the till
 or vote table. Try shortening the file by a byte or changing a letter
-in Ada's name. A damaged generation stops recovery. An older file can
+in Alice's name. A damaged generation stops recovery. An older file can
 have a valid checksum and lack B's latest promise. The host must prevent
 rollback and keep the authoritative name on stable storage.
 
@@ -280,8 +284,8 @@ the transfer code directly and chooses when to replace the source.
 
 ## Can C catch up without an election?
 
-C has applied slot 1. The decision for slot 4 arrives. A is still taking
-orders. What should C ask for?
+C has applied slot 1. The decision for slot 4 arrives. A is still collecting
+fees. What should C ask for?
 
 ```sh
 cmake --build build/drawing --target paxos_catch_up
@@ -291,8 +295,8 @@ cmake --build build/drawing --target paxos_catch_up
 In [the first drawing][gap], C calls `CatchUp(0)` to ask A for slots
 2 and 3. A sends the two decisions to C. Lose slot 2 and deliver slot 3
 twice. The next request asks for slot 2 alone. It releases three results:
-an empty command, a read marker and Bo's sale. A has only voted for the
-next order. C gets no decision for it.
+an empty command, a read marker and Bob's fee. A has only voted for the
+next request. C gets no decision for it.
 
 Now restart C. Its votes survived. The decisions in memory are gone.
 Call `CatchUp` again, even if A once heard that C had every decision.
@@ -309,15 +313,15 @@ A learner with a full live window must save its own applied prefix before
 asking for more.
 
 C saves the copy with its own promise and later votes. Restore the till
-before applying `Step.ready`. See `InFlight()` for a sale that arrives
+before applying `Step.ready`. See `InFlight()` for a decision that arrives
 before the copy. C stays a follower. Taking over still needs a prepare
 quorum. Both cases use the [same installation rule][installation].
 
 ## What if the last vote is on page three?
 
 B has a checkpoint through slot 1 and another 513 votes. Only the last
-vote mentions Ada. C starts a takeover. Give C the first 256 votes and
-lose the second page. Now let B save the whole till through Ada's sale.
+vote mentions Alice. C starts a takeover. Give C the first 256 votes and
+lose the second page. Now let B save the whole till through Alice's fee.
 How many votes can C get from B?
 
 ```sh
@@ -364,10 +368,12 @@ file system also requires failures in writes, renames and syncs.
 
 ## Will E print the same receipt?
 
-Try a real takeover. E misses every sale. B saves the till through
-slot 2, including a read marker. C saves it through slot 1. A loses
-all its sends for Charlie's order in slot 3. Restart everyone and
-prepare at E. Which cashier could tell E about Charlie?
+Open five desks for certified copies. E misses every request. B saves
+the fee book through slot 2, including a read marker. C saves it through
+slot 1. Carol files request 1 for *Gale*. A votes for it in slot 3 and
+loses every outgoing packet.
+
+Restart everyone and let E take over. Which desk can tell E about Carol?
 
 ```sh
 cmake --build build/drawing --target paxos_till
@@ -383,37 +389,37 @@ full 5/1 cut=0 replay=7 receipts=3
 compact 5/1 cut=2 replay=5 receipts=3
 ```
 
-[Follow the two tills][till]. Run each drawing twice. In the first run
+[Compare both fee books][till]. Run each voting policy twice. In the first run
 E replays all seven slots. The test keeps B's and C's checkpoints on the
 side. In the second run B and C erase the votes their checkpoints cover.
 E copies B's till through slot 2 and runs the five later slots. Compare
 the receipt tables and every chosen value, including the markers.
 
-Only A saved Charlie's order. With three or four promises, E can take
+Only A saved Carol's request. With three or four promises, E can take
 over without asking A. Slot 3 becomes a no-op. With five promises,
-A's one vote chose the order. E has to ask A and learns about Charlie.
+A's one vote chose the request. E has to ask A and learns about Carol.
 
-In every run, Ada retries her first order in slot 4 and gets her
+In every run, Alice repeats request 1 for Steve in slot 4 and gets her
 original receipt. She tries the same number with a different name in
-slot 5. The till refuses. Bo gets his receipt in slot 6. Slot 7 holds
-a second read marker. Where does E put the next order?
+slot 5. The book refuses Shirley. Bob gets his receipt in slot 6. Slot 7 holds
+a second read marker. Where does E put the next request?
 
-E sells slot 8, saves the till through that sale and starts a read.
+E records Alice's second request in slot 8, saves the book and starts a read.
 An empty vote table at E now puts the marker in slot 9.
 
 [The observer][oracle] remembers votes across cuts. It checks the
 promise against the disk at the time of the save. It also checks that
 each slot under a new cut has enough votes and each new proposal starts
-above every reported cut. The shop rebuilds each saved receipt table
+above every reported cut. The test rebuilds each saved receipt table
 from those choices. [Hide a deciding vote][broken] or give E a promise
 that omits the cut. Which check fails first?
 
-## Can Bo buy slot one?
+## Can Bob reuse slot one? {#can-bo-buy-slot-one}
 
-[Try the same sale with deletion][compact]. A and B have erased their
+[Recover Alice's fee after a checkpoint][compact]. A and B have erased their
 votes. C comes back with an empty till and asks B for a promise.
 B sends an empty vote table. Look for `Closed()` and predict which
-slot C gives Bo.
+slot C gives Bob.
 
 ```sh
 cmake --build build/drawing --target paxos_compact paxos_publication
@@ -423,7 +429,7 @@ cmake --build build/drawing --target paxos_compact paxos_publication
 
 C waits for the copy named in B's reply. Drop the first page. Both
 `Submit` and `BeginReadBarrier` refuse new work. `Retry()` repeats the
-same request. C saves the till and can now give Bo slot 2.
+same request. C saves the till and can now give Bob slot 2.
 
 ### Start a group
 
@@ -433,7 +439,7 @@ called `votes`. Keep it for every restart.
 
 ```cpp
 quorumkit::paxos::DirectoryJournal disk("votes");
-const quorumkit::paxos::Options options{"moon", 1, {3, 2, 2}, "till/1"};
+const quorumkit::paxos::Options options{"fees", 1, {3, 2, 2}, "till/1"};
 auto b = quorumkit::paxos::Driver::Create(options, disk);
 ```
 
@@ -473,10 +479,11 @@ prefix can take over this way too.
 
 ## How long can C stay away?
 
-C closes for the winter. Ada buys tickets at A. She numbers each order
-and starts at one. The odd tickets cost a dollar. The even ones cost two.
-Every 17th visit she asks for her first receipt again. How much of the
-receipt book does B have to send when C opens in spring?
+The ferry office closes for the winter. Alice keeps filing for
+inspection tickets at the north office. The Registry charges one
+dollar for odd tickets and two for even ones. Alice numbers them
+from one with no gaps. Every 17th visit she asks for her first receipt
+again. How much of the book must B send when the ferry runs again?
 
 ```sh
 cmake -S tests -B build/winter -DCMAKE_BUILD_TYPE=Release
@@ -490,22 +497,25 @@ cmake --build build/winter --target paxos_windows
 5/1 cut=196609 receipts=185048 next=196614
 ```
 
-[Follow Ada][windows] through 196,613 slots. Every eight slots the
-cashiers save the last ticket number. They can reconstruct any receipt
+[Follow Alice][windows] through 196,613 slots. Every eight slots the
+desks save the last ticket number. They can reconstruct any receipt
 from that number. The balance after ticket 7 is $10. Seven tickets put
-seven dollars in the drawer and the three even tickets add another
-three. A shop with several buyers and changing prices needs to save
+seven dollars in the fund and the three even tickets add another
+three. A fund with several applicants and changing prices needs to save
 [more details](../java/checkpoint.md).
 
 C missed three [windows](./shop.md#how-much-space-can-one-vote-cost) of
 65,536 slots. C starts a takeover and loses A halfway through the copy.
 B closes one more slot. Restart all five disks. C starts a new ballot,
 ignores A's old reply and copies B's till. C can now replay the last
-four orders and issue Ada her first receipt again in slot 196,614.
+four commands and issue Alice her first receipt again in slot 196,614.
 
 The test keeps every command and receipt. It checks votes on disk and
-compares each applied order with that history. Try dropping `--long`
+compares each applied command with that history. Try dropping `--long`
 for the 197-slot run in the regular test suite.
+
+[Try the Java fee book](../java/checkpoint.md). What has to survive
+when two people can both file request 7?
 
 [vote]: https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/paxos.h
 [vote-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Paxos/History/Native.lean

@@ -379,7 +379,7 @@ proof connects its rules to the caller's contract.
   Check the independent byte fixture in `tests/cpp/paxos/generation.cpp`.
   `batch.cpp` replays promises and consecutive votes from that base.
   Use `CheckVote` for both live and recovered entries. Run `paxos_batch`
-  to cut a takeover at each byte and fill every slot with a 1 KiB order.
+  to cut a takeover at each byte and fill every slot with a 1 KiB command.
   `journal.cpp` publishes the base and segment under one name, `current`.
   Sync the directory on open and after rename. Reuse a file name only
   after the other side is durable. `paxos_journal` checks a torn tail,
@@ -388,7 +388,7 @@ proof connects its rules to the caller's contract.
   `paxos_power` builds the same directory owner with the calls in
   `tests/support/journal/` in scope. Check each new write or sync in
   `tests/cpp/paxos/power.cpp`. Run `paxos_rollback` against the installed
-  SDK to see two customers get slot one after a lost publication.
+  SDK to see two corrections take slot one after a lost publication.
   `benchmarks/paxos_disk.cpp` uses the same calls to measure writes,
   syncs and restart reads. Build the fixture with `head.hpp`. Keep the
   expected sizes independent of the encoder.
@@ -419,7 +419,7 @@ proof connects its rules to the caller's contract.
   the matching marker before returning the state. See `tests/cpp/paxos/read.cpp`.
   `paxos_holes` races Shirley in slot 1 against C's prepare. Compare
   the prefixes before and after B restarts with `RestartBehindAHole`
-  in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty order distinct
+  in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty command distinct
   from a no-op.
 - `api/rust/examples/fees.rs` records two fees across a Raft election.
   Keep the native handle in `api/rust/src/raft/native.rs`. Borrow the

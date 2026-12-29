@@ -10,9 +10,9 @@ namespace quorumkit::paxos {
 namespace {
 
 // B finishes a checkpoint through slot one. It has already promised six
-// and saved Steve in slot two. Which of those fields travel with Ada's
+// and saved Steve in slot two. Which of those fields travel with Alice's
 // receipt? The last four bytes come from zlib's adler32 on the body and
-// its four-byte length. Keep this fixture independent of the writer.
+// its four-byte length. Check these bytes without calling the writer.
 constexpr char kGolden[] =
     "\0\0\0\012PaxosDisk2"
     "\0\0\0\1g"
@@ -24,20 +24,20 @@ constexpr char kGolden[] =
     "\0\0\0\0\0\0\0\7"  // Generation.
     "\0\0\0\0\0\0\0\6"  // Promise.
     "\0\0\0\0\0\0\0\1"  // Cut.
-    "\0\0\0\4Ada\0"
+    "\0\0\0\6Alice\0"   // The final zero belongs to the six-byte receipt.
     "\0\0\0\1"
     "\0\0\0\0\0\0\0\2"
     "\0\0\0\0\0\0\0\1"
     "\1\0\0\0\5Steve"
-    "\0\0\0\x7b"
-    "\0\0\0\0\xc1\x21\x0a\x02";
+    "\0\0\0\x7d"
+    "\0\0\0\0\xef\x4c\x0a\xde";
 
 const Options kPeer{"g", 1, {3, 2, 2}};
 const std::string_view kImage(kGolden, sizeof(kGolden) - 1);
 
 void Reopen() {
-  const Disk live{6, {{1, {1, std::string("Ada")}}, {2, {1, std::string("Steve")}}}};
-  const Checkpoint paid{1, std::string("Ada\0", 4)};
+  const Disk live{6, {{1, {1, std::string("Alice")}}, {2, {1, std::string("Steve")}}}};
+  const Checkpoint paid{1, std::string("Alice\0", 6)};
   assert(EncodeGeneration(kPeer, "till/1", 7, paid, live) == kImage);
   assert(live.accepted.size() == 2);
 
@@ -86,12 +86,12 @@ void Damage() {
   Reject(kImage, kPeer, "till/2");
   Reject(kImage, kPeer, "");
 
-  Replace(13, '3', 0xc1930a03);  // Unknown disk format.
-  Replace(68, 0, 0xbf8409fb);    // Generation zero.
-  Replace(76, 0, 0xbfef09fc);    // Vote above the promise.
-  Replace(84, 0, 0xc0f60a01);    // State without a cut.
-  Replace(104, 1, 0xc10a0a01);   // Vote in a closed slot.
-  Replace(102, 1, 0xc13a0a03);   // Slot 65,538 at cut one.
+  Replace(13, '3', 0xefc00adf);  // Unknown disk format.
+  Replace(68, 0, 0xeda10ad7);    // Generation zero.
+  Replace(76, 0, 0xee0e0ad8);    // Vote above the promise.
+  Replace(84, 0, 0xef1f0add);    // State without a cut.
+  Replace(106, 1, 0xef350add);   // Vote in a closed slot.
+  Replace(104, 1, 0xef650adf);   // Slot 65,538 at cut one.
 }
 
 void Limits() {

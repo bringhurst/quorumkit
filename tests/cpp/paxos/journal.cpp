@@ -27,9 +27,9 @@ namespace fs = std::filesystem;
 const Options kB{"g", 1, {3, 2, 2}, "till/1"};
 const std::string kBase = EncodeGeneration(kB, "till/1", 1, {}, {});
 const std::string kPromise = journal::EncodePromise(kB, {1, 2}, 6);
-const paxos::Disk kSale{6, {{1, {6, "Steve"}}}};
-const std::string kVote = journal::EncodeVotes(kB, {1, 3}, kSale, 1, 1);
-const std::string kCopy = EncodeGeneration(kB, "till/1", 4, {1, "Ada"}, kSale);
+const paxos::Disk kVoteDisk{6, {{1, {6, "Steve"}}}};
+const std::string kVote = journal::EncodeVotes(kB, {1, 3}, kVoteDisk, 1, 1);
+const std::string kCopy = EncodeGeneration(kB, "till/1", 4, {1, "Alice"}, kVoteDisk);
 
 struct Home {
   Home() {
@@ -106,13 +106,13 @@ void Positions(Journal& store) {
   assert(std::get<std::string>(back.suffix.accepted.at(1).entry) == "Steve");
 }
 
-// Check the same cut, marker, hole and two orders after every batch.
+// Check the same cut, marker, hole and two commands after every batch.
 // A higher ballot can replace an earlier vote for one of these slots.
 void ReadBatches(const auto& voter) {
-  const auto base = EncodeGeneration(voter, "till/1", 7, {1, "Ada"}, {4, {{4, {1, Marker{1}}}}});
-  const paxos::Disk sales{6, {{2, {6, {}}}, {3, {6, ""}}, {4, {6, Marker{1}}}, {5, {6, std::string("B\0o", 3)}}}};
+  const auto base = EncodeGeneration(voter, "till/1", 7, {1, "Alice"}, {4, {{4, {1, Marker{1}}}}});
+  const paxos::Disk commands{6, {{2, {6, {}}}, {3, {6, ""}}, {4, {6, Marker{1}}}, {5, {6, std::string("B\0ob", 4)}}}};
   const auto promise = journal::EncodePromise(voter, {7, 8}, 6);
-  const auto votes = journal::EncodeVotes(voter, {7, 9}, sales, 2, 5);
+  const auto votes = journal::EncodeVotes(voter, {7, 9}, commands, 2, 5);
 
   Journal::Contents saved{{7, 8, promise.size()}, base, promise};
   const auto before = Reference::Recover(voter, saved);
@@ -123,10 +123,10 @@ void ReadBatches(const auto& voter) {
   saved.cursor = {7, 9, saved.segment.size()};
   const auto after = Reference::Recover(voter, saved);
   assert(after.promised == 6 && after.copy.generation == 9 && after.accepted.size() == 4);
-  assert(after.copy.cut == 1 && after.state == "Ada");
+  assert(after.copy.cut == 1 && after.state == "Alice");
   assert(!after.accepted.at(2).value.command && after.accepted.at(3).value.command == "");
   assert(after.accepted.at(4).ballot == 6 && after.accepted.at(4).value.origin == 1);
-  assert(after.accepted.at(5).value.command == std::string("B\0o", 3));
+  assert(after.accepted.at(5).value.command == std::string("B\0ob", 4));
 
   auto reject = [&](const std::string& segment, uint64_t sequence) {
     Journal::Contents broken{{7, sequence, segment.size()}, base, segment};
@@ -136,7 +136,7 @@ void ReadBatches(const auto& voter) {
   reject(promise + votes, 8);
   reject(promise + votes.substr(0, votes.size() - 1), 9);
   reject(promise + journal::EncodePromise(voter, {7, 9}, 6), 9);
-  reject(promise + votes + journal::EncodeVotes(voter, {7, 10}, sales, 4, 4), 10);
+  reject(promise + votes + journal::EncodeVotes(voter, {7, 10}, commands, 4, 4), 10);
 
   saved.segment.back() ^= 1;
   reject(saved.segment, 9);
@@ -208,7 +208,7 @@ void Rotation() {
   DirectoryJournal back(home.path);
   const auto saved = Recover(back);
   assert(saved.number == 4 && saved.suffix.promised == 6 && saved.suffix.accepted.empty());
-  assert(saved.checkpoint.cut == 1 && saved.checkpoint.state == "Ada");
+  assert(saved.checkpoint.cut == 1 && saved.checkpoint.state == "Alice");
 
   const auto promise = journal::EncodePromise(kB, {4, 5}, 7);
   back.Save({{4, 5, promise.size()}, promise});

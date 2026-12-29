@@ -13,10 +13,10 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// Ada's order is the only vote on page three. C loses the second
+// Alice's request is the only vote on page three. C loses the second
 // page. B closes all the slots in the meantime. Can C still recover
-// Ada's order? Use A's late promise to try to dislodge B from the quorum.
-constexpr Slot kAda = 514;
+// Alice's request? Use A's late promise to try to dislodge B from the quorum.
+constexpr Slot kAlice = 514;
 
 template <class Group>
 struct Door {
@@ -63,7 +63,7 @@ struct Door {
       applied = 1;
     }
     for (const auto& decision : step.ready) {
-      oracle.Delivered("moon", decision, applied);
+      oracle.Delivered("fees", decision, applied);
       ++applied;
     }
     assert(applied == driver.GetStatus().delivered);
@@ -75,11 +75,11 @@ void Drawing(const auto& group) {
   Door a(group, 0, oracle), b(group, 1, oracle), c(group, 2, oracle);
   const auto prepare = a.Send(a.driver.Prepare());
   (void)a.From(1, b.From(0, prepare));
-  for (Slot slot = 1; slot <= kAda; ++slot) {
-    const std::string name = slot == kAda ? "Ada" : "Steve";
+  for (Slot slot = 1; slot <= kAlice; ++slot) {
+    const std::string name = slot == kAlice ? "Alice" : "Steve";
     oracle.Offered(name);
-    const auto order = a.Send(a.driver.Submit(name));
-    const auto decision = a.From(1, b.From(0, order));
+    const auto proposal = a.Send(a.driver.Submit(name));
+    const auto decision = a.From(1, b.From(0, proposal));
     a.Apply(decision);
     b.Apply(b.From(0, decision));
   }
@@ -92,10 +92,10 @@ void Drawing(const auto& group) {
   assert(c.From(1, first).outgoing.empty());
   assert(c.From(0, a.From(2, takeover)).outgoing.empty());
   assert(c.driver.GetStatus().phase == Phase::kPreparing);
-  Reject<std::logic_error>([&] { (void)c.driver.Submit("Bo"); });
+  Reject<std::logic_error>([&] { (void)c.driver.Submit("Bob"); });
 
   // No live votes remain on B's disk. A retry must find the frozen row.
-  b.driver.SaveCheckpoint({kAda, "Ada"});
+  b.driver.SaveCheckpoint({kAlice, "Alice"});
   assert(Reference::Recover(b.options, *b.disk.image).accepted.empty());
   const auto retry = c.Send(c.driver.Retry());
   assert(To(retry, 1) == To(second, 1));
@@ -146,14 +146,14 @@ void Drawing(const auto& group) {
 
     votes = c.Send(c.driver.Retry());
   }
-  assert(c.applied == kAda && oracle.Choice(kAda).command == "Ada");
-  oracle.Offered("Bo");
-  const auto sale = c.Send(c.driver.Submit("Bo"));
-  assert(sale.submitted == kAda + 1);
+  assert(c.applied == kAlice && oracle.Choice(kAlice).command == "Alice");
+  oracle.Offered("Bob");
+  const auto next = c.Send(c.driver.Submit("Bob"));
+  assert(next.submitted == kAlice + 1);
   assert(c.pages == std::set<Slot>({0, 257, 513}));
   const auto cut = c.driver.GetStatus().cut;
   std::cout << "cut=" << cut << " votes=" << c.applied - cut << " pages=" << c.pages.size()
-            << " next=" << sale.submitted << '\n';
+            << " next=" << next.submitted << '\n';
 }
 
 }  // namespace
@@ -162,9 +162,9 @@ void Drawing(const auto& group) {
 int main() {
   using quorumkit::paxos::test::Drawing;
 
-  Drawing(quorumkit::paxos::Options{"moon", 0, {3, 2, 2}, "name/1"});
+  Drawing(quorumkit::paxos::Options{"fees", 0, {3, 2, 2}, "name/1"});
 
   // Both AB and BC need B to prepare. B alone can choose the first
-  // sale. A and C can choose the same sale again after B closes it.
-  Drawing(quorumkit::paxos::FamilyOptions{"moon", 0, 3, {3, 6}, {2, 5}, "name/1"});
+  // request. A and C can choose the same command again after B closes it.
+  Drawing(quorumkit::paxos::FamilyOptions{"fees", 0, 3, {3, 6}, {2, 5}, "name/1"});
 }

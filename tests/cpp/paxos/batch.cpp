@@ -13,7 +13,7 @@
 namespace quorumkit::paxos::test {
 namespace {
 
-// B starts at sequence seven. Can a restart lose the empty order in
+// B starts at sequence seven. Can a restart lose the empty command in
 // slot three? Publish the promise at eight and all four votes at nine.
 // The lengths and checksums come from Python's struct and zlib.
 constexpr char kPromise[] =
@@ -26,7 +26,7 @@ constexpr char kPromise[] =
     "\0\0\0\0\xd9\xa0\x07\x30";
 
 constexpr char kVotes[] =
-    "\0\0\0\x9d\0\0\0\013PaxosBatch1"
+    "\0\0\0\x9e\0\0\0\013PaxosBatch1"
     "\0\0\0\1g"
     "\0\0\0\0\0\0\0\3\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0\1"
     "\0\0\0\6till/1"
@@ -35,12 +35,12 @@ constexpr char kVotes[] =
     "\0\0\0\0\0\0\0\2\0"
     "\0\0\0\0\0\0\0\3\1\0\0\0\0"
     "\0\0\0\0\0\0\0\4\2\0\0\0\0\0\0\0\1"
-    "\0\0\0\0\0\0\0\5\1\0\0\0\3B\0o"
-    "\0\0\0\0\x88\xcc\x08\x33";
+    "\0\0\0\0\0\0\0\5\1\0\0\0\4B\0ob"
+    "\0\0\0\0\x91\xf9\x08\x97";
 
 const Options kB{"g", 1, {3, 2, 2}, "till/1"};
-const Generation kBase{7, {1, "Ada"}, {4, {{4, {1, Marker{1}}}}}};
-const Disk kLive{6, {{2, {6, {}}}, {3, {6, std::string{}}}, {4, {6, Marker{1}}}, {5, {6, std::string("B\0o", 3)}}}};
+const Generation kBase{7, {1, "Alice"}, {4, {{4, {1, Marker{1}}}}}};
+const Disk kLive{6, {{2, {6, {}}}, {3, {6, std::string{}}}, {4, {6, Marker{1}}}, {5, {6, std::string("B\0ob", 4)}}}};
 const std::string kEight(kPromise, sizeof(kPromise) - 1);
 const std::string kNine(kVotes, sizeof(kVotes) - 1);
 
@@ -57,7 +57,7 @@ void Published() {
 
   const auto after = journal::Replay(kB, kBase, 9, kEight + kNine);
   assert(after.number == 9 && after.suffix.promised == 6);
-  assert(after.checkpoint.cut == 1 && after.checkpoint.state == "Ada");
+  assert(after.checkpoint.cut == 1 && after.checkpoint.state == "Alice");
   assert(after.suffix.accepted.size() == kLive.accepted.size());
   for (const auto& [slot, vote] : kLive.accepted) {
     const auto& found = after.suffix.accepted.at(slot);
@@ -120,13 +120,13 @@ void Sparse() {
   const Options plain{"g", 1, {3, 2, 2}};
   const FamilyOptions named{"g", 1, 3, {3, 5, 6}, {3, 5, 6}};
   const Generation base{1, {}, {}};
-  const Disk live{6, {{1, {6, Marker{6}}}, {kMaxSlots, {6, "Bo"}}}};
+  const Disk live{6, {{1, {6, Marker{6}}}, {kMaxSlots, {6, "Bob"}}}};
 
   const auto last = journal::EncodeVotes(named, {1, 2}, live, kMaxSlots, kMaxSlots);
   const auto first = journal::EncodeVotes(named, {1, 3}, live, 1, 1);
   const auto back = journal::Replay(named, base, 3, last + first);
   assert(back.suffix.promised == 6 && back.suffix.accepted.size() == 2);
-  assert(std::get<std::string>(back.suffix.accepted.at(kMaxSlots).entry) == "Bo");
+  assert(std::get<std::string>(back.suffix.accepted.at(kMaxSlots).entry) == "Bob");
 
   Reject<std::runtime_error>([&] { journal::Replay(plain, base, 3, last + first); });
   const FamilyOptions other{"g", 1, 3, {7}, {1, 2, 4}};
@@ -140,7 +140,7 @@ void Sparse() {
 }
 
 void Limits() {
-  const Generation base{UINT64_MAX - 1, {kLastSlot - 1, "Ada"}, {}};
+  const Generation base{UINT64_MAX - 1, {kLastSlot - 1, "Alice"}, {}};
   const Disk last{UINT64_MAX, {{kLastSlot, {UINT64_MAX, Marker{1}}}}};
   const auto batch = journal::EncodeVotes(kB, {base.number, UINT64_MAX}, last, kLastSlot, kLastSlot);
   const auto back = journal::Replay(kB, base, UINT64_MAX, batch);
@@ -197,13 +197,13 @@ void FullTakeover() {
   assert(named.overhead == kMaxFamilyOverhead);
 
   Disk disk{6, {}};
-  const std::string sale(kMaxCommandBytes, 'x');
+  const std::string command(kMaxCommandBytes, 'x');
   for (Slot slot = 1; slot <= kMaxSlots; ++slot) {
-    disk.accepted.emplace_hint(disk.accepted.end(), slot, Vote{6, sale});
+    disk.accepted.emplace_hint(disk.accepted.end(), slot, Vote{6, command});
   }
 
   const auto batch = journal::EncodeVotes(named, {1, 2}, disk, 1, kMaxSlots);
-  assert(batch.size() == journal::EncodePromise(named, {1, 2}, 6).size() + kMaxSlots * (13 + sale.size()));
+  assert(batch.size() == journal::EncodePromise(named, {1, 2}, 6).size() + kMaxSlots * (13 + command.size()));
   assert(batch.size() == journal::kMaxBatchBytes);
   disk.accepted.clear();
 
@@ -217,7 +217,7 @@ void FullTakeover() {
   const auto back = journal::Replay(named, {1, {}, {}}, 2, batch);
   assert(back.suffix.accepted.size() == kMaxSlots);
   for (const auto& [slot, vote] : back.suffix.accepted) {
-    assert(slot >= 1 && slot <= kMaxSlots && vote.ballot == 6 && std::get<std::string>(vote.entry) == sale);
+    assert(slot >= 1 && slot <= kMaxSlots && vote.ballot == 6 && std::get<std::string>(vote.entry) == command);
   }
 }
 
