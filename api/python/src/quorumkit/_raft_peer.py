@@ -132,14 +132,18 @@ def library() -> ctypes.CDLL:
         ctypes.POINTER(Position),
     ]
 
-    # Reads and changes have distinct Python types. Both native tickets
-    # carry the instance and attempt number by value.
-    lib.quorumkit_raft_peer_read_membership.argtypes = [
+    # Reads and changes have distinct Python types. Each native ticket
+    # carries the instance and attempt number by value.
+    lib.quorumkit_raft_peer_begin_read.argtypes = [
         _handle,
         _word,
         _word,
         ctypes.POINTER(Ticket),
     ]
+    lib.quorumkit_raft_peer_check_read.argtypes = [_handle, Ticket]
+    lib.quorumkit_raft_peer_read_membership.argtypes = (
+        lib.quorumkit_raft_peer_begin_read.argtypes
+    )
     lib.quorumkit_raft_peer_check_membership.argtypes = [
         _handle,
         Ticket,

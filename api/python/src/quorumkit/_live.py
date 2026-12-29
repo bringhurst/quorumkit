@@ -49,6 +49,14 @@ class LogPosition:
 
 
 @dataclass(frozen=True, slots=True)
+class QuorumRead:
+    """One application read on the peer that started it."""
+
+    _instance: int
+    _number: int
+
+
+@dataclass(frozen=True, slots=True)
 class MembershipRead:
     """Pass this to check_membership on the peer that started the read."""
 
@@ -333,7 +341,7 @@ class Peer(Session):
             self._event(self._lib.quorumkit_raft_peer_tick)
 
     def propose(self, term: int, command: bytes) -> LogPosition:
-        """Propose up to 64 MiB. Match position and bytes in apply for a receipt."""
+        """Propose up to 64 MiB. Match position and bytes before replying."""
         with self._call():
             position = native.Position()
             self._event(
@@ -344,8 +352,36 @@ class Peer(Session):
             )
             return LogPosition(position.term, position.index)
 
+    def begin_read(self, term: int) -> QuorumRead:
+        """Start a fresh round after the caller asks to read.
+
+        A successful start replaces the previous application read.
+        Membership reads have their own ticket.
+        """
+        with self._call():
+            read = native.Ticket()
+            self._event(
+                self._lib.quorumkit_raft_peer_begin_read, uint64(term), read
+            )
+            return QuorumRead(read.instance, read.number)
+
+    def check_read(self, read: QuorumRead) -> bool:
+        """Keep driving the peer on False. True consumes the ticket.
+
+        Read the applied state before processing another event.
+        """
+        with self._call():
+            if not isinstance(read, QuorumRead):
+                raise TypeError("Pass the result of begin_read")
+
+            ticket = native.Ticket(uint64(read._instance), uint64(read._number))
+            result = self._lib.quorumkit_raft_peer_check_read(
+                self._handle, ticket
+            )
+            return self._ready(result)
+
     def read_membership(self, term: int) -> MembershipRead:
-        """Ask a quorum who can vote. This replaces the previous read."""
+        """Ask who can vote. This replaces the previous membership read."""
         with self._call():
             read = native.Ticket()
             self._event(
@@ -361,14 +397,18 @@ class Peer(Session):
         if result == native.PENDING:
             return False
         if result == native.INVALID:
-            raise ValueError("Use the ticket on the peer that issued it")
+            raise ValueError("Use a current ticket on the peer that issued it")
+        if result == native.NOT_LEADER:
+            raise NotLeaderError("The term or voter list changed")
+        if result == native.BUSY:
+            raise BusyError("Wait for the leadership transfer to finish")
         if result == native.STALE:
             raise StaleMembershipError("Read membership again")
         if result == native.UNKNOWN:
             raise OutcomeUnknownError("The voter change may have committed")
 
         self._stop()
-        raise RuntimeError("Raft stopped while checking membership")
+        raise RuntimeError("Raft stopped while checking a ticket")
 
     def check_membership(self, read: MembershipRead) -> Membership | None:
         """Keep driving the peer on None. Rechecking returns the same view."""
