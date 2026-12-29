@@ -169,6 +169,11 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
         self.open_voter(|group| group.leader(ms))
     }
 
+    /// Count queued requests and replies. A crash leaves these packets on the wire.
+    pub fn packets_in_flight(&self) -> Result<u64, Error> {
+        self.group.as_ref().ok_or(Error::Stopped)?.in_flight()
+    }
+
     /// Borrow a running voter by number, starting at zero.
     pub fn voter(&mut self, number: u64) -> Result<Voter<'_, S, C, R>, Error> {
         self.open_voter(|group| group.voter(number))

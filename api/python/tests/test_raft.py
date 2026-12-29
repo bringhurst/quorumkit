@@ -67,6 +67,7 @@ class TestRaft:
             with pytest.raises(raft.OutcomeUnknownError):
                 leader.submit(3, timeout_ms=1)
 
+            assert group.packets_in_flight > 0
             bob = leader.submit(2)
             assert bob.result == 5
             assert leader.read_with_quorum() == 5
