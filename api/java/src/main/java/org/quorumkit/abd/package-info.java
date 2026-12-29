@@ -1,7 +1,7 @@
-/// Can a reader finish a write? Run the Moon sign on a fixed group with [org.quorumkit.abd.Abd].
-/// Each peer stores one name and its tag. A read copies the highest pair it finds to a majority
-/// before returning. See Attiya, Bar-Noy and Dolev, section 4. For multiple writers, see Lynch and
-/// Shvartsman, section 4.1. Both concurrent writes can succeed.
+/// Can a reader finish a write? Run the inspection board on a fixed group with
+/// [org.quorumkit.abd.Abd]. Each peer stores one name and its tag. A read copies the highest pair
+/// it finds to a majority before returning. See Attiya, Bar-Noy and Dolev, section 4. For multiple
+/// writers, see Lynch and Shvartsman, section 4.1. Both concurrent writes can succeed.
 ///
 /// Give each peer one owner, one durable store and an authenticated identity. A write whose reply
 /// was lost can still take effect. Keep the same group, initial bytes, encoding and writer policy

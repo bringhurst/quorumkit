@@ -26,7 +26,7 @@ final class SignHandoff {
 
   public static void main(String[] args) throws IOException {
     var group = Abd.multiWriter("doors", 2);
-    var initial = "Moon".getBytes(UTF_8);
+    var initial = "Gale".getBytes(UTF_8);
     var bytes = Codec.of(byte[]::clone, byte[]::clone);
 
     try (var first = new FileStore(Path.of("first"));

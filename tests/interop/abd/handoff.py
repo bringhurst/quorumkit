@@ -16,11 +16,11 @@ from pathlib import Path
 
 from quorumkit import abd
 
-SHOP = abd.Options(name=b"doors", peers=2, writer="all", initial=b"Moon")
+BOARDS = abd.Options(name=b"doors", peers=2, writer="all", initial=b"Gale")
 FIRST = Path("first")
 SECOND = Path("second")
-STAR = "星".encode()
-MOON = "月".encode()
+FEATHER = "羽".encode()
+GOOSE = "鵝".encode()
 BINARY = b"\0\xff"
 LARGE = b"\xff" * 65536
 
@@ -40,7 +40,7 @@ def header(version, peer):
         + word(2)
         + word(2**64 - 1)
         + field(b"bytes")
-        + field(b"Moon")
+        + field(b"Gale")
         + word(peer)
     )
 
@@ -106,9 +106,9 @@ def packet(step, to):
 
 
 def race():
-    with SHOP.create(0, Disk(FIRST)) as a, SHOP.create(1, Disk(SECOND)) as b:
+    with BOARDS.create(0, Disk(FIRST)) as a, BOARDS.create(1, Disk(SECOND)) as b:
         left = a.begin_write(b"")
-        right = b.begin_write(STAR)
+        right = b.begin_write(FEATHER)
         report_a = a.receive(1, packet(right, 0))
         report_b = b.receive(0, packet(left, 1))
         copy_a = a.receive(1, packet(report_b, 0))
@@ -124,7 +124,7 @@ def race():
 
 
 def read():
-    with SHOP.reopen(0, Disk(FIRST)) as a, SHOP.reopen(1, Disk(SECOND)) as b:
+    with BOARDS.reopen(0, Disk(FIRST)) as a, BOARDS.reopen(1, Disk(SECOND)) as b:
         ack = a.receive(1, Path("empty-copy").read_bytes())
         assert b.receive(0, packet(ack, 1)).completed is None
 
@@ -143,12 +143,12 @@ def main(sdk):
 
     with locked():
         race()
-    check_image(0, 4, 1, 1, 1, 1, STAR)
-    check_image(1, 3, 1, 1, 1, 1, STAR)
+    check_image(0, 4, 1, 1, 1, 1, FEATHER)
+    check_image(1, 3, 1, 1, 1, 1, FEATHER)
     check_packet("late-ack", 1, 4, 0, 1, word(1), word(0), word(1), word(1))
 
     subprocess.run(["./native/abd_exchange", "writers"], check=True)
-    check_image(0, 6, 2, 2, 2, 0, MOON)
+    check_image(0, 6, 2, 2, 2, 0, GOOSE)
     check_image(1, 6, 2, 3, 3, 1, BINARY)
     check_packet("late-copy", 1, 3, 1, 2, word(3), word(1), field(BINARY))
 

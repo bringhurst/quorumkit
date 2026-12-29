@@ -1,22 +1,26 @@
-"""Ada lost her receipt. Can Bo still read Steve?"""
+"""Alice updates one inspection board. How can Carol read Steve without it?"""
 
 from quorumkit import abd
 
-with abd.Simulation(initial="Moon", values=abd.UTF8, writer=0) as shop:
-    ada, bo, charlie = shop.doors
-    bo.crash()
-    charlie.crash()
+with abd.Simulation(initial="Gale", values=abd.UTF8, writer=0) as boards:
+    alice, bob, carol = boards.doors
+
+    # Without a second board, Alice can save Steve only on her own disk.
+    bob.crash()
+    carol.crash()
 
     try:
-        ada.write("Steve", timeout_ms=100)
+        alice.write("Steve", timeout_ms=100)
     except abd.WriteUnknownError:
-        print("Ada got no receipt")
+        print("Alice got no receipt")
 
-    ada.crash()
-    ada.restart()
-    bo.restart()
-    print("Bo:", bo.read())
+    # The lights go out at the front desk. Only the disk remembers Steve.
+    alice.crash()
+    alice.restart()
+    bob.restart()
+    print("Bob:", bob.read())
 
-    ada.crash()
-    charlie.restart()
-    print("Charlie:", charlie.read())
+    # The front desk closes again. Carol has to ask Bob's desk for help.
+    alice.crash()
+    carol.restart()
+    print("Carol:", carol.read())

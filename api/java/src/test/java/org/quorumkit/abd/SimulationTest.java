@@ -22,7 +22,7 @@ class SimulationTest {
   }
 
   private static List<String> interrupt(long seed) throws IOException {
-    try (var sign = new Simulation<>(SIGN, seed, "Moon", Codec.utf8())) {
+    try (var sign = new Simulation<>(SIGN, seed, "Gale", Codec.utf8())) {
       var attempt = sign.beginWrite(0, "Steve");
       sign.duplicateNext();
       sign.dropNext();
@@ -30,7 +30,7 @@ class SimulationTest {
       sign.isolate(0);
       sign.drain();
       assertTrue(sign.receipt(attempt).isEmpty());
-      assertEquals("Moon", sign.read(2));
+      assertEquals("Gale", sign.read(2));
       sign.drain();
 
       sign.restart(0);
@@ -50,8 +50,8 @@ class SimulationTest {
   }
 
   @Test
-  void theNextCustomerCannotStealAPendingRequest() throws IOException {
-    try (var sign = SIGN.simulate("Moon", Codec.utf8())) {
+  void theNextCallerCannotStealAPendingRequest() throws IOException {
+    try (var sign = SIGN.simulate("Gale", Codec.utf8())) {
       sign.isolate(0);
       var request = assertThrows(PendingException.class, () -> sign.write(0, "Steve")).request();
       assertThrows(IllegalStateException.class, () -> sign.write(0, "Shirley"));
@@ -69,7 +69,7 @@ class SimulationTest {
 
   @Test
   void inFlightRepliesCannotFinishAnotherRead() throws IOException {
-    try (var sign = SIGN.simulate("Moon", Codec.utf8())) {
+    try (var sign = SIGN.simulate("Gale", Codec.utf8())) {
       var old = sign.beginRead(1);
       assertTrue(sign.deliverNext());
       sign.crash(1);
@@ -78,7 +78,7 @@ class SimulationTest {
       var current = sign.beginRead(1);
       assertEquals(old.sequence() + 1, current.sequence());
       sign.drain();
-      assertEquals("Moon", sign.answer(current).orElseThrow().value());
+      assertEquals("Gale", sign.answer(current).orElseThrow().value());
       assertTrue(sign.answer(old).isEmpty());
     }
   }
@@ -87,14 +87,14 @@ class SimulationTest {
   void aReadAfterBothReceiptsFindsTheGreaterTag() throws IOException {
     var group = Abd.multiWriter("race", 3);
     for (int seed = 0; seed < 128; seed++) {
-      try (var sign = new Simulation<>(group, seed, "Moon", Codec.utf8())) {
-        var ada = sign.beginWrite(0, "Steve");
-        var bo = sign.beginWrite(1, "Shirley");
+      try (var sign = new Simulation<>(group, seed, "Gale", Codec.utf8())) {
+        var alice = sign.beginWrite(0, "Steve");
+        var bob = sign.beginWrite(1, "Shirley");
         sign.duplicateNext();
         sign.drain();
 
-        var first = sign.receipt(ada).orElseThrow().tag();
-        var second = sign.receipt(bo).orElseThrow().tag();
+        var first = sign.receipt(alice).orElseThrow().tag();
+        var second = sign.receipt(bob).orElseThrow().tag();
         assertEquals(0, first.writer());
         assertEquals(1, second.writer());
         var reading = sign.readWithTag(2);

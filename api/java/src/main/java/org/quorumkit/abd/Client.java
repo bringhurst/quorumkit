@@ -7,9 +7,9 @@ import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
 
-/// Can Bo ask for the name without running the network? Open a client at his door. Its platform
-/// thread keeps serving neighbors while Bo waits. A caller can use a virtual thread. The codec runs
-/// on the caller's thread and must be safe to share across callers.
+/// Can Bob ask for the name without running the network? Open a client at his door. Its platform
+/// thread keeps serving neighbors while Bob waits. A caller can use a virtual thread. The codec
+/// runs on the caller's thread and must be safe to share across callers.
 ///
 /// One call can be in progress at each peer. A second caller gets a
 /// [java.util.concurrent.RejectedExecutionException]. A timeout before admission leaves the sign

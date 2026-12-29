@@ -26,12 +26,12 @@ static void Write(const char* name, quorumkit_abd_bytes bytes) {
 }
 
 int main(void) {
-  const quorumkit_abd_options shop = {.name = {(const uint8_t*)"doors", 5},
-                                      .peer = 0,
-                                      .size = 2,
-                                      .writer = QUORUMKIT_ABD_ALL_WRITERS,
-                                      .initial = {(const uint8_t*)"Moon", 4},
-                                      .encoding = {(const uint8_t*)"bytes", 5}};
+  const quorumkit_abd_options config = {.name = {(const uint8_t*)"doors", 5},
+                                        .peer = 0,
+                                        .size = 2,
+                                        .writer = QUORUMKIT_ABD_ALL_WRITERS,
+                                        .initial = {(const uint8_t*)"Gale", 4},
+                                        .encoding = {(const uint8_t*)"bytes", 5}};
 
   uint8_t data[512];
   const quorumkit_abd_bytes record = Read("first/image", data);
@@ -46,7 +46,7 @@ int main(void) {
   const quorumkit_abd_image saved = {generation, {data + 8, record.size - 8}};
   quorumkit_abd_image save;
   quorumkit_abd_step step;
-  assert(quorumkit_abd_reopen(&shop, &saved, &a, &save) == QUORUMKIT_ABD_OK);
+  assert(quorumkit_abd_reopen(&config, &saved, &a, &save) == QUORUMKIT_ABD_OK);
   assert(!save.generation && quorumkit_abd_release(a, &step) == QUORUMKIT_ABD_OK);
   assert(step.local.counter == 2 && step.local.writer == 0 && !step.pending);
 

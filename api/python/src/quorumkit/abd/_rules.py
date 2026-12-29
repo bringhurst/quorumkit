@@ -1,7 +1,7 @@
-"""B answers Moon. C answers Steve. Which name should Bo copy?
+"""B answers Gale. C answers Steve. Which name should Bob copy?
 
 Group.select returns the peer whose tag and bytes to copy. Give the server
-replies to Group.acknowledged before Bo takes the name home. See Attiya,
+replies to Group.acknowledged before Bob takes the name home. See Attiya,
 Bar-Noy and Dolev, Sharing Memory Robustly, section 4.
 """
 

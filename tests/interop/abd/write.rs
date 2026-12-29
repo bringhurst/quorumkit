@@ -39,17 +39,17 @@ fn packet(step: &Step, to: u64) -> &[u8] {
 }
 
 fn main() -> Result<(), RegisterError> {
-    let shop = Options {
+    let config = Options {
         name: b"doors",
         peers: 2,
         writers: Writers::All,
-        initial: b"Moon",
+        initial: b"Gale",
         encoding: b"bytes",
     };
     let mut first = Disk("first/image");
     let mut second = Disk("second/image");
-    let mut a = shop.reopen(0, &mut first)?;
-    let mut b = shop.reopen(1, &mut second)?;
+    let mut a = config.reopen(0, &mut first)?;
+    let mut b = config.reopen(1, &mut second)?;
     assert_eq!(a.status()?.local, b.status()?.local);
 
     let ask = b.begin_write(&vec![0xff; 65536])?;

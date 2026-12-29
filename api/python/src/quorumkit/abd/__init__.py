@@ -1,4 +1,4 @@
-"""Who can still see Steve after Ada loses her receipt?
+"""Who can still see Steve after Alice loses her receipt?
 
 Open a Simulation, take two doors offline and write at the remaining
 door. Restart a neighbor and read through a majority. For the two trips

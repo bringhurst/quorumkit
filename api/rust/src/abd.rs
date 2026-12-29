@@ -1,7 +1,7 @@
-//! Bo sees Moon at B and Steve at C. Which name should he copy?
+//! Bob sees Gale at B and Steve at C. Which name should he copy?
 //! Try [`Simulation::read`] with two doors online. To run the rules
 //! one at a time, ask [`Group::select`] for the peer to copy. Wait for
-//! [`Group::acknowledged`] before returning those bytes to Bo.
+//! [`Group::acknowledged`] before returning those bytes to Bob.
 //!
 //! See Attiya, Bar-Noy and Dolev, *Sharing Memory Robustly*, section 4.
 

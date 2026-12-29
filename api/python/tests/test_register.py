@@ -34,33 +34,36 @@ def cut():
 
 class RegisterTest(unittest.TestCase):
     def setUp(self):
-        self.shop = abd.Options(
-            name=b"sign", peers=3, writer=0, initial=b"Moon"
+        self.boards = abd.Options(
+            name=b"sign", peers=3, writer=0, initial=b"Gale"
         )
-        self.one = abd.Options(name=b"door", peers=1, writer=0, initial=b"Moon")
+        self.one = abd.Options(name=b"door", peers=1, writer=0, initial=b"Gale")
         self.a = Disk()
         self.b = Disk()
 
     def test_frozen_read_and_retry(self):
-        with self.shop.create(0, self.a) as a, self.shop.create(1, self.b) as b:
+        with (
+            self.boards.create(0, self.a) as a,
+            self.boards.create(1, self.b) as b,
+        ):
             self.assertRaises(PermissionError, b.begin_write, b"Steve")
-            sale = a.begin_write(b"Steve\0")
+            update = a.begin_write(b"Steve\0")
             query = b.begin_read()
             self.assertEqual(b.status.phase, abd.Phase.QUERY)
             self.assertRaises(abd.BusyError, b.begin_read)
             self.assertEqual(b.retry().outgoing, query.outgoing)
 
             report = a.receive(1, to(query, 0))
-            self.assertEqual(a.status.pending, sale.started)
+            self.assertEqual(a.status.pending, update.started)
             self.assertEqual(b.receive(2, to(report, 1)).outgoing, ())
             self.assertEqual(b.receive(0, b"x").outgoing, ())
             first = b.receive(0, to(report, 1))
             self.assertEqual(b.status.phase, abd.Phase.COPY)
 
-            ack = b.receive(0, to(sale, 1))
+            ack = b.receive(0, to(update, 1))
             self.assertEqual(
                 a.receive(1, to(ack, 0)).completed,
-                abd.WriteReceipt(sale.started, abd.Tag(1, 0)),
+                abd.WriteReceipt(update.started, abd.Tag(1, 0)),
             )
             second = a.begin_write(b"Shirley")
             b.receive(0, to(second, 1))
@@ -77,35 +80,35 @@ class RegisterTest(unittest.TestCase):
             self.assertEqual(b.status.phase, abd.Phase.IDLE)
 
     def test_concurrent_writers_and_lost_reply(self):
-        shop = abd.Options(
-            name=b"doors", peers=2, writer="all", initial=b"Moon"
+        boards = abd.Options(
+            name=b"doors", peers=2, writer="all", initial=b"Gale"
         )
-        with shop.create(0, self.a) as a, shop.create(1, self.b) as b:
+        with boards.create(0, self.a) as a, boards.create(1, self.b) as b:
             left = a.begin_write(b"Steve")
             right = b.begin_write(b"Shirley")
             self.assertEqual(a.status.phase, abd.Phase.QUERY)
 
             report_a = a.receive(1, to(right, 0))
             report_b = b.receive(0, to(left, 1))
-            sale_a = a.receive(1, to(report_b, 0))
-            sale_b = b.receive(0, to(report_a, 1))
+            update_a = a.receive(1, to(report_b, 0))
+            update_b = b.receive(0, to(report_a, 1))
             self.assertEqual(a.status.local, abd.Tag(1, 0))
             self.assertEqual(b.status.local, abd.Tag(1, 1))
 
-            late = b.receive(0, to(sale_a, 1))
-            ack = a.receive(1, to(sale_b, 0))
+            late = b.receive(0, to(update_a, 1))
+            ack = a.receive(1, to(update_b, 0))
             self.assertEqual(
                 b.receive(0, to(ack, 1)).completed.tag, abd.Tag(1, 1)
             )
 
-        with shop.reopen(0, self.a) as a, shop.reopen(1, self.b) as b:
+        with boards.reopen(0, self.a) as a, boards.reopen(1, self.b) as b:
             query = a.begin_write(b"\0\xff")
             report = b.receive(0, to(query, 1))
-            sale = a.receive(1, to(report, 0))
+            update = a.receive(1, to(report, 0))
             self.assertIsNone(a.receive(1, to(late, 0)).completed)
             self.assertEqual(a.status.pending, abd.Request(0, 2))
 
-            ack = b.receive(0, to(sale, 1))
+            ack = b.receive(0, to(update, 1))
             self.assertEqual(
                 a.receive(1, to(ack, 0)).completed,
                 abd.WriteReceipt(abd.Request(0, 2), abd.Tag(2, 0)),
@@ -136,7 +139,7 @@ class RegisterTest(unittest.TestCase):
                 )
                 self.assertEqual(read.started, read.completed.request)
                 self.assertEqual(
-                    read.completed.value, b"Steve" if published else b"Moon"
+                    read.completed.value, b"Steve" if published else b"Gale"
                 )
 
     def test_failed_read_and_failed_creation(self):
@@ -183,47 +186,47 @@ class RegisterTest(unittest.TestCase):
             peer.begin_write(b"Steve")
 
         saved = self.a.load()
-        self.assertRaises(OSError, self.shop.reopen(0, self.a).__enter__)
+        self.assertRaises(OSError, self.boards.reopen(0, self.a).__enter__)
         self.assertEqual(self.a.load(), saved)
         self.a.save(abd.Image(saved.generation + 1, saved.data))
         self.assertRaises(OSError, self.one.reopen(0, self.a).__enter__)
 
     def test_last_peer_and_maximum_value(self):
-        shop = abd.Options(name=b"sign", peers=64, writer=0, initial=b"Moon")
-        with shop.create(0, self.a) as peer:
+        boards = abd.Options(name=b"sign", peers=64, writer=0, initial=b"Gale")
+        with boards.create(0, self.a) as peer:
             query = peer.begin_read()
             self.assertEqual([p.to for p in query.outgoing], list(range(1, 64)))
 
         large = b"\0\xff" * 32768
-        shop = abd.Options(
+        boards = abd.Options(
             name=b"a" * 255,
             peers=1,
             writer="all",
             initial=large,
             encoding=b"b" * 255,
         )
-        with shop.create(0, self.b) as peer:
+        with boards.create(0, self.b) as peer:
             for value in (large, b"", large):
                 peer.begin_write(value)
                 self.assertEqual(peer.begin_read().completed.value, value)
 
-        with shop.reopen(0, self.b) as peer:
+        with boards.reopen(0, self.b) as peer:
             self.assertEqual(peer.begin_read().completed.value, large)
 
     def test_no_wrap_or_accidental_multi_writer(self):
         for writer in (-1, 1 << 64, (1 << 64) - 1, True, None, "0", 3):
-            shop = abd.Options(
-                name=b"sign", peers=3, writer=writer, initial=b"Moon"
+            boards = abd.Options(
+                name=b"sign", peers=3, writer=writer, initial=b"Gale"
             )
             self.assertRaises(
-                (ValueError, TypeError, OverflowError), shop.create, 0, self.a
+                (ValueError, TypeError, OverflowError), boards.create, 0, self.a
             )
             self.assertIsNone(self.a.load())
 
-        with self.shop.create(0, self.a) as peer:
+        with self.boards.create(0, self.a) as peer:
             self.assertRaises(OverflowError, peer.receive, 1 << 64, b"")
             self.assertRaises(TypeError, peer.receive, False, b"")
-            self.assertRaises(TypeError, peer.begin_write, bytearray(b"Moon"))
+            self.assertRaises(TypeError, peer.begin_write, bytearray(b"Gale"))
             self.assertRaises(ValueError, peer.begin_write, bytes(65537))
             self.assertEqual(peer.begin_read().started.sequence, 1)
 
@@ -252,7 +255,7 @@ class RegisterTest(unittest.TestCase):
 
         self.a.before = None
         with self.one.reopen(0, self.a) as peer:
-            self.assertEqual(peer.begin_read().completed.value, b"Moon")
+            self.assertEqual(peer.begin_read().completed.value, b"Gale")
 
     def test_interrupt_after_publication(self):
         def interrupt():
@@ -268,7 +271,10 @@ class RegisterTest(unittest.TestCase):
             self.assertEqual(peer.begin_read().completed.value, b"Steve")
 
     def test_conflict_stops_the_peer(self):
-        with self.shop.create(0, self.a) as a, self.shop.create(1, self.b) as b:
+        with (
+            self.boards.create(0, self.a) as a,
+            self.boards.create(1, self.b) as b,
+        ):
             packet = to(a.begin_write(b"Steve"), 1)
             b.receive(0, packet)
             saved = self.b.load()
@@ -289,16 +295,16 @@ class RegisterTest(unittest.TestCase):
             + word(3)
             + word(0)
             + field(b"bytes")
-            + field(b"Moon")
+            + field(b"Gale")
             + word(0)
         )
         cell = word(1) + word(0) + field(b"Steve\0")
         packet = field(b"Abd1") + header + b"\x03" + word(0) + word(1) + cell
         disk = field(b"AbdDisk1") + header + word(2) + word(1) + word(1) + cell
 
-        with self.shop.create(0, self.a) as peer:
-            sale = peer.begin_write(b"Steve\0")
-            self.assertEqual(to(sale, 1), packet)
+        with self.boards.create(0, self.a) as peer:
+            update = peer.begin_write(b"Steve\0")
+            self.assertEqual(to(update, 1), packet)
             self.assertEqual(
                 self.a.load(), abd.Image(2, disk + word(zlib.adler32(disk)))
             )

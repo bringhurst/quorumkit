@@ -1,4 +1,4 @@
-"""May Bo send a query before saving its number?
+"""May Bob send a query before saving its number?
 
 A restart could give that number to another read. Save each new image
 before taking any packets or replies from the C register. See the proof

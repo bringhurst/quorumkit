@@ -13,8 +13,8 @@ export QUORUMKIT_NATIVE="${library}/libquorumkit_native.${suffix}"
 
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
-python3 -m venv "${work}/shop"
-python="${work}/shop/bin/python"
+python3 -m venv "${work}/registry"
+python="${work}/registry/bin/python"
 
 "${python}" -I -m pip wheel --no-deps --wheel-dir "${work}" .
 "${python}" -I -m pip install --no-index "${work}"/quorumkit-*.whl
@@ -50,5 +50,5 @@ printf '%s\n' "${correction}"
 [[ ${correction} == $'Alice replaced Dave\nAfter the election: Steve\nBob replaced Steve\nAfter replay: Shirley' ]]
 
 name=$("${python}" -I -Werror sign.py)
-printf 'Bo: %s\n' "${name}"
+printf 'Bob: %s\n' "${name}"
 [[ ${name} == Steve ]]

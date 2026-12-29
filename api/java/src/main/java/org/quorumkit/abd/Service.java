@@ -15,7 +15,7 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.transport.Transport;
 
-/// What if Ada leaves while her first save is in progress? The owner marks the call admitted just
+/// What if Alice leaves while her first save is in progress? The owner marks the call admitted just
 /// before entering the register. Cancellation takes the same lock. It can withdraw a queued write
 /// or report an uncertain result. Only the owner can finish an admitted request.
 @NullMarked

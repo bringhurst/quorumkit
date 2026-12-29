@@ -1,7 +1,7 @@
-"""Ada times out. Should she start another write?
+"""Alice times out. Should she start another write?
 
 Another writer may already have changed the sign. Wait on the original
-call to find out whether Ada got a receipt. See Lynch and Shvartsman,
+call to find out whether Alice got a receipt. See Lynch and Shvartsman,
 section 4.1, for how concurrent writers choose fresh tags.
 """
 
@@ -120,7 +120,7 @@ class Simulation(SimulationSession, Generic[T]):
 class Door(Generic[T]):
     """One site and its disk. A restart brings this same door back online."""
 
-    _shop: Simulation[T]
+    _boards: Simulation[T]
     number: int
 
     def read(self, *, timeout_ms: int = 10_000) -> T:
@@ -139,46 +139,50 @@ class Door(Generic[T]):
 
     def begin_read(self) -> Read[T]:
         """Start a read. Use wait() to get the name and its tag."""
-        with self._shop._call():
+        with self._boards._call():
             call = native.Call()
-            self._shop._run(native.begin_read, uint64(self.number), call)
-            return Read(self._shop, call)
+            self._boards._run(native.begin_read, uint64(self.number), call)
+            return Read(self._boards, call)
 
     def begin_write(self, value: T) -> Write[T]:
         """Start one write. Use wait() to get its receipt."""
-        with self._shop._call():
-            data = Bytes.of(self._shop._values.encode(value), native.MAX_VALUE)
+        with self._boards._call():
+            data = Bytes.of(
+                self._boards._values.encode(value), native.MAX_VALUE
+            )
             call = native.Call()
-            self._shop._run(native.begin_write, uint64(self.number), data, call)
-            return Write(self._shop, call)
+            self._boards._run(
+                native.begin_write, uint64(self.number), data, call
+            )
+            return Write(self._boards, call)
 
     def crash(self) -> None:
         """Lose this door's call and answer. Its packets can still arrive."""
-        with self._shop._call():
-            self._shop._run(native.crash, uint64(self.number))
+        with self._boards._call():
+            self._boards._run(native.crash, uint64(self.number))
 
     def restart(self) -> None:
         """Reopen this door from its saved state."""
-        with self._shop._call():
-            self._shop._run(native.restart, uint64(self.number))
+        with self._boards._call():
+            self._boards._run(native.restart, uint64(self.number))
 
 
 @dataclass(frozen=True, slots=True)
 class Read(Generic[T]):
     """An admitted read. A new call at this door or a crash ends its life."""
 
-    _shop: Simulation[T]
+    _boards: Simulation[T]
     _call: native.Call
 
     def wait(self, *, timeout_ms: int = 10_000) -> ReadResult[T]:
         """Run the group until write-back finishes or time runs out."""
-        with self._shop._call():
-            answer = self._shop._wait(self._call, timeout_ms, native.READ)
+        with self._boards._call():
+            answer = self._boards._wait(self._call, timeout_ms, native.READ)
             if answer is None:
                 raise ReadTimeoutError(self)
 
             request = self._call.request
-            value = self._shop._values.decode(answer.value.copy())
+            value = self._boards._values.decode(answer.value.copy())
             return ReadResult(
                 Request(request.owner, request.sequence),
                 Tag(answer.tag.counter, answer.tag.writer),
@@ -190,13 +194,13 @@ class Read(Generic[T]):
 class Write(Generic[T]):
     """An admitted write. A new call at this door or a crash ends its life."""
 
-    _shop: Simulation[T]
+    _boards: Simulation[T]
     _call: native.Call
 
     def wait(self, *, timeout_ms: int = 10_000) -> WriteReceipt:
         """Wait for the original receipt without starting another write."""
-        with self._shop._call():
-            answer = self._shop._wait(self._call, timeout_ms, native.WRITTEN)
+        with self._boards._call():
+            answer = self._boards._wait(self._call, timeout_ms, native.WRITTEN)
             if answer is None:
                 raise WriteUnknownError(self)
 

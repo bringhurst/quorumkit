@@ -3,14 +3,16 @@ sidebar_label: 'Python: Lose a receipt'
 description: Time out a Python ABD write. Read through two doors after a power cut, then take the original writer offline.
 ---
 
-# Can Bo read a write that timed out?
+# Can Bob read a write that timed out?
 
-Ada paints *Steve* at the front door. The two side doors have lost
-power. A hundred milliseconds later Ada gives up. Then the front door
-goes dark too.
+The notice at each door of the Registry says Gale is next for inspection.
+Alice changes the front board to Steve while both side doors are without
+power. A hundred milliseconds pass without a receipt.
 
-Bring back Ada's door and Bo's. What will Bo read? Turn off Ada's
-door again. Can Charlie still find the name?
+Then the front door goes dark too.
+
+Bring back Alice's door and Bob's. What will Bob read? Turn off Alice's
+door again. Can Carol still find the name?
 
 ## Open three doors
 
@@ -19,63 +21,67 @@ checkout root, run [doors.py](https://github.com/bringhurst/quorumkit/blob/maste
 with `build/registry/bin/python api/python/examples/doors.py`.
 
 ```python
-"""Ada lost her receipt. Can Bo still read Steve?"""
+"""Alice updates one inspection board. How can Carol read Steve without it?"""
 
 from quorumkit import abd
 
-with abd.Simulation(initial="Moon", values=abd.UTF8, writer=0) as shop:
-    ada, bo, charlie = shop.doors
-    bo.crash()
-    charlie.crash()
+with abd.Simulation(initial="Gale", values=abd.UTF8, writer=0) as boards:
+    alice, bob, carol = boards.doors
+
+    # Without a second board, Alice can save Steve only on her own disk.
+    bob.crash()
+    carol.crash()
 
     try:
-        ada.write("Steve", timeout_ms=100)
+        alice.write("Steve", timeout_ms=100)
     except abd.WriteUnknownError:
-        print("Ada got no receipt")
+        print("Alice got no receipt")
 
-    ada.crash()
-    ada.restart()
-    bo.restart()
-    print("Bo:", bo.read())
+    # The lights go out at the front desk. Only the disk remembers Steve.
+    alice.crash()
+    alice.restart()
+    bob.restart()
+    print("Bob:", bob.read())
 
-    ada.crash()
-    charlie.restart()
-    print("Charlie:", charlie.read())
+    # The front desk closes again. Carol has to ask Bob's desk for help.
+    alice.crash()
+    carol.restart()
+    print("Carol:", carol.read())
 ```
 
 ```text
-Ada got no receipt
-Bo: Steve
-Charlie: Steve
+Alice got no receipt
+Bob: Steve
+Carol: Steve
 ```
 
-## Where did Charlie get Steve?
+## Where did Carol get Steve? {#where-did-charlie-get-steve}
 
-`writer=0` gives Ada the paint. Her door saves Steve before sending
+`writer=0` gives Alice the paint. Her door saves Steve before sending
 anything. A receipt needs a second door. When neither side door answers,
 `write` raises `abd.WriteUnknownError`.
 
-The crash loses Ada's call. Her disk still says Steve. Bo reads through
-his door and Ada's. His [second trip](./index.md#try-both-trips) leaves
-Steve on both disks. Now Charlie can find Steve at Bo's door. To see
-the tag too, replace `bo.read()` with `bo.read_with_tag()`.
+The crash loses Alice's call. Her disk still says Steve. Bob reads through
+his door and Alice's. His [second trip](./index.md#try-both-trips) leaves
+Steve on both disks. Now Carol can find Steve at Bob's door. To see
+the tag too, replace `bob.read()` with `bob.read_with_tag()`.
 
 ## What if B changes the name before replying?
 
-Bo picks Steve from C's reply. B saves Steve, then gets another order
-for Shirley. What happens if B replies with Shirley's tag?
+Try a different morning. Bob picks Steve from C's reply. B saves Steve
+just before Alice posts Shirley. What if B replies with Shirley's tag?
 
 Run `./api/python/test.sh build/sdk/lib` to test the installed wheel.
 Find `tag, name = doors[source]` in [sign.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/sign.py).
-Bo keeps that pair through the second trip. `Group.acknowledged` checks
+Bob keeps that pair through the second trip. `Group.acknowledged` checks
 whether B and C saved that tag or a later one. Give B the initial tag
 in its answer. Why does that raise `ValueError`?
 
-## Can Ada still get a receipt?
+## Can Alice still get a receipt? {#can-ada-still-get-a-receipt}
 
-Try leaving Ada online. Catch `abd.WriteUnknownError as error`, restart
-Bo's door and call `error.pending.wait()`. That gives Ada's original
-write time to reach Bo. A second `write` starts a new operation and
+Try leaving Alice online. Catch `abd.WriteUnknownError as error`, restart
+Bob's door and call `error.pending.wait()`. That gives Alice's original
+write time to reach Bob. A second `write` starts a new operation and
 could overwrite a later name.
 
 | What happened? | What can I do? |
@@ -86,20 +92,20 @@ could overwrite a later name.
 | `PermissionError` | Take the write to the designated writer. |
 | `ValueError` on `wait()` | Check the timeout. A crash or a newer call at this door also ends the old call. |
 
-## What if Bo has paint too?
+## What if Bob has paint too? {#what-if-bo-has-paint-too}
 
-Set `writer="all"`. Start `left = ada.begin_write("Steve")` and
-`right = bo.begin_write("Shirley")` with all three doors open. Ask
+Set `writer="all"`. Start `left = alice.begin_write("Steve")` and
+`right = bob.begin_write("Shirley")` with all three doors open. Ask
 for `left.wait()` and `right.wait()`. Both can get receipts. With the
-default seed of 42, both tags have counter one. Bo's writer number
+default seed of 42, both tags have counter one. Bob's writer number
 breaks the tie. Try `seed=0`. Which writer saw the other's paint
 before choosing a number?
 
 The [native simulator](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/abd/simulation.cpp)
 runs the [Lean peer](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/ABD/Replica.lean)
-at each door. Waiting moves the whole shop's virtual clock. Set the
+at each door. Waiting moves the whole simulation's virtual clock. Set the
 timeout from 1 to 60,000 milliseconds. The default is 10,000. Repeat the calls
-and seed to repeat the packet delays. Keep the shop on the thread that
+and seed to repeat the packet delays. Keep the simulation on the thread that
 opened it. Leaving the `with` block discards the disks.
 
 [Read the proof](./history.md) to see why the answer survives the loss of
@@ -110,15 +116,15 @@ through a restart.
 ## The disk wrote Steve and reported an error. Now what?
 
 Run [reopen.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/reopen.py)
-with `build/registry/bin/python api/python/examples/reopen.py`. This shop
+with `build/registry/bin/python api/python/examples/reopen.py`. This register
 has one door. Its first save creates the register. The second saves
-Steve, then raises an error. Can Ada print a receipt? What will Bo read?
+Steve, then raises an error. Can Alice print a receipt? What will Bob read?
 
 The [register](https://github.com/bringhurst/quorumkit/blob/master/api/python/src/quorumkit/abd/_register.py)
 waits for `Store.save` before it returns the packets and any receipt.
-The error stops the peer. Ada gets `abd.SaveError`. Bo reopens the
+The error stops the peer. Alice gets `abd.SaveError`. Bob reopens the
 same disk and reads Steve. Move the error above `super().save(image)`
-to lose the change. Bo now reads Moon. Try both cuts in
+to lose the change. Bob now reads Gale. Try both cuts in
 [the register tests](https://github.com/bringhurst/quorumkit/blob/master/api/python/tests/test_register.py).
 
 Use `Options.create` once on an empty store. After a crash, use
@@ -135,8 +141,6 @@ Process the returned step the same way. Match `step.completed.request`
 to the call's `started` field when an answer arrives. Call `retry` to
 repeat the pending request.
 
-To run the two halves of a read yourself, try
-`build/registry/bin/python api/python/examples/sign.py`. In [sign.py](https://github.com/bringhurst/quorumkit/blob/master/api/python/examples/sign.py),
-`Group.select` returns `None` until a majority answers. Keep the selected
-peer's tag and bytes together. `Group.acknowledged` checks the replies
-to that copy. What happens if B has already saved a later name?
+To try the two halves of Bob's read yourself, run
+`build/registry/bin/python api/python/examples/sign.py`. It prints `Steve`.
+Now give `Group.select` only B's reply. Can Bob even start his second trip?

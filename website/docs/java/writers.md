@@ -3,11 +3,14 @@ sidebar_label: 'Java: Race two writers'
 description: Race two Java writers, restart both and ask a third door for the name.
 ---
 
-# Can both cashiers get a receipt?
+# Can both registrars get a receipt?
 
-Ada paints *Steve* at door A. Bo paints *Shirley* at B. They start
-before either has heard from the other. When both have receipts,
-what will Charlie read at C?
+The Registry has issued a second paintbrush. Alice and Bob both have
+authority to change the name of the next goose due for inspection.
+All three boards start with *Gale*.
+
+Alice picks Steve. Bob picks Shirley. They start before either has heard
+from the other. Can both changes go through? What will Carol read at C?
 
 [Build the Java library](./first-order.md#open-for-business) and save
 this as `Writers.java` in `api/java/`.
@@ -18,21 +21,23 @@ import org.quorumkit.abd.Abd;
 import org.quorumkit.machine.Codec;
 
 void main() throws IOException {
-  var group = Abd.multiWriter("shop-sign", 3);
+  var group = Abd.multiWriter("shared-inspection", 3);
 
-  try (var shop = group.simulate("Moon", Codec.utf8())) {
-    var ada = shop.beginWrite(0, "Steve");
-    var bo = shop.beginWrite(1, "Shirley");
-    shop.drain();
+  try (var boards = group.simulate("Gale", Codec.utf8())) {
+    // Queue both queries before a packet can reach another door.
+    var alice = boards.beginWrite(0, "Steve");
+    var bob = boards.beginWrite(1, "Shirley");
+    boards.drain();
 
-    IO.println("Ada: " + shop.receipt(ada).orElseThrow().tag());
-    IO.println("Bo: " + shop.receipt(bo).orElseThrow().tag());
+    IO.println("Alice: " + boards.receipt(alice).orElseThrow().tag());
+    IO.println("Bob: " + boards.receipt(bob).orElseThrow().tag());
 
-    shop.crash(0);
-    shop.crash(1);
-    shop.restart(1);
-    shop.restart(0);
-    IO.println("Charlie: " + shop.read(2));
+    // Both calls finished. Only the disks can tell the restarted peers which tag won.
+    boards.crash(0);
+    boards.crash(1);
+    boards.restart(1);
+    boards.restart(0);
+    IO.println("Carol: " + boards.read(2));
   }
 }
 ```
@@ -43,19 +48,19 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 ```
 
 ```text
-Ada: Tag[counter=1, writer=0]
-Bo: Tag[counter=1, writer=1]
-Charlie: Shirley
+Alice: Tag[counter=1, writer=0]
+Bob: Tag[counter=1, writer=1]
+Carol: Shirley
 ```
 
 ## Who gets the next number?
 
-Each cashier asks a majority for the highest counter. Both see zero
+Each registrar asks a majority for the highest counter. Both see zero
 in this run. Each reserves one on a separate disk. The writer number
-breaks the tie. A receipt tells Ada her write took effect. Bo can
-replace the name before Ada even gets her receipt.
+breaks the tie. A receipt tells Alice her write took effect. Bob can
+replace the name before Alice even gets her receipt.
 
-Try calling `shop.drain()` just after Ada starts. Bo now sees a counter
+Try calling `boards.drain()` just after Alice starts. Bob now sees a counter
 of at least one. He has to pick two. Every new number must also exceed
 the last number that writer saved before the crash.
 
@@ -64,6 +69,6 @@ spend the same number on different names. Keep the writer policy fixed
 for the life of the register. To run [the single-writer example](./sign.md),
 use a separate group.
 
-Need to sell the Moon **only** if it still says *Moon*? Put the test
-and the sale in one order at [the till](./two-tills.md). A read followed
-by a write leaves time for the other cashier to get there first.
+What if Alice has permission to replace Gale alone? If she reads Gale
+and then writes Steve, Bob can slip Shirley in between. Put the check
+and the update in [one transaction](./cover.md).

@@ -18,16 +18,16 @@ import org.quorumkit.machine.Codec;
 @NullMarked
 class ExchangeTest {
   private static final Abd SIGN = Abd.singleWriter("sign", 1, 0);
-  private static final byte[] MOON = "Moon".getBytes(UTF_8);
+  private static final byte[] GALE = "Gale".getBytes(UTF_8);
   private static final Codec<byte[]> BYTES = Codec.of(byte[]::clone, byte[]::clone);
 
   @Test
   void reopenOneDiskInTwoLanguages(@TempDir Path directory) throws Exception {
-    var fromJava = List.of(new byte[0], "星".getBytes(UTF_8), new byte[] {0, -1});
-    var fromCpp = List.of(new byte[] {-1, 0, 'A'}, new byte[0], "月".getBytes(UTF_8));
+    var fromJava = List.of(new byte[0], "羽".getBytes(UTF_8), new byte[] {0, -1});
+    var fromCpp = List.of(new byte[] {-1, 0, 'A'}, new byte[0], "鵝".getBytes(UTF_8));
 
     try (var disk = new FileStore(directory);
-        var door = SIGN.create(0, disk, MOON, BYTES)) {
+        var door = SIGN.create(0, disk, GALE, BYTES)) {
       assertEquals(new Tag(0, 0), door.status().local());
       assertThrows(IOException.class, () -> new FileStore(directory));
       exchange(directory, "locked");
@@ -35,7 +35,7 @@ class ExchangeTest {
 
     for (int turn = 0; turn < fromJava.size(); turn++) {
       try (var disk = new FileStore(directory);
-          var door = SIGN.reopen(0, disk, MOON, BYTES)) {
+          var door = SIGN.reopen(0, disk, GALE, BYTES)) {
         var receipt = door.beginWrite(fromJava.get(turn)).written().orElseThrow();
         assertEquals(new Tag(2L * turn + 1, 0), receipt.tag());
         assertEquals(new Request(0, 4L * turn + 1), receipt.request());
@@ -44,7 +44,7 @@ class ExchangeTest {
       exchange(directory, Integer.toString(turn));
 
       try (var disk = new FileStore(directory);
-          var door = SIGN.reopen(0, disk, MOON, BYTES)) {
+          var door = SIGN.reopen(0, disk, GALE, BYTES)) {
         var answer = door.beginRead().read().orElseThrow();
         assertArrayEquals(fromCpp.get(turn), answer.value());
         assertEquals(new Tag(2L * turn + 2, 0), answer.tag());
@@ -61,11 +61,11 @@ class ExchangeTest {
 
     try (var firstDisk = new FileStore(first);
         var secondDisk = new FileStore(second);
-        var a = group.create(0, firstDisk, MOON, BYTES);
-        var b = group.create(1, secondDisk, MOON, BYTES)) {
-      // Both reports see Moon. Each writer gets counter one.
+        var a = group.create(0, firstDisk, GALE, BYTES);
+        var b = group.create(1, secondDisk, GALE, BYTES)) {
+      // Both reports see Gale. Each writer gets counter one.
       var askA = a.beginWrite(new byte[0]);
-      var askB = b.beginWrite("星".getBytes(UTF_8));
+      var askB = b.beginWrite("羽".getBytes(UTF_8));
       var reportA = a.receive(1, packet(askB));
       var reportB = b.receive(0, packet(askA));
       var copyA = a.receive(1, packet(reportB));
@@ -82,8 +82,8 @@ class ExchangeTest {
 
     try (var firstDisk = new FileStore(first);
         var secondDisk = new FileStore(second);
-        var a = group.reopen(0, firstDisk, MOON, BYTES);
-        var b = group.reopen(1, secondDisk, MOON, BYTES)) {
+        var a = group.reopen(0, firstDisk, GALE, BYTES);
+        var b = group.reopen(1, secondDisk, GALE, BYTES)) {
       assertEquals(new Tag(2, 0), a.status().local());
       assertEquals(new Tag(3, 1), b.status().local());
       var late = a.receive(1, Files.readAllBytes(directory.resolve("late-copy")));

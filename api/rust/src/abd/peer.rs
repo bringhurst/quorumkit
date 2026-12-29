@@ -85,17 +85,17 @@ impl Drop for Handle {
 
 impl Handle {
     pub(super) fn open(
-        shop: Options<'_>,
+        config: Options<'_>,
         peer: u64,
         saved: Option<&Image>,
     ) -> Result<(Self, Option<Image>), Error> {
         let group = Group {
-            name: Bytes::borrow(shop.name),
+            name: Bytes::borrow(config.name),
             peer,
-            size: shop.peers,
-            writer: shop.writers.number(shop.peers)?,
-            initial: Bytes::value(shop.initial)?,
-            encoding: Bytes::borrow(shop.encoding),
+            size: config.peers,
+            writer: config.writers.number(config.peers)?,
+            initial: Bytes::value(config.initial)?,
+            encoding: Bytes::borrow(config.encoding),
         };
         let mut handle = ptr::null_mut();
         let mut save = MaybeUninit::uninit();
