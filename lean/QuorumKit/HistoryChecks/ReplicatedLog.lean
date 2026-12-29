@@ -1,5 +1,5 @@
 /-!
-# Did two readers see different sales?
+# Do two readers disagree about the fee book?
 
 Ada brings seven records. Bo brings six. Stop comparing at the end
 of Bo's list. A short list can agree with every entry it covers.

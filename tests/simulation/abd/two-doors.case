@@ -3,8 +3,8 @@ group 2
 write first 0 Steve
 waiting 0 copy
 deliver a 1 first
-deliver sold 0 a
-receipt sold 1
+deliver posted 0 a
+receipt posted 1
 stop 0
 restart 0
 write again 0 Steve

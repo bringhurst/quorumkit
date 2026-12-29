@@ -1,5 +1,5 @@
 /-!
-# Can west commit the sale and east abort it?
+# Can west commit a fee transfer and east abort it?
 
 West has committed. East is still waiting for a reply. This is safe
 if both groups prepared first and east can learn only commit.
