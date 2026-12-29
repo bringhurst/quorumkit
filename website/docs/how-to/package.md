@@ -58,6 +58,9 @@ Look at the `QuorumKit_DIR` line. If it points anywhere outside
 `-DTEST_BRAFT_NODE=ON -DTEST_BRAFT_RPC=ON` and include brpc and protobuf
 prefixes in `CMAKE_PREFIX_PATH`.
 
+[Compare two readings](../storage/readings.md) with the installed command
+or any of the five SDKs. Try a compacted log with its prefix missing.
+
 For BPCon, point `OPENSSL_ROOT_DIR` at the same OpenSSL installation
 for the SDK and the client. One check turns off the provider and expects
 the verifier to stop. If the process loads two copies of `libcrypto`,

@@ -47,11 +47,11 @@ cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
 cargo new --offline --vcs none --bin registry
 mkdir registry/src/bin
-cp quorumkit-*/examples/{one,outages,fees,sign,doors,reopen,route}.rs registry/src/bin/
+cp quorumkit-*/examples/{one,outages,fees,sign,doors,reopen,route,readings}.rs registry/src/bin/
 
 cd registry
 cargo add --offline --path ../quorumkit-*/
-for program in one outages fees doors route; do
+for program in one outages fees doors route readings; do
   cargo run --offline --quiet --bin "${program}" | tee actual.txt
   diff -u "../${program}.text" actual.txt
 done

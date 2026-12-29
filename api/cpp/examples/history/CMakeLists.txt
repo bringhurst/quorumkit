@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.24)
+project(RegistryHistories LANGUAGES CXX)
+
+find_package(QuorumKit CONFIG REQUIRED)
+
+add_executable(readings_cpp readings.cpp)
+target_link_libraries(readings_cpp PRIVATE QuorumKit::History)
