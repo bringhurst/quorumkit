@@ -62,6 +62,12 @@ target_link_libraries(abd_simulation PRIVATE QuorumKit::AbdSimulation)
 add_test(NAME abd_simulation COMMAND abd_simulation)
 set_tests_properties(abd_simulation PROPERTIES LABELS simulation TIMEOUT 60)
 
+add_executable(abd_simulation_cpp cpp/abd/simulation.cpp)
+target_compile_options(abd_simulation_cpp PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(abd_simulation_cpp PRIVATE QuorumKit::AbdSimulation Threads::Threads)
+add_test(NAME abd_simulation_cpp COMMAND abd_simulation_cpp)
+set_tests_properties(abd_simulation_cpp PROPERTIES LABELS simulation TIMEOUT 60)
+
 add_executable(abd_c c/abd/sign.c)
 set_target_properties(abd_c PROPERTIES C_STANDARD 11)
 target_compile_options(abd_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)

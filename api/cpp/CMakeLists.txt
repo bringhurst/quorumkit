@@ -144,6 +144,8 @@ target_link_libraries(quorumkit_cpp PRIVATE QuorumKit::RaftCore $<BUILD_INTERFAC
 include(../../cmake/Exports.cmake)
 add_library(quorumkit_abd_simulation SHARED src/abd/simulation.cpp)
 set_target_properties(quorumkit_abd_simulation PROPERTIES EXPORT_NAME AbdSimulation)
+target_compile_features(quorumkit_abd_simulation INTERFACE cxx_std_20)
+target_include_directories(quorumkit_abd_simulation INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
 target_compile_options(quorumkit_abd_simulation PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(quorumkit_abd_simulation PRIVATE QuorumKit::Abd PUBLIC QuorumKit::AbdC)
 quorumkit_exports(quorumkit_abd_simulation "${CMAKE_CURRENT_SOURCE_DIR}/../c/abd-simulation-abi.txt")
