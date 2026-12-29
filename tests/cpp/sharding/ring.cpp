@@ -71,6 +71,32 @@ void Handoff() {
   }
 }
 
+// Split a full turn. An old route must fail even if the same group gets
+// the same key back at the same term after the merge.
+void SplitAndMerge() {
+  const Row original{{0, 0}, 7, 2};
+  const Row left{{0, uint64_t{1} << 63}, 7, 3};
+  const Row right{{left.range.stop, 0}, 9, 4};
+  const Row parent{{0, 0}, 7, 6};
+  const auto map = Ring::Complete(std::span(&original, 1));
+  const auto halves = map.Split(original, left, right);
+  assert(map.Lookup(UINT64_MAX) == original);
+  assert(halves.Lookup(left.range.stop - 1) == left);
+  assert(halves.Lookup(left.range.stop) == right);
+  assert(halves.Overlaps(original.range) == (std::vector{right, left}));
+
+  const auto moved = halves.Reassign(right, 8, 5);
+  try {
+    moved.Merge(left, right, parent);
+    assert(false);
+  } catch (const std::invalid_argument&) {
+  }
+
+  const auto merged = moved.Merge(left, moved.Lookup(UINT64_MAX).value(), parent);
+  assert(merged.Lookup(0) == parent && merged.Lookup(UINT64_MAX) == parent);
+  assert(!parent.Allows(0, original.AtTerm(90), 90, false));
+}
+
 void Subsets(unsigned count) {
   constexpr auto size = static_cast<unsigned __int128>(1) << 64;
   std::vector<Row> rows;
@@ -129,6 +155,7 @@ void Subsets(unsigned count) {
 int main() {
   Boundaries();
   Handoff();
+  SplitAndMerge();
 
   for (unsigned count = 1; count <= 12; ++count) {
     Subsets(count);
