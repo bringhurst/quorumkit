@@ -87,6 +87,17 @@ std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options
     return {};
   }
 
+  if (options.record_initial_voters && replica->ConfigurationIndex() == 0) {
+    detail::ReplicaState::AppendLimits limits{
+        .entries = 1, .bytes = options.max_bytes_per_append, .voters = options.max_voters_per_append};
+    const auto& voters = replica->LatestVoters();
+    if (!voters.old_peers.empty() ||
+        !limits.TakePayload({.term = 0, .kind = EntryKind::kConfiguration, .voters = voters.peers})) {
+      ec = std::make_error_code(std::errc::invalid_argument);
+      return {};
+    }
+  }
+
   if (startup.prepare) {
     ec = startup.prepare();
     if (ec) {
@@ -246,14 +257,16 @@ std::error_code Driver::StartLeadership() {
 
   // Committing an entry in our term also commits the prefix we inherited.
   // Reads wait until the application has reached this entry.
-  LogPosition noop;
-  if (auto ec = replica_->AppendLocal(EntryKind::kNoOp, {}, noop)) {
+  const bool first = options_.record_initial_voters && replica_->ConfigurationIndex() == 0;
+  const auto kind = first ? EntryKind::kConfiguration : EntryKind::kNoOp;
+  LogPosition barrier;
+  if (auto ec = replica_->AppendLocal(kind, {}, barrier)) {
     stop_error_ = ec;
     outgoing_.clear();
     return ec;
   }
 
-  leader_barrier_ = noop.index;
+  leader_barrier_ = barrier.index;
   return {};
 }
 

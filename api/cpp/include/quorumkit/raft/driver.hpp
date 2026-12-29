@@ -63,6 +63,10 @@ struct DriverOptions {
 
   // Count both voter lists across all configuration entries in a batch.
   std::size_t max_voters_per_append = 1024;
+
+  // Use the initial voter list as the first leader's barrier. A host that
+  // stores its voters in the log can then reopen with an empty list.
+  bool record_initial_voters = false;
 };
 
 struct ReplicaConfig {

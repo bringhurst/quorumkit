@@ -44,6 +44,17 @@ the client about blue?
   `on_shutdown` runs before unlocking. The `Node::shutdown` closure runs after.
   Close nodes before destroying the server.
 
+## Can one voter restart before the first snapshot?
+
+Set `initial_conf` when creating the group. The first leader writes those
+voters in its opening log entry. The application gets
+`on_configuration_committed` when that entry applies. A later restart can
+leave `initial_conf` empty and recover the list from the log or snapshot.
+
+The `quorumkit-first-voter-handoff` test exits after applying the first
+write. It reopens the store with an empty list and commits a second write.
+It checks all four pairs of stock and shim writers and readers.
+
 ## Read the instruments
 
 Once you repeat this with three voters, there's a second explanation

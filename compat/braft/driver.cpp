@@ -178,7 +178,8 @@ std::unique_ptr<Driver> Driver::Open(FollowerOptions replica, DriverOptions opti
       .leader_lease_ms = options.leader_lease_ms,
       .max_append_flights = options.max_append_flights,
       .max_pending_append_entries = options.max_pending_append_entries,
-      .max_voters_per_append = options.max_voters_per_append};
+      .max_voters_per_append = options.max_voters_per_append,
+      .record_initial_voters = options.record_initial_voters};
 
   auto driver = raft::Driver::Open(
       {.group_id = std::move(replica.group_id),

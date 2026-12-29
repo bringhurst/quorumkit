@@ -53,6 +53,7 @@ struct DriverOptions {
   std::shared_ptr<SnapshotBackend> snapshot_backend{};
 
   std::size_t max_voters_per_append = AppendEntriesLimits{}.max_voters;
+  bool record_initial_voters = false;
 
   [[nodiscard]] AppendEntriesLimits AppendLimits() const {
     return {max_entries_per_append, max_bytes_per_append, max_voters_per_append};

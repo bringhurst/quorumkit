@@ -95,12 +95,13 @@ class DataDirectory {
 
 class Server {
  public:
-  explicit Server(const std::function<void(butil::EndPoint)>& before_first_listen = {}) {
+  explicit Server(const std::function<void(butil::EndPoint)>& before_first_listen = {}, butil::EndPoint fixed = {}) {
     brpc::ServerOptions options;
     options.has_builtin_services = false;
     for (int attempt = 0; attempt < 8; ++attempt) {
-      assert(butil::str2endpoint("127.0.0.1:0", &address_) == 0);
-      {
+      address_ = fixed;
+      if (!address_.port) {
+        assert(butil::str2endpoint("127.0.0.1:0", &address_) == 0);
         const butil::fd_guard socket(butil::tcp_listen(address_));
         assert(socket >= 0 && butil::get_local_side(socket, &address_) == 0);
       }

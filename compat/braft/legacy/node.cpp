@@ -243,7 +243,8 @@ class NodeImpl final {
                                         .renew_voter_catchup = true,
                                         .voter_catchup_margin = static_cast<uint32_t>(options.catchup_margin),
                                         .max_append_flights = static_cast<std::size_t>(append_flights),
-                                        .max_pending_append_entries = static_cast<std::size_t>(append_entries)};
+                                        .max_pending_append_entries = static_cast<std::size_t>(append_entries),
+                                        .record_initial_voters = true};
 
     compat::LiveReplica::Callbacks callbacks{
         .apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },
