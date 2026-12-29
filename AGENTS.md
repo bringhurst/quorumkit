@@ -537,9 +537,11 @@ proof connects its rules to the caller's contract.
   `raft.Voters` numbers the peers on both lists together. Pass those
   numbers to `quorumkit_raft_can_lose` in one call. Run `VotersTest`
   with two different names that share the same Java hash code.
-  `raft.SimulatedNetwork` runs several groups on one `Timeline`. Route
-  each packet by group and peer at delivery. Keep delays separate from
-  election seeds. Run `SimulatedNetworkTest` to cut the return path in
+  `raft.SimulatedNetwork` runs several groups on one `Timeline`. The C++
+  clock in `api/cpp/src/raft/simulation/timeline.cpp` orders tickets and
+  checks links at send and delivery. Java looks up each receiver at
+  delivery. Keep delays separate from election seeds. Run
+  `SimulatedNetworkTest` to replay the Java delays and cut the return path in
   one group and restart a peer with a packet still on the wire.
   `paxos.PaxosGroup` opens the same log with `Paxos` counts or `VotingSets`.
   Check `paxos.Header` against `api/cpp/src/paxos/group.cpp` and the native

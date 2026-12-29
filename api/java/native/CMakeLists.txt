@@ -8,8 +8,10 @@ set(BUILD_TESTING OFF)
 option(QUORUMKIT_INSTALL "Install the bridge with the native SDK" ${PROJECT_IS_TOP_LEVEL})
 add_subdirectory(../../.. quorumkit)
 
-# The SWIM binding loads the C API directly from java.library.path.
-set_target_properties(quorumkit_native PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+# Load the detector and simulation APIs directly from java.library.path.
+# A live voter never needs to load the simulator.
+set_target_properties(quorumkit_native quorumkit_raft_simulation PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 add_executable(abd_exchange EXCLUDE_FROM_ALL ../src/test/cpp/abd/exchange.cpp)
 target_compile_options(abd_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
