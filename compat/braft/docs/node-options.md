@@ -4,12 +4,12 @@ sidebar_label: Node flags
 
 # Set the limit to 100. Send 101.
 
-You're watching a follower catch up. You've set a limit of 100 and here
-comes a batch of 101. Did you find a bug?
+The north office is catching up. Alice set a limit of 100. The first
+batch comes in at 101. Should she stop the rollout?
 
-First tell me what you counted. If that's 101 bytes, the last entry
-might have taken you over the target. If it's 101 entries in flight,
-you're looking at a different flag with a different rule.
+Check the unit. If she counted bytes, the last entry can put the
+attachment over its target. If she counted entries in flight, check
+`raft_max_entries_size`.
 
 ## Replication
 
@@ -67,6 +67,8 @@ to stop sending data. `enter_readonly_mode` and `leave_readonly_mode`
 control a local flag. Reopen clears it. A follower reports the flag
 on heartbeats. The leader finishes accepted entries, then stops sending
 new data there. Heartbeats, images, and configuration records continue
-in order. A read-only leader, or one
-without a writable majority on either required side, returns `EREADONLY`
-for new data.
+in order. A read-only leader returns `EREADONLY` for new data. So does
+a leader that lacks a writable majority on either required side.
+
+[Shut down the voter](./stores.md) before moving its log. Who closes
+the store?
