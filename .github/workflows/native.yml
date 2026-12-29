@@ -67,6 +67,15 @@ jobs:
           cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix" -DTEST_BPCON=ON -DTEST_SWIM=ON
           cmake --build consumer-build --parallel
           ctest --test-dir consumer-build --output-on-failure
+      - name: Build and run the C and C++ simulators without Python
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/quorumkit-installed:/sdk:ro" -v "$PWD/tests:/tests:ro" \
+            ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd \
+            bash -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends g++ libssl-dev
+              /tests/install/simulators.sh /sdk
+            '
       - name: Run the Raft fee book and ABD board from the packaged Rust crate
         run: ./api/rust/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
       - name: Run adapter simulations
