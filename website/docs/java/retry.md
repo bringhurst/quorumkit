@@ -26,9 +26,9 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 import java.io.IOException;
 import org.quorumkit.paxos.Paxos;
 import org.quorumkit.paxos.Simulation;
-import org.quorumkit.shop.Till;
-import org.quorumkit.shop.Till.Order;
-import org.quorumkit.shop.Till.Receipt;
+import org.quorumkit.registry.Till;
+import org.quorumkit.registry.Till.Order;
+import org.quorumkit.registry.Till.Receipt;
 
 void main() throws IOException {
   var ada = new Order("Ada", 7, "Steve");
@@ -96,6 +96,6 @@ rule. Each copy carries every order and the balance at the time of sale.
 Ada's $99 after Bo has spent another dollar. See [Ongaro's dissertation,
 section 6.3][clients] for the cost of keeping old answers.
 
-[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Till.java
-[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/TillTest.java
+[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Till.java
+[tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/TillTest.java
 [clients]: https://web.stanford.edu/~ouster/cgi-bin/papers/OngaroPhD.pdf

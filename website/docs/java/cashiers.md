@@ -26,14 +26,14 @@ import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
-import org.quorumkit.shop.ShopNetwork;
-import org.quorumkit.shop.Till;
-import org.quorumkit.shop.Till.Order;
-import org.quorumkit.shop.Till.Receipt;
+import org.quorumkit.registry.RegistryNetwork;
+import org.quorumkit.registry.Till;
+import org.quorumkit.registry.Till.Order;
+import org.quorumkit.registry.Till.Receipt;
 
 void main() throws Exception {
   var shop = Paxos.majority("club", 2);
-  var counter = new ShopNetwork();
+  var counter = new RegistryNetwork();
   var disk = Journal.memory();
   var ada = new Order("Ada", 7, "Steve");
   var bo = new Order("Bo", 3, "Shirley");
@@ -149,6 +149,6 @@ can cost a caller its deadline. To choose when each packet arrives,
 
 [inbox]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/InboxTest.java
 [client]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/paxos/Client.java
-[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/Till.java
-[network]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ShopNetwork.java
+[till]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/Till.java
+[network]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/RegistryNetwork.java
 [test]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/paxos/ClientTest.java

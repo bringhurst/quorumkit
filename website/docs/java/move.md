@@ -29,13 +29,13 @@ import java.util.Set;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.Simulation;
-import org.quorumkit.shop.Placement.Host;
-import org.quorumkit.shop.RaftFleet;
-import org.quorumkit.shop.RaftFleet.Route;
-import org.quorumkit.shop.SpareSlots;
-import org.quorumkit.shop.SpareSlots.Conditions;
-import org.quorumkit.shop.SpareSlots.Spare;
-import org.quorumkit.shop.VoterMove;
+import org.quorumkit.registry.Placement.Host;
+import org.quorumkit.registry.RaftFleet;
+import org.quorumkit.registry.RaftFleet.Route;
+import org.quorumkit.registry.SpareSlots;
+import org.quorumkit.registry.SpareSlots.Conditions;
+import org.quorumkit.registry.SpareSlots.Spare;
+import org.quorumkit.registry.VoterMove;
 
 void main() throws InterruptedException {
   run("sunday");
@@ -139,4 +139,4 @@ learner running after `apply` returns. Charge disk setup and each
 probe to the time left. A slow callback can delay the return. The
 shop checks the clock again before asking Raft for another change.
 
-[move]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/VoterMove.java
+[move]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/VoterMove.java

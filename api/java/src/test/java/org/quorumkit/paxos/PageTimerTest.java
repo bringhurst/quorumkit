@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
-import org.quorumkit.shop.ShopNetwork;
+import org.quorumkit.registry.RegistryNetwork;
 import org.quorumkit.transport.Transport;
 
 @NullMarked
@@ -30,7 +30,7 @@ class PageTimerTest {
   // A sends eight full pages and one last byte. Only a full page takes over 64 KiB on the wire.
   // Changing ballots gives each page a new identity. Lose the first copy of every new identity.
   private static final class Line implements Transport {
-    private final ShopNetwork network = new ShopNetwork();
+    private final RegistryNetwork network = new RegistryNetwork();
     private final Set<ByteBuffer> pages = ConcurrentHashMap.newKeySet();
     private final AtomicInteger repeats = new AtomicInteger();
     private final boolean loseFirstBallot;

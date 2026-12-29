@@ -59,25 +59,26 @@ in [CheckoutDelayTest][delay].
 
 ## Check a peer during the delay
 
-Give [ShopTelemetry][shop] your `OpenTelemetry` instance. Register each
-peer under a stable alias, such as `ShopTelemetry.Peer.COUNTER` or
-`ShopTelemetry.Peer.PRINTER`. Two groups can both call their voter `a`.
+Give [RegistryTelemetry][recorder] your `OpenTelemetry` instance. Call the
+result `recorder`. Register each peer under a stable alias, such as
+`RegistryTelemetry.Peer.COUNTER` or
+`RegistryTelemetry.Peer.PRINTER`. Two groups can both call their voter `a`.
 Each chart needs its own alias. [Follow both voters][groups] through
 an election, a restart and a second election.
 
-- **Raft:** Pass `replica::status` to `shop.observe` after the alias.
+- **Raft:** Pass `replica::status` to `recorder.observe` after the alias.
   One call per collection gives the term, leader flag, apply lag and
   snapshot index. Plot `ExampleApplication.QuorumKit.RaftTerm` by `Peer`
   to [follow an election][election].
-- **Paxos:** Pass `client::inbox` to `shop.observeInbox` after the alias.
+- **Paxos:** Pass `client::inbox` to `recorder.observeInbox` after the alias.
   Plot `ExampleApplication.QuorumKit.QueueDepth` by `Queue`. Can C
   [get a promise][queues] while the slot queue is full?
 
 Close the registration before closing its peer or reusing its alias.
 A collection already underway can finish with its last observation.
 
-For a trace, wrap the call with `shop.trace("shop.sell", () -> replica.submit("Steve"))`.
-For coordination, pass `shop.traceExchanges(endpoint)` to `Coordination.connect`.
+Trace a $3 fee with `recorder.trace("registry.charge", () -> replica.submit(3L))`.
+For coordination, pass `recorder.traceExchanges(endpoint)` to `Coordination.connect`.
 Keep names fixed. Leave order IDs, commands, replies and exception
 messages out of telemetry. A failed span records the caller's experience.
 The order can still commit.
@@ -87,19 +88,19 @@ The order can still commit.
 From `api/java/` with the [Java build tools](./first-order.md#open-for-business):
 
 ```sh
-./gradlew test --tests org.quorumkit.shop.CheckoutMetricsTest \
-  --tests org.quorumkit.shop.HostMetricsTest \
-  --tests org.quorumkit.shop.CheckoutDelayTest \
-  --tests org.quorumkit.shop.ShopTelemetryTest
+./gradlew test --tests org.quorumkit.registry.CheckoutMetricsTest \
+  --tests org.quorumkit.registry.HostMetricsTest \
+  --tests org.quorumkit.registry.CheckoutDelayTest \
+  --tests org.quorumkit.registry.RegistryTelemetryTest
 ```
 
 The tests read the instruments in memory. Try [stopping the exporter][stall].
 Which count tells you that the chart missed a save?
 
-[calls]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/CheckoutMetrics.java
-[host]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/HostMetrics.java
-[delay]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/CheckoutDelayTest.java
-[shop]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/ShopTelemetry.java
+[calls]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/CheckoutMetrics.java
+[host]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/HostMetrics.java
+[delay]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/CheckoutDelayTest.java
+[recorder]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/RegistryTelemetry.java
 [table]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#what-goes-on-the-same-chart
 [thirteen]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#did-ada-pay-twice
 [slow]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#where-did-adas-second-go

@@ -54,11 +54,11 @@ The C++ till accepts one ticket. The Java till keys each ticket by
 customer and number.
 
 Compare [the C++ caller](observe_checkout.cpp) with
-[the Java caller](../../../java/src/test/java/org/quorumkit/shop/CheckoutMetricsTest.java).
+[the Java caller](../../../java/src/test/java/org/quorumkit/registry/CheckoutMetricsTest.java).
 Both in-memory readers sort the measurements and check every row in
 [calls.txt](calls.txt). Read a row as name, unit, labels and count.
 A histogram ends with the sum in seconds. Run the Java check from
-`api/java/` with `./gradlew test --tests org.quorumkit.shop.CheckoutMetricsTest`.
+`api/java/` with `./gradlew test --tests org.quorumkit.registry.CheckoutMetricsTest`.
 
 ## Did B write the vote twice?
 
@@ -91,7 +91,7 @@ eight. Read [stalled.txt](stalled.txt) as totals across both runs.
 A gap in the samples makes the other counts incomplete.
 
 [The C++ shop](observe_io.cpp) and
-[the Java shop](../../../java/src/test/java/org/quorumkit/shop/HostMetricsTest.java)
+[the Java host](../../../java/src/test/java/org/quorumkit/registry/HostMetricsTest.java)
 repeat each schedule with observation off. They check the order and
 bytes of every packet and save, the receipt at the sign and the slot
 both tills apply. Only the test keeps the bytes. Give each owner a
@@ -124,8 +124,8 @@ and an acknowledgment at 67 each. That's 565 bytes including the two
 dropped offers. The two journals each get one 131-byte vote.
 
 Both readers check [these seven lines](slow.txt). Run the
-[Java checkout](../../../java/src/test/java/org/quorumkit/shop/CheckoutDelayTest.java)
-from `api/java/` with `./gradlew test --tests org.quorumkit.shop.CheckoutDelayTest`.
+[Java checkout](../../../java/src/test/java/org/quorumkit/registry/CheckoutDelayTest.java)
+from `api/java/` with `./gradlew test --tests org.quorumkit.registry.CheckoutDelayTest`.
 Ada still has her ticket and the till's answer. Try printing again
 with the same ticket. The tray holds one receipt and the balance
 stays at $99. Only the shop can check the tray.
@@ -135,9 +135,9 @@ stays at $99. Only the shop can check the tray.
 Start each name with `ExampleApplication.QuorumKit.`. Use your service
 name in place of `ExampleApplication` and separate deployments at the
 collector. Compare calls in [C++](checkout_metrics.hpp) and
-[Java](../../../java/examples/org/quorumkit/shop/CheckoutMetrics.java).
+[Java](../../../java/examples/org/quorumkit/registry/CheckoutMetrics.java).
 Compare packets and saves in [C++](host_metrics.hpp) and
-[Java](../../../java/examples/org/quorumkit/shop/HostMetrics.java).
+[Java](../../../java/examples/org/quorumkit/registry/HostMetrics.java).
 See the [two input queues](#can-c-get-a-promise) for `QueueDepth`.
 
 | Name | Instrument | Unit | Start and stop | Labels | Lifetime |
@@ -196,7 +196,7 @@ and B answers the repeats. The till sees Steve once. [Both queues](backlog.txt)
 [drain to zero](drained.txt).
 
 The [C++ host](observe_inbox.cpp) takes a copy of both sizes on the
-owner thread. The [Java reader](../../../java/examples/org/quorumkit/shop/ShopTelemetry.java)
+owner thread. The [Java reader](../../../java/examples/org/quorumkit/registry/RegistryTelemetry.java)
 takes one `client.inbox()` view under the queue lock. The Java test
 offers one more decision than B has room for. That refusal adds
 nothing to the depth. Two aliases and two queues give at most four
@@ -221,7 +221,7 @@ term changes the value on the same line.
 Each collection reads one copy of the owner's view. A gauge reports
 that instant. It starts over with the next sample, including the first
 one after a restart. [C++](observe_replica.cpp) takes a copy after the
-election. [Java](../../../java/examples/org/quorumkit/shop/ShopTelemetry.java)
+election. [Java](../../../java/examples/org/quorumkit/registry/RegistryTelemetry.java)
 reads the latest copy the replica published. Use one reporter per shop.
 It has room for two aliases, `counter` and `printer`. Each gauge has
 at most two series.
@@ -261,7 +261,7 @@ Follow `RaftTerm` and `RaftIsLeader` through three collections:
 3. Reopen the counter from its disk. [It wins in term 2](reopened.txt).
    The printer still leads in term 1.
 
-[The Java test](../../../java/src/test/java/org/quorumkit/shop/ShopTelemetryTest.java)
+[The Java test](../../../java/src/test/java/org/quorumkit/registry/RegistryTelemetryTest.java)
 checks the same rows. Close both charts. The next collection has no
 readings. The shop still owns the meter.
 

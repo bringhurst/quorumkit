@@ -18,7 +18,7 @@ from `api/java/` with the [Java build tools](./first-order.md#open-for-business)
 
 ```sh
 ./gradlew test -Pswim=true \
-  --tests org.quorumkit.shop.HintTest --tests org.quorumkit.shop.ProbeTest
+  --tests org.quorumkit.registry.HintTest --tests org.quorumkit.registry.ProbeTest
 ```
 
 Each case runs in one JVM on a virtual clock. The launcher gives each
@@ -46,7 +46,7 @@ The data links work both ways. At 20 ms A and C each queue a data
 packet for the other. C gets A's packet at 21 ms. A gets C's at 26 ms.
 Only C suspected its destination when it queued the packet.
 
-[ShopLinks][links] uses the same rule for scripted observations and
+[ProbeLinks][links] uses the same rule for scripted observations and
 real probes. It ignores future reports and reports older than the
 last one on that link. Repeated suspicions get one 100 ms window,
 starting at the first observation. Then packets go out at once.
@@ -123,7 +123,7 @@ to retire C or reuse its disk. To move a voter, [check the group's
 membership](./membership.md) and [plan the drain](./window.md).
 What if [C loses power](./power-cut.md) before you can start?
 
-[hints]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/HintTest.java
-[printer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/ProbeTest.java
-[links]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/ShopLinks.java
-[network]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/shop/ProbeNetwork.java
+[hints]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/HintTest.java
+[printer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/ProbeTest.java
+[links]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/ProbeLinks.java
+[network]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/ProbeNetwork.java

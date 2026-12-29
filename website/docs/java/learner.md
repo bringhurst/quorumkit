@@ -33,15 +33,15 @@ import java.util.Set;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.Raft;
-import org.quorumkit.shop.LearnerDisk;
-import org.quorumkit.shop.LocalRoutes;
-import org.quorumkit.shop.Placement.Host;
-import org.quorumkit.shop.RaftFleet;
-import org.quorumkit.shop.RaftFleet.Route;
-import org.quorumkit.shop.SpareSlots;
-import org.quorumkit.shop.SpareSlots.Conditions;
-import org.quorumkit.shop.SpareSlots.Held;
-import org.quorumkit.shop.SpareSlots.Spare;
+import org.quorumkit.registry.LearnerDisk;
+import org.quorumkit.registry.LocalRoutes;
+import org.quorumkit.registry.Placement.Host;
+import org.quorumkit.registry.RaftFleet;
+import org.quorumkit.registry.RaftFleet.Route;
+import org.quorumkit.registry.SpareSlots;
+import org.quorumkit.registry.SpareSlots.Conditions;
+import org.quorumkit.registry.SpareSlots.Held;
+import org.quorumkit.registry.SpareSlots.Spare;
 
 void main(String[] args) throws Exception {
   var home = Path.of(args[0]);
@@ -139,5 +139,5 @@ The directory already exists. Stop on a missing or damaged store, an
 unfinished first start or a different owner. Keep the files for
 inspection. Never create an empty replacement for the same peer.
 
-[disk]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/LearnerDisk.java
-[routes]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/shop/LocalRoutes.java
+[disk]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/LearnerDisk.java
+[routes]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/LocalRoutes.java

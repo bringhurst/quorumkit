@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
-import org.quorumkit.shop.ShopNetwork;
+import org.quorumkit.registry.RegistryNetwork;
 
 /// AD loses power. Can B and E still sell a name? Try the outage on either side of prepare.
 @NullMarked
@@ -138,7 +138,7 @@ class VotingSetsTest {
 
   @Test
   void aWholeColumnCannotTakeOver() throws Exception {
-    var wire = new ShopNetwork();
+    var wire = new RegistryNetwork();
     var disk = Journal.memory();
     try (var b = GRID.createClient(1, disk, TILL, wire);
         var e = GRID.createClient(4, Journal.memory(), TILL, wire)) {
