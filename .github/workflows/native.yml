@@ -27,7 +27,7 @@ jobs:
       - run: .github/install-lean.sh
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler python3-venv
+          sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler python3
       - run: ./test.sh
       - name: Save a failed Paxos schedule
         if: failure()
@@ -37,8 +37,11 @@ jobs:
           path: .lake/build/smoke-cmake/**/*.replay
           include-hidden-files: true
           if-no-files-found: ignore
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
       - name: Check storage histories
-        run: python3 -B -m unittest discover -s tests/simulation/storage
+        run: uv run --locked pytest tests/simulation/storage
       - name: Measure SWIM delays and replay the schedules
         run: |
           python3 tests/simulation/swim/measure.py --record swim.replay

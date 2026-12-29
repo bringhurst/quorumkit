@@ -128,7 +128,8 @@ synthetic measurements. Keep the tape out of application telemetry.
 
 ## Change one fact
 
-Run `python3 -B tests/simulation/storage/test_shop.py`. The
+Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to run
+`uv run --locked pytest tests/simulation/storage/test_shop.py`. The
 [tests](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_shop.py)
 duplicate Bo's reply and delay Ada's until after retirement. Both pass.
 Give Bo offset zero on retry. Ticks 42 and 93 now disagree. Move Ada's

@@ -1,7 +1,6 @@
-"""Can either ranking find an assignment exactly when one exists?"""
+"""Does each ranking find an assignment exactly when one exists?"""
 
 import itertools
-import unittest
 
 from search import run
 
@@ -25,33 +24,31 @@ def placements(present, full, down, racks, zones):
     }
 
 
-class StoreTest(unittest.TestCase):
-    def test_inventory(self):
-        cases = {(mask, 0, 0) for mask in range(64)}
-        cases.update(itertools.product([63], range(64), range(32)))
-        missing = {
-            (*case, *policy) for case in cases for policy in [(1, 1), (3, 2), (3, 3)]
-        }
-        differences = 0
+def test_inventory():
+    cases = {(mask, 0, 0) for mask in range(64)}
+    cases.update(itertools.product([63], range(64), range(32)))
+    missing = {
+        (*case, *policy)
+        for case in cases
+        for policy in [(1, 1), (3, 2), (3, 3)]
+    }
+    differences = 0
 
-        for line in run("Stores.lean", []):
-            *inputs, random, weighted = line.split()
-            case = tuple(map(int, inputs))
-            self.assertIn(case, missing)
-            missing.remove(case)
-            possible = placements(*case)
-            for answer in (random, weighted):
-                if answer == "-":
-                    self.assertFalse(possible, line)
-                else:
-                    self.assertIn(
-                        tuple(sorted(map(int, answer.split(",")))), possible, line
-                    )
-            differences += random != weighted
+    for line in run("Stores.lean", []):
+        *inputs, random, weighted = line.split()
+        case = tuple(map(int, inputs))
+        assert case in missing
+        missing.remove(case)
+        possible = placements(*case)
 
-        self.assertFalse(missing)
-        self.assertGreater(differences, 0)
+        for answer in (random, weighted):
+            if answer == "-":
+                assert not possible, line
+            else:
+                assert (
+                    tuple(sorted(map(int, answer.split(",")))) in possible
+                ), line
+        differences += random != weighted
 
-
-if __name__ == "__main__":
-    unittest.main()
+    assert not missing
+    assert differences > 0

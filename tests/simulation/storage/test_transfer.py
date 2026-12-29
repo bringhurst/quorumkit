@@ -1,13 +1,15 @@
 """Race adjacent edits, then count writers on every key after each save."""
 
-import unittest
 from dataclasses import dataclass, replace
 
+import pytest
 from search import ROOT, explore, run
 
 MODEL = ROOT / "lean/examples/sharding/Transfer.lean"
 SAVES = (
-    ("freeze", "seal", "copy") + ("prepare",) * 5 + ("decide", "publish", "activate")
+    ("freeze", "seal", "copy")
+    + ("prepare",) * 5
+    + ("decide", "publish", "activate")
 )
 IDS = {"split": 41, "merge": 42}
 
@@ -62,7 +64,9 @@ def owners(events):
             changed = False
             original = 10
 
-        group, generation = (target, 2) if changed and published else (original, 1)
+        group, generation = (
+            (target, 2) if changed and published else (original, 1)
+        )
         yield group, generation, not (paused and changed)
 
 
@@ -90,45 +94,40 @@ def observe(line):
     )
 
 
-class TransferTest(unittest.TestCase):
-    def test_each_save(self):
-        search = explore(Race(), choices)
-        print(f"neighbors: {search}")
-        requests = [" ".join(("current", *events)) for events in search.paths]
-        answers = run(MODEL, requests, "--replay")
-        for events, line in zip(search.paths, answers, strict=True):
-            operation = next((IDS[event] for event in events if event in IDS), 0)
-            expected = (
-                int("publish" in events),
-                operation,
-                int(bool(operation)),
-                events.count("prepare"),
-                str("decide" in events).lower(),
-                list(owners(events)),
-            )
-            self.assertEqual(observe(line), expected, events)
-
-    def test_serving_on_intent(self):
-        initial, both = run(MODEL, ["early", "early split"], "--replay")
-        self.assertEqual(observe(initial)[-1], list(owners(())))
-        with self.assertRaisesRegex(ValueError, "overlap at key 12"):
-            observe(both)
-
-    def test_missing_prepare(self):
-        events = [
-            "split",
-            "freeze",
-            "seal",
-            "copy",
-            *(4 * ["prepare"]),
-            "decide",
-            "publish",
-        ]
-        [answer] = run(MODEL, [" ".join(["current", *events])], "--replay")
-        self.assertEqual(
-            observe(answer), (0, 41, 1, 4, "false", list(owners(events[:-2])))
+def test_each_save():
+    search = explore(Race(), choices)
+    print(f"neighbors: {search}")
+    requests = [" ".join(("current", *events)) for events in search.paths]
+    answers = run(MODEL, requests, "--replay")
+    for events, line in zip(search.paths, answers, strict=True):
+        operation = next((IDS[event] for event in events if event in IDS), 0)
+        expected = (
+            int("publish" in events),
+            operation,
+            int(bool(operation)),
+            events.count("prepare"),
+            str("decide" in events).lower(),
+            list(owners(events)),
         )
+        assert observe(line) == expected, events
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_serving_on_intent():
+    initial, both = run(MODEL, ["early", "early split"], "--replay")
+    assert observe(initial)[-1] == list(owners(()))
+    with pytest.raises(ValueError, match="overlap at key 12"):
+        observe(both)
+
+
+def test_missing_prepare():
+    events = [
+        "split",
+        "freeze",
+        "seal",
+        "copy",
+        *(4 * ["prepare"]),
+        "decide",
+        "publish",
+    ]
+    [answer] = run(MODEL, [" ".join(["current", *events])], "--replay")
+    assert observe(answer) == (0, 41, 1, 4, "false", list(owners(events[:-2])))

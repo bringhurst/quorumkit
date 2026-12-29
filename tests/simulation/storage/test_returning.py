@@ -1,7 +1,5 @@
 """Which late message can remove D after the address change?"""
 
-import unittest
-
 from search import ROOT, compare, explore, run
 
 EXAMPLE = ROOT / "lean/examples/segmented-log/Returning.lean"
@@ -29,27 +27,22 @@ def expected(events, by_address):
     return f"old arrival: {str(old).lower()}, old inventory: false, copies: {saved}"
 
 
-class ReturningTest(unittest.TestCase):
-    def test_late_messages(self):
-        search = explore(EVENTS, choices)
-        print(f"returning: {search}")
-        good = [expected(path, False) for path in search.paths]
+def test_late_messages():
+    search = explore(EVENTS, choices)
+    print(f"returning: {search}")
+    good = [expected(path, False) for path in search.paths]
 
-        for mode in ("id", "address"):
-            requests = [" ".join((mode, *path)) for path in search.paths]
-            actual = run(EXAMPLE, requests, "--replay")
-            if mode == "id":
-                compare(good, actual)
-                continue
+    for mode in ("id", "address"):
+        requests = [" ".join((mode, *path)) for path in search.paths]
+        actual = run(EXAMPLE, requests, "--replay")
+        if mode == "id":
+            compare(good, actual)
+            continue
 
-            compare([expected(path, True) for path in search.paths], actual)
-            failures = [
-                request
-                for request, want, got in zip(requests, good, actual, strict=True)
-                if want != got
-            ]
-            self.assertEqual(failures[0], "address delete")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        compare([expected(path, True) for path in search.paths], actual)
+        failures = [
+            request
+            for request, want, got in zip(requests, good, actual, strict=True)
+            if want != got
+        ]
+        assert failures[0] == "address delete"

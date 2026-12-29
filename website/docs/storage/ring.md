@@ -130,7 +130,8 @@ in that order. How could the last one get back to the start?
 [RangeMap.covers](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Map.lean)
 uses that argument. `outside_split` checks the other rows.
 
-Run `python3 -B tests/simulation/storage/test_arcs.py` after the build.
+After the build, use [uv](https://docs.astral.sh/uv/getting-started/installation/)
+to run `uv run --locked pytest tests/simulation/storage/test_arcs.py`.
 The test walks all 256 arcs on the 16-key ring and compares all 65,536
 ordered pairs. It also walks a two-key ring and checks seven endpoints
 on a 64-bit ring, including the largest key and zero.

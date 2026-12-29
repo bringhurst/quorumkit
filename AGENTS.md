@@ -23,6 +23,16 @@ Reject unknown formats. Never reset an existing voter after a failed
 reopen. Preserve stock braft interoperability. Keep Apache ZooKeeper
 checks local to Zab and stock etcd checks local to Raft.
 
+## Python
+
+Use pytest for every Python test. Run it with `uv run --locked pytest`.
+Use `tmp_path` for test files and `monkeypatch` for changes to shared state.
+Check the wheel with `./api/python/test.sh` and the SDK library directory.
+
+Use dataclasses for records. Use dictionaries to look them up by key.
+Keep related fields together. If a type is hard to read, simplify the data
+or the function. Fix warnings at the source.
+
 ## Lean proofs
 
 Prove every step. Never use `sorry`, `admit`, `sorryAx` or any other
@@ -143,7 +153,7 @@ proof connects its rules to the caller's contract.
   Check a [slow stream](website/docs/storage/stream.md) through a reconnect.
   [Race neighboring edits](website/docs/storage/transfer.md) with one
   restart. Keep the map decision and the application logs separate.
-  After `./test.sh`, run `python3 -B -m unittest discover -s tests/simulation/storage`.
+  After `./test.sh`, run `uv run --locked pytest tests/simulation/storage`.
 - `lean/QuorumKit/SWIM/Probe.lean` asks a neighbor to try a silent
   printer. [Run the probe](website/docs/swim/index.md) with the last
   reply missing. `SWIM/History.lean` checks which timer and sender can

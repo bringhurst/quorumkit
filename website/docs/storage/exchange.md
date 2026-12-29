@@ -57,7 +57,8 @@ conflict over a route or permission to remove a copy.
 
 ## Does an old delete follow the address?
 
-Run `python3 -B tests/simulation/storage/test_returning.py` after `./test.sh`.
+After `./test.sh`, use [uv](https://docs.astral.sh/uv/getting-started/installation/)
+to run `uv run --locked pytest tests/simulation/storage/test_returning.py`.
 [Give node 11 the address of node 10](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/segmented-log/Returning.lean).
 The [directory](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Inventory.lean)
 knows the two sealed records. Repair the short copy, trim the extra

@@ -7,7 +7,6 @@ keys between consecutive endpoints covers every change of owner.
 
 import itertools
 import subprocess
-import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,43 +27,52 @@ def halves(start, cut, end):
     return f"{start}:{cut}:{cut}:{end}"
 
 
-class ArcTest(unittest.TestCase):
+class TestArc:
     def check_ring(self, lines, size, keys):
         arcs = list(itertools.product(keys, repeat=2))
         sets = {arc: walk(keys, *arc) for arc in arcs}
 
         for start, end in arcs:
-            header, first, last, width, hits, half, pairs, *cuts = next(lines).split()
-            self.assertEqual((int(header), int(first), int(last)), (size, start, end))
+            header, first, last, width, hits, half, pairs, *cuts = next(
+                lines
+            ).split()
+            assert (int(header), int(first), int(last)) == (size, start, end)
 
             expected = sets[start, end]
             count = (end - start) % size or size
-            self.assertEqual(int(width), count)
-            self.assertEqual(
-                hits, "".join("1" if key in expected else "0" for key in keys)
+            assert int(width) == count
+            assert hits == "".join(
+                "1" if key in expected else "0" for key in keys
             )
 
             mid = (start + count // 2) % size
-            self.assertEqual(half, "-" if count % 2 else halves(start, mid, end))
-            self.assertEqual(len(cuts), len(keys))
+            assert half == ("-" if count % 2 else halves(start, mid, end))
+            assert len(cuts) == len(keys)
             for key, result in zip(keys, cuts, strict=True):
                 if key in expected and key != start:
-                    self.assertEqual(result, halves(start, key, end))
+                    assert result == halves(start, key, end)
                 else:
-                    self.assertEqual(result, "-")
+                    assert result == "-"
 
-            self.assertEqual(len(pairs), len(arcs))
+            assert len(pairs) == len(arcs)
             for other, flags in zip(arcs, pairs, strict=True):
                 shared = expected & sets[other]
                 subset = expected <= sets[other]
                 adjacent = not shared and end == other[0]
                 bits = int(bool(shared)) + 2 * subset + 4 * adjacent
-                self.assertEqual(flags, str(bits), (size, start, end, other))
+                assert flags == str(bits), (size, start, end, other)
 
     def test_all_endpoints(self):
         program = Path(__file__).with_name("Arcs.lean").resolve()
         run = subprocess.run(
-            ["lake", "env", "lean", "-DwarningAsError=true", "--run", str(program)],
+            [
+                "lake",
+                "env",
+                "lean",
+                "-DwarningAsError=true",
+                "--run",
+                str(program),
+            ],
             check=True,
             text=True,
             stdout=subprocess.PIPE,
@@ -75,17 +83,13 @@ class ArcTest(unittest.TestCase):
         self.check_ring(lines, 2, list(range(2)))
         self.check_ring(lines, 16, list(range(16)))
         self.check_ring(lines, WIDE, EDGES)
-        self.assertIsNone(next(lines, None))
+        assert next(lines, None) is None
 
     def test_closed_end(self):
         keys = [0, 1]
         first = walk(keys, 0, 1)
         second = walk(keys, 1, 0)
-        self.assertFalse(first & second)
+        assert not first & second
 
         first.add(1)
-        self.assertEqual(first & second, {1})
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert first & second == {1}

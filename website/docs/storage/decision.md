@@ -44,11 +44,12 @@ Run [the three protocols](https://github.com/bringhurst/quorumkit/blob/master/le
 with `--trace` to see each message, save and crash. The
 [observer](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_decision.py)
 checks each notice against the saved votes and quorum replies. Remove
-any acceptor's save and the next reply fails the check.
+any acceptor's save and the next reply fails the check. Install
+[uv](https://docs.astral.sh/uv/getting-started/installation/) to run pytest.
 
 ```sh
 lake build QuorumKit.AtomicCommit.History QuorumKit.Paxos
-python3 -B tests/simulation/storage/test_decision.py
+uv run --locked pytest tests/simulation/storage/test_decision.py
 lake env lean --run lean/examples/atomic-commit/Decision.lean
 ```
 

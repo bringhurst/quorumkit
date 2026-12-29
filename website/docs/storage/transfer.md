@@ -60,7 +60,8 @@ in the current term. `-` pauses the range.
    delete also needs [proof of the remaining copies](exchange.md).
 
 [Try the race](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_transfer.py)
-with `python3 -B tests/simulation/storage/test_transfer.py`. Start with
+with `uv run --locked pytest tests/simulation/storage/test_transfer.py`.
+[uv](https://docs.astral.sh/uv/getting-started/installation/) installs pytest. Start with
 empty journals, map version 0 and all four grants. Deliver the other
 request at any cut, restart once, try one late abort and repeat the
 activation. Check every key after each step. The search visits 202
