@@ -16,11 +16,11 @@
 #include <utility>
 #include <vector>
 
-namespace shop {
+namespace registry {
 
 // Can Java and C++ plot the same measurements? Sort the points by name
 // and labels. Print the value for a gauge, the total for a counter and
-// the count and sum for a histogram. Compare with the shop's prediction.
+// the count and sum for a histogram. Compare with the prediction for this run.
 namespace sdk = opentelemetry::sdk::metrics;
 
 class Reader final : public sdk::MetricReader {
@@ -114,4 +114,4 @@ class Reader final : public sdk::MetricReader {
   bool OnShutDown(std::chrono::microseconds) noexcept override { return true; }
 };
 
-}  // namespace shop
+}  // namespace registry

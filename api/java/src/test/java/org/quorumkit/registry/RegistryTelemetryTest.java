@@ -46,7 +46,7 @@ class RegistryTelemetryTest {
   @RegisterExtension
   static final OpenTelemetryExtension telemetry = OpenTelemetryExtension.create();
 
-  private static final StateMachine<Long, Long, Long> ORDERS =
+  private static final StateMachine<Long, Long, Long> TOTAL =
       StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
 
   private final RegistryTelemetry recorder = new RegistryTelemetry(telemetry.getOpenTelemetry());
@@ -54,7 +54,7 @@ class RegistryTelemetryTest {
   @Test
   void oneRegistrationFollowsTheElectionAndStopsWithTheReplica() throws InterruptedException {
     var labels = Attributes.of(AttributeKey.stringKey("Peer"), "counter");
-    try (var cluster = Simulation.group("orders").voters("a").open(ORDERS)) {
+    try (var cluster = Simulation.group("fees").voters("a").open(TOTAL)) {
       var peer = cluster.peer("a");
       try (var registration = recorder.observe(Peer.COUNTER, peer::status)) {
         assertEquals(
@@ -104,7 +104,7 @@ class RegistryTelemetryTest {
     var peer = AttributeKey.stringKey("Peer");
     var labels = Set.of(Attributes.of(peer, "counter"), Attributes.of(peer, "printer"));
 
-    try (var cluster = Simulation.group("orders").voters("a", "b").open(ORDERS);
+    try (var cluster = Simulation.group("fees").voters("a", "b").open(TOTAL);
         var counter = recorder.observe(Peer.COUNTER, cluster.peer("a")::status);
         var printer = recorder.observe(Peer.PRINTER, cluster.peer("b")::status)) {
       var metrics = telemetry.getMetrics();
@@ -121,21 +121,21 @@ class RegistryTelemetryTest {
 
   @Test
   void twoGroupsCanBothCallTheirVoterA() throws IOException {
-    try (var orders = Simulation.group("orders").voters("a").open(ORDERS);
-        var gifts = Simulation.group("gifts").voters("a").open(ORDERS);
-        var printer = recorder.observe(Peer.PRINTER, gifts.peer("a")::status)) {
-      var first = orders.awaitLeader();
+    try (var fees = Simulation.group("fees").voters("a").open(TOTAL);
+        var prints = Simulation.group("prints").voters("a").open(TOTAL);
+        var printer = recorder.observe(Peer.PRINTER, prints.peer("a")::status)) {
+      var first = fees.awaitLeader();
       try (var counter = recorder.observe(Peer.COUNTER, first::status)) {
         MetricReader.check(telemetry.getMetrics(), "/groups.txt");
       }
 
-      orders.crash(first);
-      gifts.awaitLeader();
+      fees.crash(first);
+      prints.awaitLeader();
       MetricReader.check(telemetry.getMetrics(), "/printer.txt");
 
-      var back = orders.restart("a");
+      var back = fees.restart("a");
       try (var counter = recorder.observe(Peer.COUNTER, back::status)) {
-        orders.awaitLeader();
+        fees.awaitLeader();
         MetricReader.check(telemetry.getMetrics(), "/reopened.txt");
       }
     }
@@ -184,11 +184,11 @@ class RegistryTelemetryTest {
     var captured = new CompletableFuture<Status>();
     var resume = new CompletableFuture<Boolean>();
 
-    try (var orders = Simulation.group("orders").voters("a").open(ORDERS);
-        var gifts = Simulation.group("gifts").voters("a").open(ORDERS);
+    try (var fees = Simulation.group("fees").voters("a").open(TOTAL);
+        var prints = Simulation.group("prints").voters("a").open(TOTAL);
         var readers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var a = orders.peer("a");
-      var b = gifts.peer("a");
+      var a = fees.peer("a");
+      var b = prints.peer("a");
       var counter =
           recorder.observe(
               Peer.COUNTER,
@@ -205,8 +205,8 @@ class RegistryTelemetryTest {
         var collection = readers.submit(telemetry::getMetrics);
         try {
           assertEquals(Status.Role.FOLLOWER, captured.get(5, TimeUnit.SECONDS).role());
-          assertEquals(3, orders.awaitLeader().submit(3L));
-          assertEquals(4, gifts.awaitLeader().submit(4L));
+          assertEquals(3, fees.awaitLeader().submit(3L));
+          assertEquals(4, prints.awaitLeader().submit(4L));
           readers.submit(counter::close).get(5, TimeUnit.SECONDS);
         } finally {
           resume.complete(true);
@@ -249,21 +249,21 @@ class RegistryTelemetryTest {
   void aPacketAtTheTillHasAlreadyLeftTheQueue() throws Exception {
     var applying = new CompletableFuture<String>();
     var resume = new CompletableFuture<Boolean>();
-    var sales = new AtomicInteger();
+    var charges = new AtomicInteger();
     var slow =
         StateMachine.returningNewState(
-            "Moon",
+            "Gale",
             Codec.utf8(),
             (old, name) -> {
-              sales.incrementAndGet();
+              charges.incrementAndGet();
               applying.complete(name);
               resume.join();
               return name;
             });
 
-    var group = Paxos.majority("orders", 3);
+    var group = Paxos.majority("fees", 3);
     var network = new RegistryNetwork();
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
+    var names = StateMachine.returningNewState("Gale", Codec.utf8(), (old, name) -> name);
     var replies = new ArrayBlockingQueue<byte[]>(513);
     var takeover = new ArrayBlockingQueue<byte[]>(1);
     var copies = new AtomicInteger();
@@ -271,8 +271,8 @@ class RegistryTelemetryTest {
     try (var a = group.create(0, Journal.memory(), names);
         var b = group.createClient(1, Journal.memory(), slow, network);
         var c = group.create(2, Journal.memory(), names);
-        var atA = network.bind("orders", 0, (sender, packet) -> replies.offer(packet.clone()));
-        var atC = network.bind("orders", 2, (sender, packet) -> takeover.offer(packet.clone()));
+        var atA = network.bind("fees", 0, (sender, packet) -> replies.offer(packet.clone()));
+        var atC = network.bind("fees", 2, (sender, packet) -> takeover.offer(packet.clone()));
         var gauge =
             recorder.observeInbox(
                 Peer.COUNTER,
@@ -288,15 +288,15 @@ class RegistryTelemetryTest {
       var decision = to(1, a.receive(2, to(0, vote)));
 
       try {
-        network.send("orders", 0, 1, decision);
+        network.send("fees", 0, 1, decision);
         assertEquals("Steve", applying.get(5, TimeUnit.SECONDS));
 
         // One offer misses the queue. C can still ask for a promise.
         for (int i = 0; i < 513; ++i) {
-          network.send("orders", 0, 1, decision);
+          network.send("fees", 0, 1, decision);
         }
 
-        network.send("orders", 2, 1, to(1, c.prepare()));
+        network.send("fees", 2, 1, to(1, c.prepare()));
         assertEquals(1, b.inbox().slots().refused());
 
         MetricReader.check(telemetry.getMetrics(), "/backlog.txt");
@@ -313,7 +313,7 @@ class RegistryTelemetryTest {
         assertArrayEquals(heard, replies.take());
       }
 
-      assertEquals(1, sales.get());
+      assertEquals(1, charges.get());
       MetricReader.check(telemetry.getMetrics(), "/drained.txt");
       assertEquals(2, copies.get());
     }
@@ -323,7 +323,7 @@ class RegistryTelemetryTest {
 
   @Test
   void anUncertainWriteEndsOneSpanAndStillReachesTheCaller() {
-    try (var cluster = Simulation.group("orders").voters("a", "b", "c").seed(42).open(ORDERS)) {
+    try (var cluster = Simulation.group("fees").voters("a", "b", "c").seed(42).open(TOTAL)) {
       var leader = cluster.awaitLeader();
       cluster.isolate(leader.localPeer());
 
@@ -336,8 +336,8 @@ class RegistryTelemetryTest {
   }
 
   @Test
-  void sessionCallsKeepTheParentSpanAndLeaveTheOrderPrivate() throws InterruptedException {
-    try (var cluster = Simulation.group("orders").voters("a").open(Tree.stateMachine())) {
+  void sessionCallsKeepTheParentSpanAndLeaveTheRequestPrivate() throws InterruptedException {
+    try (var cluster = Simulation.group("files").voters("a").open(Tree.stateMachine())) {
       var service = Coordination.serve(cluster, Duration.ofSeconds(30));
       var endpoint = recorder.traceExchanges(service);
       var parent = Span.current();
@@ -356,11 +356,11 @@ class RegistryTelemetryTest {
       // Opening the session, creating the node and closing the session each took one exchange.
       var spans = telemetry.getSpans();
       assertEquals(4, spans.size());
-      var order = spans.getLast();
-      assertEquals("registry.file", order.getName());
+      var filing = spans.getLast();
+      assertEquals("registry.file", filing.getName());
       for (var exchange : spans.subList(0, 3)) {
         assertEquals("quorumkit.coordination.exchange", exchange.getName());
-        assertEquals(order.getSpanId(), exchange.getParentSpanId());
+        assertEquals(filing.getSpanId(), exchange.getParentSpanId());
         assertTrue(exchange.getAttributes().isEmpty());
         assertTrue(exchange.getEvents().isEmpty());
       }

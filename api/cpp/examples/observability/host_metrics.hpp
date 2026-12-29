@@ -11,7 +11,7 @@
 #include <limits>
 #include <utility>
 
-namespace shop {
+namespace registry {
 
 // The exporter is stuck. Can B still vote? The driver thread fills one
 // small batch with numbers. A full batch costs us the next sample. The
@@ -117,4 +117,4 @@ class HostMetrics {
   opentelemetry::nostd::unique_ptr<opentelemetry::metrics::Histogram<double>> duration_;
 };
 
-}  // namespace shop
+}  // namespace registry

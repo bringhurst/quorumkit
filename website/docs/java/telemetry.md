@@ -102,7 +102,7 @@ Which count tells you that the chart missed a save?
 [delay]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/CheckoutDelayTest.java
 [recorder]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/RegistryTelemetry.java
 [table]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#what-goes-on-the-same-chart
-[thirteen]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#did-ada-pay-twice
+[thirteen]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#did-alice-pay-twice
 [slow]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#where-did-alices-second-go
 [election]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#plot-one-line-per-peer
 [groups]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/observability/README.md#which-voter-won-its-second-election
