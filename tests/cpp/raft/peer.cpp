@@ -171,12 +171,72 @@ void Three(const std::filesystem::path& path) {
 
 // A and B run on the same test clock. Deliver one exchange at a time
 // so we can ask who votes between the two entries in Raft §6.
-void Exchange(Peer& a, Peer& b, uint64_t now) {
-  const auto calls = a.TakeRequests();
-  assert(calls.size() == 1 && calls.front().destination == "b");
+void Exchange(Peer& from, Peer& to, uint64_t now, const std::string& sender = "a") {
+  const auto calls = from.TakeRequests();
+  const auto target = sender == "a" ? "b" : "a";
+  assert(calls.size() == 1 && calls.front().destination == target);
 
   const auto& call = calls.front();
-  a.Complete(call.ticket, "b", b.Receive("a", call.data, now), now);
+  from.Complete(call.ticket, target, to.Receive(sender, call.data, now), now);
+}
+
+void Handoff(const std::filesystem::path& path) {
+  auto ignore = [](AppliedData) {};
+  auto a = Peer::Create({"fees", "a", path / "a", ignore}, {"a", "b"}, 0);
+  auto b = Peer::Create({"fees", "b", path / "b", ignore}, {"a", "b"}, 0);
+  auto now = a.GetStatus().deadline_ms;
+  assert(!a.GetStatus().known_leader);
+
+  a.Tick(now);
+  for (int i = 0; i < 3; ++i) {
+    Exchange(a, b, now);
+  }
+
+  const auto first = a.GetStatus();
+  assert(first.leader_ready && first.known_leader == "a");
+  Refuses<Peer::NotLeader>([&] { a.TransferTo(first.term - 1, "b", now); });
+  Refuses<std::invalid_argument>([&] { a.TransferTo(first.term, "a", now); });
+  Refuses<std::invalid_argument>([&] { a.TransferTo(first.term, kEdit, now); });
+
+  // Lose the request to campaign. Keep the heartbeats flowing. The
+  // transfer flag clears on timeout even though A is still the leader.
+  a.TransferTo(first.term, "b", now);
+  const auto lost = a.TakeRequests();
+  assert(lost.size() == 1 && lost.front().destination == "b");
+  a.Complete(lost.front().ticket, "b", {}, now);
+  assert(a.GetStatus().transferring);
+
+  for (int round = 0; round < 20 && a.GetStatus().transferring; ++round) {
+    now = a.GetStatus().deadline_ms;
+    a.Tick(now);
+    Exchange(a, b, now);
+  }
+
+  const auto still = a.GetStatus();
+  assert(!still.transferring && still.leader_ready);
+  assert(still.term == first.term && still.known_leader == "a");
+
+  // The old leader sends one request. Its successor asks for a vote
+  // and then sends its opening entry back in the other direction.
+  auto handoff = [&](Peer& from, Peer& to, const std::string& sender, const std::string& target) {
+    const auto term = from.GetStatus().term;
+    from.TransferTo(term, target, now);
+    assert(from.GetStatus().transferring);
+    Refuses<Peer::Busy>([&] { (void)from.Propose(term, kEdit, now); });
+
+    Exchange(from, to, now, sender);
+    Exchange(to, from, now, target);
+    Exchange(to, from, now, target);
+
+    const auto status = from.GetStatus();
+    assert(!status.transferring && status.known_leader == target);
+    assert(status.term > term && to.GetStatus().leader_ready);
+  };
+
+  handoff(a, b, "a", "b");
+  handoff(b, a, "b", "a");
+  Refuses<Peer::NotLeader>([&] { (void)a.Propose(first.term, kEdit, now); });
+  assert(a.Propose(a.GetStatus().term, kEdit, now).index == 4);
 }
 
 void Resize(const std::filesystem::path& path) {
@@ -353,6 +413,7 @@ int main() {
 
   One(root / "one");
   Three(root / "three");
+  Handoff(root / "handoff");
   Resize(root / "resize");
   RemoveLeader(root / "remove", false);
   RemoveLeader(root / "lost", true);

@@ -43,7 +43,9 @@ class Peer final {
     uint64_t committed;
     uint64_t applied;
     uint64_t deadline_ms;
-    bool leader_ready;
+    bool leader_ready;                        // Applied the opening entry in this term.
+    std::optional<std::string> known_leader;  // Last leader heard in this term.
+    bool transferring;
   };
 
   // Keep the whole ticket with the local call. Another open of the same
@@ -142,12 +144,22 @@ class Peer final {
 
   // Inspect local progress. A follower can lag behind the leader.
   [[nodiscard]] Status GetStatus() const {
+    auto* peer = Handle();
     quorumkit_raft_peer_view view;
-    if (quorumkit_raft_peer_inspect(Handle(), &view) != QUORUMKIT_RAFT_PEER_OK) {
+    const char* leader;
+    bool transferring;
+    if (quorumkit_raft_peer_inspect(peer, &view) != QUORUMKIT_RAFT_PEER_OK ||
+        quorumkit_raft_peer_leadership(peer, &leader, &transferring) != QUORUMKIT_RAFT_PEER_OK) {
       throw Stopped();
     }
 
-    return {view.term, view.committed, view.applied, view.deadline_ms, view.leader_ready};
+    // The native peer owns the name until the next event.
+    Status result{view.term, view.committed, view.applied, view.deadline_ms, view.leader_ready, {}, transferring};
+    if (leader) {
+      result.known_leader = leader;
+    }
+
+    return result;
   }
 
   // Open the TLS listener before the first event. The roster and key
@@ -198,6 +210,12 @@ class Peer final {
     quorumkit_raft_log_position position;
     Finish(quorumkit_raft_peer_submit(Handle(), now_ms, term, Borrow(command), &position));
     return {position.term, position.index};
+  }
+
+  // Ask another voter to campaign. Keep driving until GetStatus names
+  // the target in a later term or the caller runs out of time.
+  void TransferTo(uint64_t term, const std::string& target, uint64_t now_ms = Now()) {
+    Finish(quorumkit_raft_peer_transfer(Handle(), now_ms, term, Name(target)));
   }
 
   // Start after the caller asks to read. A successful start replaces
