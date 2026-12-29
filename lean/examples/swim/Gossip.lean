@@ -3,8 +3,9 @@ import QuorumKit.SWIM
 /-!
 # Can a reply reach A without the news?
 
-A suspects C. Lose A's next ping, then let B reach C. Try giving B one
-slot for gossip on the way back to A. Run again with no room on that hop.
+The front desk suspects the upstairs printer. Let the back desk B
+reach it and forward the ACK. Give B one slot for gossip, then none.
+Which run leaves the printer marked dead?
 Run `lake env lean --run lean/examples/swim/Gossip.lean`.
 -/
 
@@ -39,15 +40,20 @@ private def printer (room : Nat) : Option (Observation × View) := do
   let (atB, forwarded) ← send ping c (empty.record seen.report) 1
 
   let ack := c.receive 15 b.localId forwarded.packet.message
+  -- The ping earns an ACK. The suspicion on it earns a new incarnation.
   let answer := forwarded.reports.foldl Owner.refute owner
   let (_, reply) ← send ack b (empty.record answer.report) 1
 
   let relay := ping.next.receive 16 c.localId reply.packet.message
   let [news] := reply.reports | none
   let heard := seen.merge 16 news
+
+  -- Change only this hop. With zero slots the ACK still reaches A.
   let (_, back) ← send relay ask.next (atB.record heard.report) room
 
   let result ← (ask.next.receive 17 b.localId back.packet.message).result
+
+  -- The probe started at 0. Only news about 1 can retire the alarm for 0.
   let row := back.reports.foldl (fun v r => v.merge 17 r) waiting
   let next := row.observe waiting.report.incarnation result
   return (result, next.expire 30 alarm)
