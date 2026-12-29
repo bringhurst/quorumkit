@@ -4,9 +4,9 @@
 #include "packets.hpp"
 #include "replica_state.hpp"
 
-// Where is Ada's order in an AppendEntries call? The protobuf body gives
-// the length of her command. The attachment carries the bytes. The views
-// passed to Raft borrow their contents from the decoded packet.
+// Where is the band color in Alice's AppendEntries call? The protobuf
+// body gives the length of the command. The attachment carries the bytes.
+// Keep the decoded packet alive while Raft borrows those views.
 
 namespace quorumkit::braft {
 
