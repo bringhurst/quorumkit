@@ -11,7 +11,7 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 
-/// Who can vote after a restart? Report each applied list and receipt to the launcher. The next
+/// Who can vote after a restart? Report each applied list and position to the launcher. The next
 /// process reopens A's log with all four of the other voters offline.
 @NullMarked
 final class Resize {
@@ -49,12 +49,22 @@ final class Resize {
       throws InterruptedException {
     for (var name : names) {
       var approved = membership(leader);
-      var receipt =
+      var position =
           add
               ? leader.addVoterIfCurrent(name, approved, WAIT)
               : leader.removeVoterIfCurrent(name, approved, WAIT);
 
-      report(receipt.group() + " " + receipt.term() + " " + receipt.index());
+      report(position.group() + " " + position.term() + " " + position.index());
+
+      // An approval from A, B and C cannot authorize a change after D joins.
+      if (add && name.equals("d")) {
+        try {
+          leader.addVoterIfCurrent("e", approved, WAIT);
+          throw new AssertionError("Added E with the old voter list");
+        } catch (StaleMembershipException stale) {
+          report("stale abc");
+        }
+      }
     }
   }
 

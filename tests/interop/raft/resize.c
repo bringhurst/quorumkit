@@ -1,4 +1,4 @@
-// Which entry gave B a vote? Report each stable view and receipt to
+// Which entry gave B a vote? Report each stable view and position to
 // the launcher. It checks the log positions across all five callers.
 #include <assert.h>
 #include <errno.h>
@@ -25,7 +25,7 @@ static uint64_t Now(void) {
   return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-static void Drain(struct Registry* registry, quorumkit_raft_peer_result status) {
+static void Effects(struct Registry* registry) {
   quorumkit_raft_effect effect;
   quorumkit_raft_peer_result result;
   while ((result = quorumkit_raft_peer_next(registry->peer, &effect)) == QUORUMKIT_RAFT_PEER_OK) {
@@ -38,6 +38,10 @@ static void Drain(struct Registry* registry, quorumkit_raft_peer_result status) 
   }
 
   assert(result == QUORUMKIT_RAFT_PEER_EMPTY);
+}
+
+static void Drain(struct Registry* registry, quorumkit_raft_peer_result status) {
+  Effects(registry);
   assert(status == QUORUMKIT_RAFT_PEER_OK);
 }
 
@@ -77,15 +81,23 @@ static void Change(struct Registry* registry, const char* names, bool add) {
       Drain(registry, quorumkit_raft_peer_remove_voter(registry->peer, Now(), &approved, voter, &ticket));
     }
 
-    quorumkit_raft_voter_receipt receipt;
+    quorumkit_raft_voter_receipt reply;
     quorumkit_raft_peer_result result;
-    while ((result = quorumkit_raft_peer_check_change(registry->peer, ticket, &receipt)) ==
-           QUORUMKIT_RAFT_PEER_PENDING) {
+    while ((result = quorumkit_raft_peer_check_change(registry->peer, ticket, &reply)) == QUORUMKIT_RAFT_PEER_PENDING) {
       Step(registry);
     }
 
     assert(result == QUORUMKIT_RAFT_PEER_OK);
-    printf("%s %" PRIu64 " %" PRIu64 "\n", receipt.group, receipt.position.term, receipt.position.index);
+    printf("%s %" PRIu64 " %" PRIu64 "\n", reply.group, reply.position.term, reply.position.index);
+
+    // The view still borrows A, B and C until the next membership read.
+    // Using it to add E would drop D from the proposed voter list.
+    if (add && *names == 'd') {
+      result = quorumkit_raft_peer_add_voter(registry->peer, Now(), &approved, "e", &ticket);
+      Effects(registry);
+      assert(result == QUORUMKIT_RAFT_PEER_STALE);
+      puts("stale abc");
+    }
   }
 }
 

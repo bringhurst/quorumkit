@@ -53,15 +53,25 @@ fn change(peer: &mut Peer<Edits>, term: u64, edit: Edit, names: &[&str]) -> Resu
         };
 
         loop {
-            if let Some(receipt) = peer.check_change(change)? {
-                let position = receipt.position;
-                println!("{} {} {}", receipt.group, position.term, position.index);
+            if let Some(reply) = peer.check_change(change)? {
+                let position = reply.position;
+                println!("{} {} {}", reply.group, position.term, position.index);
                 break;
             }
 
             peer.step(WAIT)?;
         }
+
+        // The original approval for E leaves D out.
+        if matches!(edit, Edit::Add) && *name == "d" {
+            assert!(matches!(
+                peer.add_voter(Instant::now(), "e", &approved),
+                Err(PeerError::StaleMembership)
+            ));
+            println!("stale abc");
+        }
     }
+
     Ok(())
 }
 

@@ -122,6 +122,12 @@ goose due for inspection. A puts up *Steve* before any other voter joins.
 As B, C, D and E join in turn, each learner copies that first entry.
 By the time Shirley is due, A needs three votes to put her name up.
 
+D gets a vote at index 8. Can a second operator add E using the earlier
+list of A, B and C? Each language reports stale membership. In Java,
+catch `StaleMembershipException` and read the list again. The [log check][records]
+looks for the joint entry at 9 with all four current voters and E. The
+refused change must leave that position free.
+
 Once all five boards show Shirley, A removes E, D, C and B in that order.
 The joint entry at index 18 still needs B's vote. A can commit the final
 entry at 19 on its own. Which index should `CheckChange` return?
