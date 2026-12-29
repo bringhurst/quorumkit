@@ -31,20 +31,20 @@ class ReplicaTest {
   void readsUseAQuorumWithoutWritingToTheLog() throws InterruptedException {
     var names =
         StateMachine.returningCustomResult(
-            "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
-    try (var moon = Raft.inMemory("moon").open(names)) {
-      var leader = moon.requireLeadership();
-      var first = leader.submitWithPosition("月");
-      assertEquals("Moon", first.result());
+            "Dave", Codec.utf8(), (before, name) -> new Transition<>(name, before));
+    try (var registry = Raft.inMemory("registry").open(names)) {
+      var leader = registry.requireLeadership();
+      var first = leader.submitWithPosition("鵝");
+      assertEquals("Dave", first.result());
       assertEquals(leader.term(), first.position().term());
 
-      assertEquals("月", moon.readWithQuorum());
-      assertEquals("月", leader.readWithQuorum());
-      var status = moon.status();
+      assertEquals("鵝", registry.readWithQuorum());
+      assertEquals("鵝", leader.readWithQuorum());
+      var status = registry.status();
       assertEquals(first.position().index(), status.lastIndex());
       assertEquals(status.lastIndex(), status.commitIndex());
       assertEquals(status.commitIndex(), status.appliedIndex());
-      assertThrows(IllegalStateException.class, moon::saveSnapshot);
+      assertThrows(IllegalStateException.class, registry::saveSnapshot);
     }
   }
 
@@ -89,11 +89,11 @@ class ReplicaTest {
   void receiptCannotCrossGroups() throws InterruptedException {
     try (var a = Raft.inMemory("a").open(SUMS);
         var b = Raft.inMemory("b").open(SUMS)) {
-      var order = a.submitWithPosition(7L);
+      var payment = a.submitWithPosition(7L);
       assertEquals("a", a.group());
-      assertEquals(a.group(), order.position().group());
+      assertEquals(a.group(), payment.position().group());
       assertEquals("b", b.requireLeadership().group());
-      assertThrows(IllegalArgumentException.class, () -> b.readAtLeast(order.position(), WAIT));
+      assertThrows(IllegalArgumentException.class, () -> b.readAtLeast(payment.position(), WAIT));
     }
   }
 

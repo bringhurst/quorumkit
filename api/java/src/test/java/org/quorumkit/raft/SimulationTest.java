@@ -22,10 +22,10 @@ class SimulationTest {
 
   @ParameterizedTest(name = "leader crash, seed {0}")
   @ValueSource(longs = {1, 2, 7, 21, 42, 100, 1729})
-  void committedOrdersSurviveElectionAndRestart(long seed) throws InterruptedException {
+  void committedPaymentsSurviveElectionAndRestart(long seed) throws InterruptedException {
     try (var group = PLAN.seed(seed).open(SUMS)) {
       var first = group.awaitLeader();
-      var order = first.submitWithPosition(7L);
+      var payment = first.submitWithPosition(7L);
       group.crash(first);
       assertThrows(IllegalStateException.class, first::readLocal);
 
@@ -34,7 +34,7 @@ class SimulationTest {
       assertEquals(7L, next.readWithQuorum());
 
       var back = group.restart(first.localPeer());
-      assertEquals(order.result(), back.readAtLeast(order.position(), WAIT));
+      assertEquals(payment.result(), back.readAtLeast(payment.position(), WAIT));
       assertThrows(NotLeaderException.class, () -> back.submit(1L));
     }
   }
@@ -53,10 +53,10 @@ class SimulationTest {
       assertEquals(7L, first.readLocal());
 
       var next = group.awaitLeader();
-      var order = next.submitWithPosition(1L);
-      assertEquals(8L, order.result());
+      var payment = next.submitWithPosition(1L);
+      assertEquals(8L, payment.result());
       group.healNetwork();
-      assertEquals(8L, first.readAtLeast(order.position(), WAIT));
+      assertEquals(8L, first.readAtLeast(payment.position(), WAIT));
 
       next.requireLeadership().transferTo(first.localPeer(), WAIT);
       assertTrue(first.awaitLeadership(WAIT).term() > old.term());

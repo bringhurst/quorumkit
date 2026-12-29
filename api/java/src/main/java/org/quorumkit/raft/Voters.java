@@ -7,7 +7,7 @@ import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
 
-/// Could a proposed group keep taking orders if another voter went offline? Try each joint change
+/// Could a proposed group keep recording edits if another voter went offline? Try each joint change
 /// and the final list. With C down, A, B and D must all vote during the four-voter stage. See the
 /// [Raft paper](https://raft.github.io/raft.pdf), section 6.
 ///

@@ -38,17 +38,17 @@ class VotersTest {
 
   @Test
   void matchWholeNamesAcrossBothLists() {
-    // Aa and BB have the same Java hash code. Only 月 belongs to both lists.
-    var old = new ArrayList<>(List.of("Aa", "b", "月"));
-    var next = new ArrayList<>(List.of("月", "BB", "d"));
+    // Aa and BB have the same Java hash code. Only 鵝 belongs to both lists.
+    var old = new ArrayList<>(List.of("Aa", "b", "鵝"));
+    var next = new ArrayList<>(List.of("鵝", "BB", "d"));
     var joint = Voters.joint(old, next);
     old.clear();
     next.clear();
 
-    assertFalse(joint.canLose(Set.of("Aa", "月", "unknown"), 0));
-    assertFalse(joint.canLose(Set.of("BB", "月", "unknown"), 0));
-    assertTrue(joint.canLose(Set.of("BB", "月", "Aa"), 0));
-    assertFalse(joint.canLose(Set.of("BB", "月", "Aa"), 1));
+    assertFalse(joint.canLose(Set.of("Aa", "鵝", "unknown"), 0));
+    assertFalse(joint.canLose(Set.of("BB", "鵝", "unknown"), 0));
+    assertTrue(joint.canLose(Set.of("BB", "鵝", "Aa"), 0));
+    assertFalse(joint.canLose(Set.of("BB", "鵝", "Aa"), 1));
     assertTrue(joint.canLose(Set.of("b", "BB", "d", "Aa"), 0));
   }
 

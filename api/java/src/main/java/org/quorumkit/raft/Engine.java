@@ -18,9 +18,9 @@ import org.quorumkit.raft.NativeDriver.Op;
 import org.quorumkit.raft.NativeDriver.Request;
 import org.quorumkit.raft.NativeDriver.Response;
 
-/// What if Ada and Bo both get a receipt in the same heartbeat? The driver can commit both commands
-/// at once. Each customer needs the result at their own index. A reader can see the state after
-/// both commands.
+/// What if Alice and Bob both get a receipt in the same heartbeat? The driver can commit both
+/// commands at once. Each caller needs the result at their own index. A reader can see the state
+/// after both commands.
 ///
 /// Run one event at a time on the owner thread. Save each result until the callers have had a
 /// chance to claim it. Publish the state and status together after applying the whole batch.

@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Timeout;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 
-/// All three groups call a voter A. Which votes can finish Ada's order when two receipt printers
-/// lose power? Run all three elections while the printers wait.
+/// All three groups call a voter A. Which votes can finish Alice's payment when two receipt
+/// printers lose power? Run all three elections while the printers wait.
 @NullMarked
 @Timeout(20)
 class SimulatedNetworkTest {
@@ -30,49 +30,49 @@ class SimulatedNetworkTest {
   @Test
   void aStalledGroupStillRunsItsNeighborsTimers() throws InterruptedException {
     var network = new SimulatedNetwork();
-    var names = StateMachine.returningNewState("Moon", Codec.utf8(), (old, name) -> name);
-    try (var orders = group("orders").openOn(network, SUMS);
-        var inventory = group("inventory").openOn(network, names);
+    var names = StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name);
+    try (var fees = group("fees").openOn(network, SUMS);
+        var permits = group("permits").openOn(network, names);
         var receipts = group("receipts").openOn(network, SUMS)) {
       receipts.crash(receipts.peer("a"));
       receipts.crash(receipts.peer("b"));
       assertThrows(RequestTimeoutException.class, () -> receipts.awaitLeader(WAIT));
-      assertEquals(WAIT.toMillis(), orders.nowMillis());
-      assertEquals(network.nowMillis(), inventory.nowMillis());
+      assertEquals(WAIT.toMillis(), fees.nowMillis());
+      assertEquals(network.nowMillis(), permits.nowMillis());
 
-      var sale = orders.awaitLeader(Duration.ofMillis(1)).submitWithPosition(3L);
-      var name = inventory.awaitLeader(Duration.ofMillis(1)).submitWithPosition("Steve");
-      assertEquals(sale.position().index(), name.position().index());
+      var payment = fees.awaitLeader(Duration.ofMillis(1)).submitWithPosition(3L);
+      var name = permits.awaitLeader(Duration.ofMillis(1)).submitWithPosition("Steve");
+      assertEquals(payment.position().index(), name.position().index());
       assertThrows(
           IllegalArgumentException.class,
-          () -> receipts.peer("c").readAtLeast(sale.position(), WAIT));
+          () -> receipts.peer("c").readAtLeast(payment.position(), WAIT));
 
       receipts.restart("a");
       assertEquals(0L, receipts.awaitLeader().readWithQuorum());
-      assertEquals(3L, orders.peer("c").readAtLeast(sale.position(), WAIT));
-      assertEquals("Steve", inventory.peer("c").readAtLeast(name.position(), WAIT));
+      assertEquals(3L, fees.peer("c").readAtLeast(payment.position(), WAIT));
+      assertEquals("Steve", permits.peer("c").readAtLeast(name.position(), WAIT));
     }
   }
 
   @Test
   void loseOneDirectionInJustOneGroup() throws InterruptedException {
     var network = new SimulatedNetwork();
-    try (var orders = group("orders").openOn(network, SUMS);
+    try (var fees = group("fees").openOn(network, SUMS);
         var receipts = group("receipts").openOn(network, SUMS)) {
       network.advanceTime(WAIT);
-      var leader = orders.awaitLeader();
+      var leader = fees.awaitLeader();
       var other = receipts.awaitLeader();
       assertEquals(leader.localPeer(), other.localPeer());
 
       for (var id : leader.status().voters()) {
         if (!id.equals(leader.localPeer())) {
-          orders.cut(id, leader.localPeer());
+          fees.cut(id, leader.localPeer());
         }
       }
 
-      int start = orders.trace().size();
+      int start = fees.trace().size();
       assertThrows(OutcomeUnknownException.class, () -> leader.submit(9L, Duration.ofMillis(150)));
-      var packets = orders.trace().stream().skip(start).toList();
+      var packets = fees.trace().stream().skip(start).toList();
       assertTrue(
           packets.stream().anyMatch(line -> line.contains("deliver " + leader.localPeer() + " ")));
       assertTrue(
@@ -81,7 +81,7 @@ class SimulatedNetworkTest {
       assertEquals(0L, leader.readLocal());
       assertEquals(2L, other.submit(2L));
 
-      orders.healNetwork();
+      fees.healNetwork();
       network.advanceTime(Duration.ofMillis(200));
       assertEquals(9L, leader.readWithQuorum());
       assertEquals(2L, other.readWithQuorum());
@@ -91,20 +91,20 @@ class SimulatedNetworkTest {
   @Test
   void oneGroupCanCloseWhileAnotherRestarts() throws InterruptedException {
     var network = new SimulatedNetwork();
-    try (var orders = group("orders").openOn(network, SUMS)) {
-      var first = orders.awaitLeader();
-      var sale = first.submitWithPosition(7L);
-      orders.crash(first);
+    try (var fees = group("fees").openOn(network, SUMS)) {
+      var first = fees.awaitLeader();
+      var payment = first.submitWithPosition(7L);
+      fees.crash(first);
 
       try (var receipts = group("receipts").openOn(network, SUMS)) {
-        assertThrows(IllegalArgumentException.class, () -> group("orders").openOn(network, SUMS));
+        assertThrows(IllegalArgumentException.class, () -> group("fees").openOn(network, SUMS));
         assertEquals(1L, receipts.awaitLeader().submit(1L));
       }
 
-      var next = orders.awaitLeader();
+      var next = fees.awaitLeader();
       assertNotEquals(first.localPeer(), next.localPeer());
-      var back = orders.restart(first.localPeer());
-      assertEquals(7L, back.readAtLeast(sale.position(), WAIT));
+      var back = fees.restart(first.localPeer());
+      assertEquals(7L, back.readAtLeast(payment.position(), WAIT));
       assertEquals(10L, next.submit(3L));
     }
   }
@@ -112,7 +112,7 @@ class SimulatedNetworkTest {
   @Test
   void tiedRequestsSurviveBothProcesses() {
     var network = new SimulatedNetwork();
-    var orders = network.join("orders", 42);
+    var fees = network.join("fees", 42);
     var receipts = network.join("receipts", 42);
     record Delivery(long time, String from, int value) {}
 
@@ -128,14 +128,14 @@ class SimulatedNetworkTest {
         (from, packet) -> {
           throw new AssertionError("Packet reached a stopped voter");
         };
-    var a = orders.bind("orders", "a", stopped);
-    var b = orders.bind("orders", "b", stopped);
-    var first = orders.send("orders", "a", "b", new byte[] {3});
+    var a = fees.bind("fees", "a", stopped);
+    var b = fees.bind("fees", "b", stopped);
+    var first = fees.send("fees", "a", "b", new byte[] {3});
     var second = receipts.send("receipts", "c", "b", new byte[] {7});
     a.close();
     b.close();
 
-    try (var restarted = orders.bind("orders", "b", listener);
+    try (var restarted = fees.bind("fees", "b", listener);
         var printer = receipts.bind("receipts", "b", listener)) {
       network.advanceTime(Duration.ofMillis(30));
       assertEquals(3, first.toCompletableFuture().resultNow()[0]);
@@ -145,31 +145,31 @@ class SimulatedNetworkTest {
       assertEquals(List.of(new Delivery(time, "a", 3), new Delivery(time, "c", 7)), received);
     }
 
-    orders.leave();
+    fees.leave();
     receipts.leave();
   }
 
   @Test
   void discardPacketsWhenTheWholeHistoryCloses() {
     var network = new SimulatedNetwork();
-    var orders = network.join("orders", 42);
+    var fees = network.join("fees", 42);
     var other = network.join("receipts", 7);
-    var stale = orders.send("orders", "a", "b", new byte[] {3});
-    orders.leave();
+    var stale = fees.send("fees", "a", "b", new byte[] {3});
+    fees.leave();
 
-    var fresh = network.join("orders", 42);
+    var fresh = network.join("fees", 42);
     var seen = new ArrayList<Byte>();
     try (var b =
         fresh.bind(
-            "orders",
+            "fees",
             "b",
             (from, packet) -> {
               seen.add(packet[0]);
               return CompletableFuture.completedFuture(packet);
             })) {
-      var sale = fresh.send("orders", "a", "b", new byte[] {5});
+      var payment = fresh.send("fees", "a", "b", new byte[] {5});
       network.advanceTime(Duration.ofMillis(30));
-      assertTrue(sale.toCompletableFuture().isDone());
+      assertTrue(payment.toCompletableFuture().isDone());
       assertFalse(stale.toCompletableFuture().isDone());
       assertEquals(List.of((byte) 5), seen);
     }
@@ -181,17 +181,17 @@ class SimulatedNetworkTest {
   @Test
   void anotherGroupCannotChangePacketDelays() throws InterruptedException {
     List<String> alone;
-    try (var orders = group("orders").open(SUMS)) {
-      orders.awaitLeader().submit(2L);
-      alone = orders.trace();
+    try (var fees = group("fees").open(SUMS)) {
+      fees.awaitLeader().submit(2L);
+      alone = fees.trace();
     }
 
     var network = new SimulatedNetwork();
-    try (var stock = group("inventory").openOn(network, SUMS);
-        var orders = group("orders").openOn(network, SUMS)) {
+    try (var stock = group("permits").openOn(network, SUMS);
+        var fees = group("fees").openOn(network, SUMS)) {
       stock.isolate("a");
-      orders.awaitLeader().submit(2L);
-      assertEquals(alone, orders.trace());
+      fees.awaitLeader().submit(2L);
+      assertEquals(alone, fees.trace());
     }
   }
 }
