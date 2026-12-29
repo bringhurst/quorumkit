@@ -84,6 +84,18 @@ class LiveGroupTest {
   }
 
   @Test
+  void handingTheGroupToTheCurrentLeaderCannotStartAnElection() throws InterruptedException {
+    try (var front = Raft.inMemory("fees").open(SUMS)) {
+      var leader = front.awaitLeadership(WAIT);
+      assertThrowsExactly(
+          IllegalArgumentException.class, () -> leader.transferTo(front.localPeer(), WAIT));
+
+      assertEquals(leader.term(), front.requireLeadership().term());
+      assertEquals(3L, leader.submit(3L, WAIT));
+    }
+  }
+
+  @Test
   void theFirstHandleCannotChargeAnotherFeeWhenLeadershipReturns(@TempDir Path data)
       throws InterruptedException {
     var network = new Network();
@@ -106,6 +118,7 @@ class LiveGroupTest {
       var current = front.awaitLeadership(WAIT);
       assertTrue(current.term() > second.term());
       var before = current.readMembership(WAIT);
+      assertThrows(NotLeaderException.class, () -> first.transferTo("a", WAIT));
       assertThrows(NotLeaderException.class, () -> first.submit(3L, WAIT));
       assertEquals(before, current.readMembership(WAIT));
       assertEquals(5L, current.readWithQuorum(WAIT));

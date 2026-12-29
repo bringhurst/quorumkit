@@ -137,6 +137,7 @@ public final class Leadership<S, C, R> extends Operations<S, C, R> {
   ///
   /// @param targetVoterId peer to campaign for leadership
   /// @param timeout time to wait for the handoff and the new leader's first contact
+  /// @throws IllegalArgumentException if the target is this peer or has an invalid name
   /// @throws RejectedException if this handle has lost leadership or the driver refuses the target
   /// @throws RequestTimeoutException if the target has yet to appear as leader at the deadline
   /// @throws InterruptedException if interrupted while waiting. The election can continue.
