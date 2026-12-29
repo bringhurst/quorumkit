@@ -50,12 +50,12 @@ In the second map, groups 7 and 8 take turns around the ring.
 Group 7 serves two ranges. Put its three replicas on A, B and C.
 How many shards is that? The answer depends on what you count.
 
-| System | What it counts |
+| Design | What it counts |
 | --- | --- |
 | MongoDB | A [shard](https://www.mongodb.com/docs/manual/core/sharded-cluster-shards/) is a replica set. It can hold many [chunks](https://www.mongodb.com/docs/manual/core/sharding-data-partitioning/), each covering a range of shard keys. |
 | [Bigtable, §§2 and 5.2](https://static.googleusercontent.com/media/research.google.com/en//archive/bigtable-osdi06.pdf) | A tablet covers a range of ordered row keys. One tablet server can manage many tablets. |
 | [Dynamo, §4.2](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) | A virtual node gives a physical node a position on the ring. A physical node can hold several positions. |
-| [Kafka](https://kafka.apache.org/41/getting-started/introduction/) | A topic partition gives events an order. Several brokers can each have a copy of that partition. |
+| Partitioned log | A partition orders records by offset. Several replicas can store the same partition. |
 
 In QuorumKit, count **two ranges**, **one replica group** and **three
 replicas** for group 7. Each start token plays the role of a virtual

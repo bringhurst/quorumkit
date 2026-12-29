@@ -100,6 +100,7 @@ const together = section('Combining protocols', [
   'java/two-tills',
   'java/lost-receipt',
   section('Distributed storage', [
+    'storage/terms',
     'storage/ring',
     'storage/routes',
     'storage/transfer',
@@ -134,6 +135,7 @@ module.exports = {
       'explanation/testing-architecture',
       'benchmarks',
       'how-to/package',
+      'how-to/contribute',
     ], 'how-to/build-and-test'),
     section('Compare protocols', [
       'protocols/quorums',
