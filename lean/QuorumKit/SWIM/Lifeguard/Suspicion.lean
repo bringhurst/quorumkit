@@ -31,7 +31,7 @@ structure Suspicion where
 
 namespace Suspicion
 
-/-- In a four-desk shop only two other desks can confirm a miss. Use
+/-- With four desks only two others can confirm a miss. Use
 K = 2, Min = 20 ms and Max = 40 ms. At one confirmation round
 40 - 20 log(2)/log(3) up to the next tick. -/
 def delay (sources : Nat) : Nat :=

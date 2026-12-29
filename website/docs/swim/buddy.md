@@ -45,7 +45,7 @@ later. Requests to helpers and replies follow ordinary gossip order.
 
 ## Give each packet one slot
 
-[Record and replay the shop](./delays.md#replay-the-shop). The four
+[Record and replay four detectors](./delays.md#replay-the-shop). The four
 desks run in one Lean process. A sleeps from 1 ms to 36 ms. On waking
 it runs the overdue timer for its first probe. Measure the time from
 then until the peer A missed raises its incarnation.
@@ -88,8 +88,8 @@ catch up only with the Buddy System. Two catch up only with basic SWIM.
 
 Leave [pacing](./pace.md) and [corroboration](./confirm.md) off.
 Give each report three ordinary sends. Count every copy of a suspicion
-on a packet, including drops. Count every local change to `dead` in a
-healthy shop. Each pair below reads `value:runs`. `open` means at
+on a packet, including drops. When all four peers are running, count
+every local change to `dead`. Each pair below reads `value:runs`. `open` means at
 least one remote row still disagrees with its owner at 120 ms.
 
 ```text
@@ -154,8 +154,8 @@ When C crashes, the last observer marks it dead at the same time in
 both runs of each pair. The desks send 12 more copies of suspicions
 across the 27 crashes.
 
-These counts cover the listed schedules. The shop starts with live
-rows, honest peers, authenticated links and a monotone clock at each desk.
+These counts cover the listed schedules. All peers start with live
+rows. Assume honest peers, authenticated links and a monotone clock at each desk.
 A warning needs a ping with room for it and a working path to its
 subject. Every observer still needs a path back for the refutation.
 

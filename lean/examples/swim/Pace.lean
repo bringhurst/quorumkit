@@ -10,11 +10,11 @@ Run `lake env lean --run lean/examples/swim/Pace.lean`.
 
 open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard
 
-private def shop : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room := 2 }
+private def settings : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room := 2 }
 
 private def check (deliver : Bool) : Option (Nat × Nat × Nat) := do
-  let a ← Detector.start shop 1 1 0 [(Owner.join 2).report, (Owner.join 3).report]
-  let b ← Detector.start shop 2 1 0 [(Owner.join 1).report, (Owner.join 3).report]
+  let a ← Detector.start settings 1 1 0 [(Owner.join 2).report, (Owner.join 3).report]
+  let b ← Detector.start settings 2 1 0 [(Owner.join 1).report, (Owner.join 3).report]
 
   -- Drop both pings to C. B can still tell A it tried.
   let (pace, first) ← Pace.step {} a 0 (.probe 3 [2])

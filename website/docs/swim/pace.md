@@ -51,7 +51,7 @@ What if C answers B at 8 ms? B still forwards the ACK. A gets it at
 
 ## Pause the observer
 
-[Record and replay the shop](./delays.md#replay-the-shop). Find the
+[Record and replay four detectors](./delays.md#replay-the-shop). Find the
 `+pace` runs after the basic SWIM runs. Match each run by the fault
 and the four starting positions. Rotate the sample order every 10 ms
 in both runs. Skip a turn if the desk is asleep or the previous period
@@ -99,7 +99,7 @@ pause+pace
 
 The first miss came at the same time in all 27 crash pairs. Every
 paced run skipped three probes and sent three NACKs. Skipping those
-probes cost the shop six chances to send gossip on pings and replies.
+probes cost the desks six chances to send gossip on pings and replies.
 In 11 pairs the last desk marked C dead 2 or 8 ms later.
 
 In the 81 pauses A sleeps from 1 to 36 ms. Every run has four misses.
@@ -130,7 +130,7 @@ observer no votes.
 
 [The proofs][proof] check the new timers in `started`. `heard` checks
 which helper can clear its name. `ordinary` shows that SWIM still handles
-every reply, timeout and report. [The checker][check] books its own events
+every reply, timeout and report. [The checker][check] queues its own events
 and compares each timer, NACK and SWIM packet with the Lean run.
 
 [paper]: https://arxiv.org/abs/1707.00788

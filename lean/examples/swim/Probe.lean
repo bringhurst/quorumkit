@@ -3,7 +3,8 @@ import QuorumKit.SWIM
 /-!
 # Can B reach the printer?
 
-Drop A's first ping to C. Give each hop through B one millisecond.
+The front desk A gets no answer from printer C. Give each hop through
+the back desk B one millisecond.
 When can A hear back? Try losing B's last message as well.
 Run `lake env lean --run lean/examples/swim/Probe.lean`.
 -/
@@ -29,6 +30,7 @@ private def printer : Option (Observation × Observation × Observation) := do
   let relay ← deliver 6 ack ping.next
   let answer ← deliver 7 relay ask.next
 
+  -- Start from A's wait for B again. This time the last packet gets lost.
   let last ← ask.next.timer
   let silence := ask.next.timeout 10 last
 

@@ -6,10 +6,15 @@ description: Run a SWIM probe in Lean. Lose a ping, ask a helper to try the prin
 
 # SWIM
 
-SWIM checks on peers and spreads news about them through gossip.
-Use it to investigate a silent peer in a large group. If A gets no
-reply from C, it asks B to try. A counts B's answer only if it matches
-the probe A asked B to help with.
+The upstairs printer has gone quiet halfway through the National Goose
+Registry's annual report. From the front desk Alice can see seventeen
+geese through the office window. She cannot see the printer.
+
+SWIM checks on a peer by sending it a short message, a **ping**. If the
+front desk A gets no reply from printer C, it asks the back desk B to
+try. Each check is a **probe**. A counts a reply only for the probe
+that sent the ping. The desks also pass news about their neighbors on
+these packets. SWIM calls that **gossip**.
 
 QuorumKit runs [the probe][rules] in Lean. The result tells you what A
 heard. A missed probe gives A no right to remove C from a voting group.
@@ -20,7 +25,7 @@ heard. A missed probe gives A no right to remove C from a voting group.
 
 ## Can B reach the printer?
 
-C is printing receipts upstairs. A sends C a ping at 0 ms. Drop it.
+The printer is working. A sends C a ping at 0 ms. Drop it.
 A waits 3 ms and asks B for help. Each message takes 1 ms. Can A hear
 back before its 10 ms deadline? Try losing the last message too.
 
@@ -46,7 +51,8 @@ lake env lean --run lean/examples/swim/Probe.lean
 | 7 ms | If that message arrives, A records the answer and cancels the timer. |
 | 10 ms | If A still has no answer, it records a miss. |
 
-The last run pauses A at 1 ms. A wakes up with the first timer
+In the last run the front desk stops processing events before its
+first timer fires. It wakes up at 90 ms with that timer
 still in its queue. It records one miss with a deadline of 10 ms and
 an observation time of 90 ms. A sent no requests to helpers. Check A's
 80 ms delay before sending someone upstairs. [Try Lifeguard](./pace.md)
@@ -80,8 +86,8 @@ measures time to a local result.
 
 What if C is still printing at 10 ms? [Send C the suspicion](./reports.md)
 and give it a chance to answer. [Fill C's probe queue](../java/missed-probes.md#fill-the-probe-queue)
-and check when Ada gets her Raft receipt. If A and B both miss C for
-a minute, [which voter can Ada move](../java/power-cut.md)?
+and check when Alice gets her Raft receipt. If A and B both miss C for
+a minute, [which voter can Alice move](../java/power-cut.md)?
 What if [a new printer takes C's address](../java/printer-directory.md)?
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Probe.lean

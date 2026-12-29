@@ -12,7 +12,7 @@ late the observer ran its timer before sending someone upstairs.
 
 ## Give C a chance to answer
 
-A pings the Moon's printer C at 0 ms. Drop the ping. A sleeps until
+The front desk A pings printer C at 0 ms. Drop the ping. A sleeps until
 36 ms. Its deadline was 10 ms. Does the 20 ms grace period run out
 while A sleeps? What happens if the next ping gets through?
 
@@ -32,6 +32,7 @@ build/printer/printer_c
 chooses the times and passes each packet straight to its destination.
 
 ```c
+// The front desk sleeps past the probe deadline. When does the printer get its 20 ms to answer?
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +73,7 @@ int main(void) {
   const quorumkit_swim_packet ping = step.packets[0];
   check(quorumkit_swim_receive(c, 41, 1, ping.data, ping.size, &step));
 
+  // C owns the reply bytes. Pass them to A before the next call on C.
   const quorumkit_swim_packet ack = step.packets[0];
   check(quorumkit_swim_receive(a, 42, 3, ack.data, ack.size, &step));
 

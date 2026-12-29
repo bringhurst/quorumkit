@@ -11,8 +11,8 @@ a timer or changing any row.
 
 ## Lose one byte
 
-B leaves the Moon shop. The printer C hears about it. A hears that C
-might be down and pings C. The printer answers with two reports:
+The back desk B closes for the day. Printer C gets the departure
+notice. The front desk A suspects C and pings it. The printer answers with two reports:
 
 1. B left.
 2. C is alive at incarnation 1.
@@ -85,7 +85,7 @@ field in order. `complete` accounts for every byte on a successful read.
 `sender_id` checks which sender can pass. `delivery` gives the same
 result as handing the original datagram to the detector.
 
-[Cut the ACK at every byte][tests] or [replay the shop](./delays.md).
+[Cut the ACK at every byte][tests] or [replay four detectors](./delays.md).
 The replay checks the bytes of each packet, including the ones we drop.
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Wire.lean

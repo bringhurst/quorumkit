@@ -1,3 +1,4 @@
+// The front desk sleeps past the probe deadline. When does the printer get its 20 ms to answer?
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,7 @@ int main(void) {
   const quorumkit_swim_packet ping = step.packets[0];
   check(quorumkit_swim_receive(c, 41, 1, ping.data, ping.size, &step));
 
+  // C owns the reply bytes. Pass them to A before the next call on C.
   const quorumkit_swim_packet ack = step.packets[0];
   check(quorumkit_swim_receive(a, 42, 3, ack.data, ack.size, &step));
 

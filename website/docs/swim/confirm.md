@@ -36,7 +36,7 @@ C dead before it packs the reply to D. Replace the timer list after
 every step. A confirmation can move an alarm without changing a report.
 
 [The Lean rule][rule] counts distinct observers for the same subject
-and incarnation. In a four-desk shop, two other desks can confirm
+and incarnation. With four desks, two other desks can confirm
 A's miss. Set `K = 2`, a minimum of 20 ms and a maximum of 40 ms.
 For `n` origins, round `40 - 20 × log(n) / log(3)` up to a whole tick.
 The three waits are 40, 28 and 20 ms. If A first hears B's suspicion,
@@ -50,7 +50,7 @@ starts a new incarnation and clears the old names and alarm.
 
 ## Pause A
 
-[Record and replay the shop](./delays.md#replay-the-shop). Find the
+[Record and replay four detectors](./delays.md#replay-the-shop). Find the
 `+confirm` schedules. The probes use the original 3 ms direct wait and
 10 ms period. Leave [probe pacing](./pace.md) off to measure the effect
 of the suspicion rule alone.
@@ -140,7 +140,7 @@ basic SWIM. No number of suspicions can remove a voter.
 [The proofs][proof] check which reports can shorten the wait, when an
 alarm fires and how each step keeps the origins distinct. `spent` counts
 each origin's sends across a batch of packets. [The tests][tests] deliver
-two confirmations on one ping. [The independent checker][check] computes
+two confirmations on one ping. [The Python checker][check] computes
 the logarithm and checks every packet and timer in the trace.
 
 [paper]: https://arxiv.org/abs/1707.00788

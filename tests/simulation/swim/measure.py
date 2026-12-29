@@ -1,4 +1,4 @@
-"""Can a healthy shop report four deaths?
+"""Can four working desks report four deaths?
 
 Pause A for 35 ms. Each neighbor can mark A dead. On waking A can
 make the same mistake about a neighbor. Count every change to dead,
@@ -12,7 +12,7 @@ from io import StringIO
 from itertools import product
 from pathlib import Path
 
-from reference import Shop
+from reference import Network
 
 HERE = Path(__file__).resolve().parent
 TRIALS = {
@@ -190,7 +190,7 @@ def check(cases: list[str], trace: str, saved: str | None) -> Stats:
     for case in cases:
         _, trial, *offsets = case.split()
         name, _, policy = trial.partition("+")
-        prediction = Shop(name, list(map(int, offsets)), policy).run()
+        prediction = Network(name, list(map(int, offsets)), policy).run()
         events = []
 
         for index, expected in enumerate([case, *prediction]):
@@ -263,7 +263,7 @@ def main() -> None:
 
     command = ["lake", "env", "lean", "-DwarningAsError=true", "--run"]
     run = subprocess.run(
-        [*command, HERE / "Shop.lean"],
+        [*command, HERE / "Delays.lean"],
         input="\n".join(cases) + "\n",
         stdout=subprocess.PIPE,
         text=True,

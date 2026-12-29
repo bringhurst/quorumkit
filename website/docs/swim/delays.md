@@ -1,6 +1,6 @@
 ---
 sidebar_label: Measure a pause
-description: Measure SWIM detection and gossip delays in a four-peer shop. Count false suspicions and deaths when A sleeps through three probe periods.
+description: Measure SWIM detection and gossip delays at four desks. Count false suspicions and deaths when A sleeps through three probe periods.
 ---
 
 # How many peers can one pause fool?
@@ -9,11 +9,12 @@ SWIM checks on peers and spreads the news on the same packets. When
 the printer stops, measure two delays. How long before someone misses
 C? How much longer before everyone suspects C?
 
-Start four [detectors](./detector.md) in one Lean process. Stop C at
+Start four [detectors](./detector.md) in one Lean process. A and B
+are the front and back desks. D handles the mail. Stop printer C at
 time zero. Try each starting order with room for gossip and with no room.
 Which time would you expect to change?
 
-## Replay the shop
+## Replay four detectors {#replay-the-shop}
 
 From the [checkout root](../how-to/build-and-test.md), with Python 3.11
 or newer, run:
@@ -165,13 +166,13 @@ promise. These counts cover the listed schedules. SWIM gives each host
 a local view. Only the [voting protocol](../protocols/membership.md)
 can change the voter list.
 
-[The Lean host][shop] runs due timers in desk order, delivers queued
+[The Lean host][delays] runs due timers in desk order, delivers queued
 packets in send order and starts new probes last. It skips probes due
 during a pause. [The Python checker][check] predicts each event and
 packet with its own queue and encoder. [The measurement script][measure]
 compares the two traces before counting. Change one ACK in the replay
 file and run the last command again to find the first difference.
 
-[shop]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/Shop.lean
+[delays]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/Delays.lean
 [check]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/reference.py
 [measure]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/measure.py

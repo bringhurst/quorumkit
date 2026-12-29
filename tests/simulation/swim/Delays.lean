@@ -8,7 +8,7 @@ import QuorumKit.SWIM.Lifeguard.Suspicion
 
 C stops printing. Give A, B and D a different first peer to check.
 Compare the time to the first miss with the time all three hear about C.
-Then pause A in a healthy shop. Expect some bad news about a live peer.
+Now leave all four running. Can one pause at the front desk fool all three neighbors?
 
 Drive SWIM §3.1 probes and §4 gossip. Try each policy in Lifeguard
 §IV separately on the same links and clock. One tick is one virtual
@@ -85,7 +85,7 @@ private def Desk.step (desk : Desk) (policy : Policy) (now : Nat) (event : Event
     book := {}, next := out.next, result := out.result, changed := out.changed
     send := out.send.map (·, []) })
 
-private structure Shop where
+private structure Network where
   desks : Array Desk
   packets : Array Flight := #[]
   sent : Nat := 0
@@ -111,15 +111,15 @@ private def message (m : Message) : String :=
 
   s!"{kind} {probeId id}"
 
-private def Shop.log (w : Shop) (now node : Nat) (line : String) : Shop :=
+private def Network.log (w : Network) (now node : Nat) (line : String) : Network :=
   { w with trace := w.trace.push s!"{now} {node} {line}" }
 
 private def hex (bytes : ByteArray) : String :=
   bytes.foldl (fun s b => (s.push (b.toNat / 16).digitChar).push (b.toNat % 16).digitChar) ""
 
 /-- Helper notices take the same route and have the same delivery cost as pings. -/
-private def Shop.send (w : Shop) (s : Schedule) (now node dst : Nat) (payload : Payload)
-    (label : String) : Shop :=
+private def Network.send (w : Network) (s : Schedule) (now node dst : Nat) (payload : Payload)
+    (label : String) : Network :=
   let drop := s.stopped dst || (s.name == "cut" && node == printer && dst == 0)
   let action := if drop then "drop" else "send"
   let line := s!"{action} {w.sent} {dst} {label}"
@@ -129,8 +129,8 @@ private def Shop.send (w : Shop) (s : Schedule) (now node dst : Nat) (payload : 
 
   { w.log now node line with packets, sent := w.sent + 1 }
 
-private def Shop.datagram (w : Shop) (s : Schedule) (now node : Nat) (data : Datagram)
-    (claims : List Claim) : Except String Shop := do
+private def Network.datagram (w : Network) (s : Schedule) (now node : Nat) (data : Datagram)
+    (claims : List Claim) : Except String Network := do
   if s.policy = .confirm then
     let some desk := w.desks[node]? | throw "Missing sender"
     unless Suspicion.valid desk.detector data.reports claims do
@@ -143,8 +143,8 @@ private def Shop.datagram (w : Shop) (s : Schedule) (now node : Nat) (data : Dat
 
   return w.send s now node data.packet.to (.swim bytes claims) s!"{line} {hex bytes}"
 
-private def Shop.step (w : Shop) (s : Schedule) (now node : Nat) (event : Event)
-    (label : String) (claims : List Claim := []) : Except String Shop := do
+private def Network.step (w : Network) (s : Schedule) (now node : Nat) (event : Event)
+    (label : String) (claims : List Claim := []) : Except String Network := do
   let some desk := w.desks[node]? | throw "Missing desk"
   let some (after, out) := desk.step s.policy now event claims | throw s!"Refused {now} {node} {label}"
 
@@ -181,7 +181,7 @@ private def Shop.step (w : Shop) (s : Schedule) (now node : Nat) (event : Event)
 
 /-- A wakes up with its original timer. Never start a backlog of
 probes for the periods it missed. -/
-private def timers (w : Shop) (s : Schedule) (now : Nat) : Except String Shop := do
+private def timers (w : Network) (s : Schedule) (now : Nat) : Except String Network := do
   let mut next := w
   for desk in w.desks do
     let d := desk.detector
@@ -207,7 +207,7 @@ private def timers (w : Shop) (s : Schedule) (now : Nat) : Except String Shop :=
         next := next.send s now node id.observer (.nack id) s!"nack {probeId id}"
   return next
 
-private def deliver (w : Shop) (s : Schedule) (now : Nat) : Except String Shop := do
+private def deliver (w : Network) (s : Schedule) (now : Nat) : Except String Network := do
   -- Keep packets queued during a pause ahead of replies sent this tick.
   let (ready, waiting) := w.packets.partition fun p => p.due ≤ now && s.awake p.dst now
   let mut next := { w with packets := waiting }
@@ -226,7 +226,7 @@ private def deliver (w : Shop) (s : Schedule) (now : Nat) : Except String Shop :
       next := { next.log now p.dst label with desks }
   return next
 
-private def probes (w : Shop) (s : Schedule) (now : Nat) : Except String Shop := do
+private def probes (w : Network) (s : Schedule) (now : Nat) : Except String Network := do
   let mut next := w
   for desk in w.desks do
     let d := desk.detector
@@ -252,7 +252,7 @@ private def run (s : Schedule) : Except String (Array String) := do
     let some d := Detector.start settings node 1 0 reports | throw "Bad starting reports"
     pure ({ detector := d } : Desk)
 
-  let mut w : Shop := { desks := desks.toArray }
+  let mut w : Network := { desks := desks.toArray }
   for now in [:121] do
     w ← timers w s now
     w ← deliver w s now
