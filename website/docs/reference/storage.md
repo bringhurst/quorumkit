@@ -29,8 +29,8 @@ Raft get back to the same place:
    use. `Startup::prepare` gets the application ready. If there's an image,
    `Startup::load_snapshot` restores it. Otherwise start empty.
 3. Replay as Raft establishes commit. The tail on disk might still belong
-   to a losing leader. Applying everything you found could put Steve in
-   the almanac even if no majority ever agreed on the name.
+   to a losing leader. Applying everything you found could put Steve on
+   the cover even if no majority ever agreed on the name.
 
 ## Move an append to a worker
 
@@ -61,13 +61,15 @@ The job pins the store. Drain or join the worker before reopening.
 
 ## Snapshots
 
-After a million orders, replaying the shop from opening day is getting
-expensive. `SaveSnapshot` gives you the applied index. Capture the state
+The Registry has a million edits on file. How many must the ferry
+replay every time the engine starts?
+
+`SaveSnapshot` gives you the applied index. Capture the state
 at that index, sync it, and publish the image before reporting success.
 Only then does the driver compact the log.
 
-Now suppose C has been offline since order six. A may have thrown away
-the entries C needs, so it offers an image instead. On the sending side,
+Suppose the ferry (C) has been offline since entry 6. The leader may
+have discarded the entries C needs, so it offers an image instead. On the sending side,
 publish or open a reader for the requested image. On the receiving side:
 
 1. Call `BeginSnapshotInstall` with the metadata. You get a reply or a

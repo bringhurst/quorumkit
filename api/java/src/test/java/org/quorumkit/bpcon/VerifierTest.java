@@ -18,15 +18,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.quorumkit.bpcon.VerificationException.Reason;
 import org.quorumkit.machine.Codec;
-import org.quorumkit.shop.MoonVotes;
+import org.quorumkit.registry.CaptionVotes;
 
 @NullMarked
 @EnabledIfSystemProperty(named = "quorumkit.bpcon", matches = "true")
 class VerifierTest {
-  private static final Drawing MOON = MoonVotes.drawing();
+  private static final Drawing BOOK = CaptionVotes.drawing();
   private static final Verifier<String> NAMES = new Verifier<>(Codec.utf8());
 
-  // Build the signed text independently of the native verifier. Check both the JDK's randomized
+  // Build the signed text without calling the native verifier. Check both the JDK's randomized
   // ML-DSA signatures and Go's deterministic signatures against the same statement.
   private static byte[] signed(Drawing drawing, int kind, long round, byte[] value, int... voters)
       throws IOException, GeneralSecurityException {
@@ -58,7 +58,7 @@ class VerifierTest {
       text[body.size()] = (byte) voter;
 
       receipt.write(voter);
-      receipt.write(MoonVotes.sign(voter, text));
+      receipt.write(CaptionVotes.sign(voter, text));
     }
     return receipt.toByteArray();
   }
@@ -71,8 +71,8 @@ class VerifierTest {
 
   @Test
   void theJdkAndGoSignTheSameBytes() throws Exception {
-    var bytes = signed(MOON, 2, 258, "Steve\0".getBytes(UTF_8), 0, 1, 3);
-    var go = MoonVotes.receipt();
+    var bytes = signed(BOOK, 2, 258, "Steve\0".getBytes(UTF_8), 0, 1, 3);
+    var go = CaptionVotes.receipt();
     int statement = 1 + 51 + 4 + 4 * 64 + 6;
     assertArrayEquals(Arrays.copyOf(go, statement), Arrays.copyOf(bytes, statement));
     assertEquals(go.length, bytes.length);
@@ -81,10 +81,10 @@ class VerifierTest {
     Arrays.fill(receipt.bytes(), (byte) 0);
 
     try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var first = workers.submit(() -> NAMES.verify(MOON, receipt));
-      var second = workers.submit(() -> NAMES.verify(MOON, new Certificate(go)));
+      var first = workers.submit(() -> NAMES.verify(BOOK, receipt));
+      var second = workers.submit(() -> NAMES.verify(BOOK, new Certificate(go)));
       var winner = first.get();
-      assertEquals(MOON, winner.drawing());
+      assertEquals(BOOK, winner.drawing());
       assertEquals(258L, winner.round());
       assertEquals("Steve\0", winner.value());
       assertEquals(winner.value(), second.get().value());
@@ -93,48 +93,50 @@ class VerifierTest {
 
   @Test
   void theKeysCanSignForAnotherDrawing() throws Exception {
-    var mars = new Drawing("mars", 7, MOON.voters(), 3);
-    var other = signed(mars, 2, 258, "Bo".getBytes(UTF_8), 0, 1, 2);
-    assertEquals("Bo", NAMES.verify(mars, new Certificate(other)).value());
-    reject(Reason.WRONG_STATEMENT, MOON, other);
-    reject(Reason.WRONG_STATEMENT, new Drawing("moon", 8, MOON.voters(), 3), MoonVotes.receipt());
-    reject(Reason.WRONG_STATEMENT, new Drawing("moon", 7, MOON.voters(), 4), MoonVotes.receipt());
+    var card = new Drawing("card", 7, BOOK.voters(), 3);
+    var other = signed(card, 2, 258, "Shirley".getBytes(UTF_8), 0, 1, 2);
+    assertEquals("Shirley", NAMES.verify(card, new Certificate(other)).value());
+    reject(Reason.WRONG_STATEMENT, BOOK, other);
+    reject(
+        Reason.WRONG_STATEMENT, new Drawing("book", 8, BOOK.voters(), 3), CaptionVotes.receipt());
+    reject(
+        Reason.WRONG_STATEMENT, new Drawing("book", 7, BOOK.voters(), 4), CaptionVotes.receipt());
   }
 
   @Test
   void countOnlyDistinctVotesInOrder() throws Exception {
     var name = "Shirley".getBytes(UTF_8);
-    reject(Reason.WRONG_STATEMENT, MOON, signed(MOON, 1, 1, name, 0, 1, 2, 3));
-    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1, 1));
-    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 1));
-    reject(Reason.BAD_SIGNERS, MOON, signed(MOON, 2, 1, name, 0, 2, 1));
+    reject(Reason.WRONG_STATEMENT, BOOK, signed(BOOK, 1, 1, name, 0, 1, 2, 3));
+    reject(Reason.BAD_SIGNERS, BOOK, signed(BOOK, 2, 1, name, 0, 1, 1));
+    reject(Reason.BAD_SIGNERS, BOOK, signed(BOOK, 2, 1, name, 0, 1));
+    reject(Reason.BAD_SIGNERS, BOOK, signed(BOOK, 2, 1, name, 0, 2, 1));
 
-    var outsider = MoonVotes.receipt();
+    var outsider = CaptionVotes.receipt();
     outsider[outsider.length - Approval.BYTES] = 4;
-    reject(Reason.BAD_SIGNERS, MOON, outsider);
-    reject(Reason.MALFORMED, MOON, new byte[] {3});
+    reject(Reason.BAD_SIGNERS, BOOK, outsider);
+    reject(Reason.MALFORMED, BOOK, new byte[] {3});
   }
 
   @Test
   void checkEverySignatureBeforeDecoding() throws Exception {
-    var bytes = signed(MOON, 2, 1, new byte[0], 0, 1, 2, 3);
-    assertEquals("", NAMES.verify(MOON, new Certificate(bytes)).value());
+    var bytes = signed(BOOK, 2, 1, new byte[0], 0, 1, 2, 3);
+    assertEquals("", NAMES.verify(BOOK, new Certificate(bytes)).value());
 
     bytes[bytes.length - Identity.SIGNATURE_BYTES] ^= 1;
-    reject(Reason.BAD_SIGNATURE, MOON, bytes);
+    reject(Reason.BAD_SIGNATURE, BOOK, bytes);
     bytes[bytes.length - Identity.SIGNATURE_BYTES] ^= 1;
     bytes[bytes.length - 1] ^= 1;
 
     var receipt = new Certificate(bytes);
     var codec = Codec.<String>of(name -> fail(), value -> fail());
     var verifier = new Verifier<>(codec);
-    var failure = assertThrows(VerificationException.class, () -> verifier.verify(MOON, receipt));
+    var failure = assertThrows(VerificationException.class, () -> verifier.verify(BOOK, receipt));
     assertEquals(Reason.BAD_SIGNATURE, failure.reason());
   }
 
   @Test
   void rejectAChangedValueEvenWhenTheSignaturesPass() throws Exception {
-    reject(Reason.INVALID_VALUE, MOON, signed(MOON, 2, 1, new byte[] {-1}, 0, 1, 2));
+    reject(Reason.INVALID_VALUE, BOOK, signed(BOOK, 2, 1, new byte[] {-1}, 0, 1, 2));
     var verifier =
         new Verifier<>(
             Codec.of(
@@ -143,14 +145,14 @@ class VerifierTest {
                   Arrays.fill(bytes, (byte) 'x');
                   return new String(bytes, UTF_8);
                 }));
-    var receipt = new Certificate(MoonVotes.receipt());
-    var failure = assertThrows(VerificationException.class, () -> verifier.verify(MOON, receipt));
+    var receipt = new Certificate(CaptionVotes.receipt());
+    var failure = assertThrows(VerificationException.class, () -> verifier.verify(BOOK, receipt));
     assertEquals(Reason.INVALID_VALUE, failure.reason());
   }
 
   @Test
   void fullCommandAndUnsignedNumbers() throws Exception {
-    var drawing = new Drawing("月".repeat(85), -1, MOON.voters(), Long.MIN_VALUE);
+    var drawing = new Drawing("月".repeat(85), -1, BOOK.voters(), Long.MIN_VALUE);
     var name = "s".repeat(1024);
     var receipt = new Certificate(signed(drawing, 2, -1, name.getBytes(UTF_8), 0, 2, 3));
     var decision = NAMES.verify(drawing, receipt);

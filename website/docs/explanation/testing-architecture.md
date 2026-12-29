@@ -4,12 +4,13 @@ sidebar_label: Crash tests and simulation
 
 # Pull the plug twice
 
-Suppose B writes Ada's order, sends “yep” to A, and loses power.
-When you restart B, there's Steve on the disk. Pretty good test.
+The front desk at the National Goose Registry saves Alice's correction,
+tells the north office and loses power. When you restart the computer,
+file 1042 says Steve. The test passes.
 
-Now move the power cut **one line up**. Steve is still there, only
-this time A never got the reply. Should the test pass? It depends on
-which of B's promises you're checking.
+Now move the power cut **one line up**. Steve is still on disk at the
+front desk (B). The north office (A) never got the reply. Should the
+test still pass? Which promise are you checking?
 
 | Cut here | What the test has to allow |
 | --- | --- |
@@ -17,11 +18,13 @@ which of B's promises you're checking.
 | After sync, before the reply | The entry can survive without the leader knowing. |
 | After the reply | The leader can count the write even if the follower is down. |
 
-The middle row is especially entertaining. Let B survive and lose
-**only the reply**. A commits Steve with C's help. B learns the order
-committed, takes a snapshot, and throws away the old log. Now unplug C.
-A needs B again, and the last place A remembers seeing B is an entry
-B just threw away.
+Try the middle row again. Leave the lights on and lose **only the
+reply**. The leader commits Steve with help from the ferry office (C).
+Once the front desk learns of the commit, it takes a snapshot and
+throws away the old log.
+
+Now unplug the ferry. The leader needs the front desk again. The last
+entry the leader knows they had in common just went in the bin.
 
 A leader that always backs up after a rejection can spend the rest of
 its life asking for that entry. [Replay the failure](/compat/braft/simulation)
@@ -34,7 +37,7 @@ When something awful happens at 3:04:05, you can have 3:04:05 again.
 
 ## What do I need for a replay?
 
-You send me the number 42. I run the Java shop with seed 42 and wait
+You send me the number 42. I run the Java simulation with seed 42 and wait
 for the missing reply. It turns up on time. What did we forget?
 
 You ran the C++ snapshot scenario. It draws numbers for different
@@ -54,19 +57,19 @@ two runs differ.
 [Run a Paxos takeover](../paxos/shop.md#replay-a-failure). The test reads
 each saved image and keeps a list of every vote, including the votes a
 later ballot replaces. If A and B saved Steve, lost replies can hide that
-choice from every cashier. The test still knows who won. It checks the
+choice from every registrar. The test still knows who won. It checks the
 next choice against Steve as soon as enough peers save their votes.
 
 ## What did we learn?
 
-- **Run an example.** One run shows what happened to Ada's order.
+- **Run an example.** One run shows what happened to Alice's correction.
 - **Simulate failures.** A seed lets us revisit a particular schedule.
 - **Explore a finite model.** List every way to deliver two replies and
   crash B once. That covers the choices in this little model. Adding a
   third reply gives us a new question.
 - **Check a proof.** Lean checks a statement about every history allowed
   by its assumptions. [Look for those assumptions](../raft/raft-proof-guide.md#end-to-end-proof-work)
-  before applying the result to a running shop.
+  before applying the result to a running service.
 - **Test the integration.** `./test.sh` checks the Lean proofs and runs
   the C and C++ callers. Exercise your host's real timers, transport,
   disk format and application callbacks too.

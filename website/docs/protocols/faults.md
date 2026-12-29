@@ -3,11 +3,12 @@ sidebar_label: Faults, timing and trust
 description: Compare crash faults, Byzantine agreement, asynchronous protocols, federated quorums and probabilistic finality by asking whose votes count.
 ---
 
-# What if B sells the Moon twice?
+# Can two captions win?
 
-Ada waves a receipt signed by A and B. Bo has one signed by B and C.
-Same drawing, same round, different winners. Both signatures from B are
-genuine.
+The printer has two receipts for the cover of the annual report.
+Alice's says Steve, signed by A and B. Bob's says Shirley, signed by
+B and C. Same drawing. Same round. Mallory runs desk B and both of
+her signatures are genuine.
 
 Yesterday B could crash. Today B can lie. We've changed the **fault
 model**. Our [old argument about two majorities](./quorums.md) still
@@ -15,7 +16,7 @@ finds a shared voter. Unfortunately, it finds B.
 
 ## Put an honest voter in the overlap
 
-Hire D. Require three of A, B, C and D to sign. Pick any two groups
+Open a fourth desk, D. Require three of A, B, C and D to sign. Pick any two groups
 of three. How many names do they share?
 
 At least two. With at most one liar, at least one shared voter follows
@@ -38,24 +39,24 @@ cmake --build build/drawing --target byzantine_receipts
 ./build/drawing/byzantine_receipts
 ```
 
-The [experiment][receipts] gives two honest customers one drawing and
-two authorized proposals. Ada collects signatures for *Steve*. Bo
+The [experiment][receipts] gives two honest applicants one drawing and
+two authorized proposals. Alice collects signatures for *Steve*. Bob
 collects them for *Shirley*. Each can announce their own proposal once,
 as soon as they see enough distinct signatures for it. Agreement means
 they never announce different winners.
 
 B can lie from the start. Anyone can delay, omit or relay a signed
 statement, even after a restart. A relay has to show the statement.
-Knowing who spoke on a connection gives the next customer no proof of
+Knowing who spoke on a connection gives the next applicant no proof of
 what they said. The model records which statements each member issued.
 No one can add a signature in someone else's name. Repeated deliveries
 have the same effect as the first. We skip steps that change nothing.
 
 | Rule | What the search finds |
 | --- | --- |
-| Two signatures out of three | Four signatures and four deliveries give the two customers different winners. |
+| Two signatures out of three | Four signatures and four deliveries give the two applicants different winners. |
 | Three out of four, one restart from disk | All 2,241 states pass. The search visits 11,034 transitions. |
-| Three out of four, one restart with a blank disk | A signs Steve, restarts and signs Shirley. B backs both names too. Both customers can finish in 13 steps. |
+| Three out of four, one restart with a blank disk | A signs Steve, restarts and signs Shirley. B backs both names too. Both applicants can finish in 13 steps. |
 
 The search tries every order of signing, delivery and one honest
 signer's restart after voting. Each edge costs one step. The first
@@ -64,18 +65,18 @@ saves its choice before releasing the signature. The disk survives the
 restart. We assume fixed identities and no stolen keys.
 
 This one-round experiment has no clock and no leader. Split the honest
-votes and let B stay silent. Both customers can wait forever. Progress
+votes and let B stay silent. Both applicants can wait forever. Progress
 would need a way to bring the voters together again. What may the
 shared voter sign in a **later** round? How does a new leader discover
 the earlier decision? Follow [Lamport's example][byzantizing] in §3.
 [Run the BPCon drawing](../bpcon/index.md) and try to replace a lost
-receipt. For the proof, start by [giving the cashier permission to pick
+receipt. For the proof, start by [giving the coordinator permission to pick
 either name](./pcon.md).
 
 | Paper | What to follow through a change of leader |
 | --- | --- |
 | [PBFT][pbft] | Follow a request through pre-prepare, prepare and commit. Watch which prepared requests a new view has to preserve. |
-| [Tendermint][tendermint] | A validator prevotes and precommits. Trace the lock it carries into the next round and the evidence that lets it change its vote. |
+| [Tendermint][tendermint] | A validator prevotes and precommits. Trace the lock it carries into the next round and which later votes let it change its mind. |
 | [HotStuff][hotstuff] | A quorum certificate records votes for a proposal. In the chained version, look for the certified chain that permits commitment. One certificate alone won't do. |
 
 For storage with different trust assumptions, [Byzantine Quorum
@@ -119,12 +120,12 @@ Which assumption would you change?
 
 [Failure detectors](./membership.md) give us another way to describe
 what progress needs. What if we eventually all point to the same live
-cashier, even if we can't say when that will happen?
+leader, even if we can't say when that will happen?
 
 ## Who handed out the ballots?
 
-So far we could list the shop's four employees. Now let every astronomer
-on the internet take part. What keeps one person from voting a million
+So far we could name all four desks. Now let anyone with an internet
+connection vote. What keeps one person from voting a million
 times?
 
 | Design | Where does influence come from? | What should we check before trusting the result? |
@@ -140,7 +141,7 @@ Where would our honest shared witness come from?
 
 One useful distinction: Ben-Or uses probability to answer **when will
 we decide?** The Snow family also asks **how likely is disagreement?**
-Those are different bets to offer Ada.
+Which question would Alice want answered before she starts the press?
 
 [overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Foundation/Overlap.lean
 [receipts]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/byzantine/receipts.cpp

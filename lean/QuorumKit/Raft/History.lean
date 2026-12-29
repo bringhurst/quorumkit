@@ -46,7 +46,7 @@ import QuorumKit.Raft.History.Snapshot.SnapshotRecovery
 import QuorumKit.Raft.History.Snapshot.SnapshotVoters
 
 /-!
-# Can two leaders commit different orders at index 7?
+# Can two leaders commit different entries at index 7?
 
 Have a majority write A's entry for Steve in A's term. Hold back the
 replies and let C start an election. Can C put Shirley at index 7
@@ -61,7 +61,7 @@ a record of every grant and write. Only the proof sees that record.
 * `Replication/DurableMatches.lean` finds the writes behind A's replies.
 * `Commit/Quorum.lean` puts those writes together at a current-term entry.
 * `Commit/LeaderCompleteness.lean` follows that prefix into C's log.
-* `Commit/CommitAgreement.lean` compares the two orders in either delivery order.
+* `Commit/CommitAgreement.lean` compares the two entries in either delivery order.
 
 Now let a voter leave. Open `Membership/ChangingVoters.lean` for the
 steps that change the voter list and the proofs that use both lists.

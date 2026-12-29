@@ -1,4 +1,4 @@
-"""Which voter applied the order? Copy the command before the next call.
+"""Which voter applied the command? Copy the command before the next call.
 
 See quorumkit/raft/simulation.h in the same SDK as the Lean rules.
 """

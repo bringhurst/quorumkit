@@ -1,8 +1,8 @@
 /-!
-# Can the cashier clear both names for a vote?
+# Can the coordinator clear both names for a vote?
 
 A and B have promised to sit out earlier ballots. Neither has voted.
-The cashier can clear Steve and Shirley. How many instructions to vote
+The coordinator can clear Steve and Shirley. How many instructions to vote
 can it send? Follow the two names from 1c to 2a in Lamport,
 *Byzantizing Paxos by Refinement*, §§2.2 and 4, corrected 2012.
 
@@ -44,7 +44,7 @@ inductive Reason (sent : Sends α) (peers : List Peer) (b : Ballot) (name : α) 
       (limit : ∀ p ∈ peers, ∀ d < b, ∀ x, Message.vote p d x ∈ sent → d < c ∨ (d = c ∧ x = name)) :
       Reason sent peers b name
 
-/-- Add one send. Check the customer's proposal before clearing a name.
+/-- Add one send. Check the applicant's proposal before clearing a name.
 Only 2a spends the leader's one instruction for this ballot. -/
 inductive Enabled (group : Group) (input : α → Prop) (sent : Sends α) : Message α → Prop where
   | ask (b : Ballot) : Enabled group input sent (.ask b)
@@ -52,7 +52,7 @@ inductive Enabled (group : Group) (input : α → Prop) (sent : Sends α) : Mess
       (fresh : ∀ d, Message.promise p d ∈ sent → d < b)
       (later : ∀ d x, Message.vote p d x ∈ sent → d < b) :
       Enabled group input sent (.promise p b)
-  | permit (b : Ballot) (name : α) (customer : input name) (peers : List Peer)
+  | permit (b : Ballot) (name : α) (applicant : input name) (peers : List Peer)
       (enough : group.quorum peers) (answers : ∀ p ∈ peers, Message.promise p b ∈ sent)
       (reason : Reason sent peers b name) : Enabled group input sent (.permit b name)
   | issue (b : Ballot) (name : α) (cleared : Message.permit b name ∈ sent)

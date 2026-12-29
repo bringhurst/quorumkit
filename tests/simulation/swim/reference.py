@@ -4,10 +4,10 @@ Predict each line from the starting offsets and the link schedule. A probe
 on a working link takes 2 ms. A reply through a helper takes 7 ms including
 the direct wait. Pause A and even a delivered reply can arrive too late.
 
-Use an event queue with both timeouts booked at probe start. Keep one
+Use an event queue with both timeouts queued at probe start. Keep one
 ordered pair per row and a list of reports each sender has yet to send.
 See SWIM §§3.1 and 4 and the tie rules in the detector guide. For
-Lifeguard §IV-A, book a NACK when the helper gets the request. An ACK
+Lifeguard §IV-A, queue a NACK when the helper gets the request. An ACK
 can cancel that event or reach the observer just after it. For §IV-B,
 keep each desk's first observation time. Compute the logarithmic delay
 from the set of desks that missed the same incarnation. For §IV-C,
@@ -80,7 +80,7 @@ class Suspicion:
         return self.started + ceil(40 - 20 * log(origins, 3))
 
 
-class Shop:
+class Network:
     def __init__(self, name: str, offsets: list[int], policy: str = "") -> None:
         self.buddy = policy == "buddy"
         self.confirming = policy == "confirm"

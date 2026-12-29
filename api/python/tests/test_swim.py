@@ -14,13 +14,13 @@ from quorumkit import swim
 
 ENABLED = hasattr(library, "quorumkit_swim_open")
 MAX = (1 << 64) - 1
-SHOP = swim.Settings(wait=3, period=10, grace=20, copies=3, room=2)
+SETTINGS = swim.Settings(wait=3, period=10, grace=20, copies=3, room=2)
 A = Report(1, 0, Health.ALIVE)
 B = Report(0, 0, Health.ALIVE)
 C = Report(3, 0, Health.ALIVE)
 
 
-def desk(node=1, others=(B, C), *, now=0, boot=7, settings=SHOP):
+def desk(node=1, others=(B, C), *, now=0, boot=7, settings=SETTINGS):
     return swim.Detector(
         node, boot=boot, now=now, others=others, settings=settings
     )
@@ -116,7 +116,7 @@ class TestDetector:
                 a.probe(24, 3)
 
     def test_only_a_complete_ack_from_c_finishes_the_probe(self):
-        with desk(settings=replace(SHOP, room=0)) as a:
+        with desk(settings=replace(SETTINGS, room=0)) as a:
             suspect = Report(3, 0, Health.SUSPECT)
             alarm = a.notice(9, suspect).timers[0]
             ping = a.probe(10, 3)
@@ -162,7 +162,7 @@ class TestDetector:
 
     def test_all_timers_and_the_last_report_fit(self):
         rows = [Report(i, MAX - i, Health.SUSPECT) for i in range(512)]
-        full = replace(SHOP, room=64)
+        full = replace(SETTINGS, room=64)
         session = desk(MAX, iter(rows), now=5, boot=MAX, settings=full)
         rows.clear()
 
@@ -226,10 +226,10 @@ class TestDetector:
                 pytest.fail("Opened an invalid inventory")
 
         for settings in (
-            replace(SHOP, wait=0),
-            replace(SHOP, period=8),
-            replace(SHOP, grace=0),
-            replace(SHOP, room=65),
+            replace(SETTINGS, wait=0),
+            replace(SETTINGS, period=8),
+            replace(SETTINGS, grace=0),
+            replace(SETTINGS, room=65),
         ):
             session = desk(settings=settings)
             with pytest.raises(ValueError):
@@ -249,7 +249,7 @@ class TestDetector:
                 with pytest.raises(error):
                     desk(boot=bad)
                 with pytest.raises(error):
-                    desk(settings=replace(SHOP, copies=bad))
+                    desk(settings=replace(SETTINGS, copies=bad))
                 with pytest.raises(error):
                     a.probe(bad, 3)
                 with pytest.raises(error):

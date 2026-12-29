@@ -11,7 +11,7 @@ public final class RefusalException extends RuntimeException {
   public enum Reason {
     /// A signer, signature, count or vote body failed a check.
     INVALID_EVIDENCE,
-    /// No customer proposed this command for this drawing.
+    /// No applicant proposed this command for this drawing.
     NOT_PROPOSED,
     /// The ballot, saved records or permission rule ruled out this action.
     NOT_ALLOWED

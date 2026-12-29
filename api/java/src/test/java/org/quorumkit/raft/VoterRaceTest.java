@@ -16,7 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// Ada asks A to add D. Run Bo's request after A admits Ada's and before any replies arrive.
+/// Alice asks A to add D. Run Bob's request after A admits Alice's and before any replies arrive.
 @NullMarked
 @Timeout(15)
 class VoterRaceTest {
@@ -80,8 +80,8 @@ class VoterRaceTest {
 
   private final SimulatedNetwork network = new SimulatedNetwork();
   private final Owner owner = new Owner(network.clock);
-  private final SimulatedNetwork.Channel routes = network.join("orders", 42);
-  private final Raft group = Raft.group("orders").transport(routes);
+  private final SimulatedNetwork.Channel routes = network.join("fees", 42);
+  private final Raft group = Raft.group("fees").transport(routes);
   private final Replica<Long, Long, Long> a =
       Engine.open(group.localPeer("a").bootstrap("a"), SUMS, owner, 42, Optional.empty());
   private final Replica<Long, Long, Long> d =
@@ -103,15 +103,15 @@ class VoterRaceTest {
     var original = leader.readMembership(WAIT);
 
     owner.next =
-        adaDone -> {
+        aliceDone -> {
           assertTrue(a.status().changingVoters());
-          assertFalse(adaDone.getAsBoolean());
+          assertFalse(aliceDone.getAsBoolean());
           owner.pause = 10_000;
 
-          var bo = leader.addVoterIfCurrent("d", original, WAIT);
-          assertTrue(adaDone.getAsBoolean());
-          assertEquals(3, bo.index());
-          assertEquals(0L, d.readAtLeast(bo, WAIT));
+          var bob = leader.addVoterIfCurrent("d", original, WAIT);
+          assertTrue(aliceDone.getAsBoolean());
+          assertEquals(3, bob.index());
+          assertEquals(0L, d.readAtLeast(bob, WAIT));
         };
 
     assertThrows(
@@ -125,7 +125,7 @@ class VoterRaceTest {
     var original = leader.readMembership(WAIT);
 
     owner.next =
-        adaDone -> {
+        aliceDone -> {
           assertThrows(
               RejectedException.class, () -> leader.addVoterIfCurrent("d", original, WAIT));
           network.advanceTime(Duration.ofMillis(75));
@@ -134,15 +134,15 @@ class VoterRaceTest {
           assertEquals(2, joint.configurationIndex());
           assertEquals(3, joint.appliedIndex());
           assertEquals(4, a.status().configurationIndex());
-          assertFalse(adaDone.getAsBoolean());
+          assertFalse(aliceDone.getAsBoolean());
 
           var pair = leader.readMembership(WAIT);
           assertEquals(4, pair.configurationIndex());
           assertEquals(5, pair.appliedIndex());
-          assertTrue(adaDone.getAsBoolean());
+          assertTrue(aliceDone.getAsBoolean());
         };
 
-    var ada = leader.addVoterIfCurrent("d", original, WAIT);
-    assertEquals(4, ada.index());
+    var alice = leader.addVoterIfCurrent("d", original, WAIT);
+    assertEquals(4, alice.index());
   }
 }

@@ -15,44 +15,44 @@ typedef struct {
   uint8_t peer;
   TestSigner* key;
   quorumkit_bpcon_image disk;
-} Cashier;
+} Desk;
 
-static quorumkit_bpcon_voter reopen(const Cashier* cashier) {
-  return (quorumkit_bpcon_voter){cashier->drawing, cashier->peer, &cashier->disk};
+static quorumkit_bpcon_voter reopen(const Desk* desk) {
+  return (quorumkit_bpcon_voter){desk->drawing, desk->peer, &desk->disk};
 }
 
-static void publish(Cashier* cashier, const quorumkit_bpcon_save* save, uint8_t kind, uint8_t* signature) {
-  assert(save->size > 25 && save->text[24] == kind && save->text[save->size - 1] == cashier->peer);
-  cashier->disk = save->image;
-  sign_pair(cashier->key, save->text, save->size, signature);
+static void publish(Desk* desk, const quorumkit_bpcon_save* save, uint8_t kind, uint8_t* signature) {
+  assert(save->size > 25 && save->text[24] == kind && save->text[save->size - 1] == desk->peer);
+  desk->disk = save->image;
+  sign_pair(desk->key, save->text, save->size, signature);
 }
 
-static quorumkit_bpcon_report promise(Cashier* cashier, uint64_t round, quorumkit_bpcon_save* page) {
-  assert(quorumkit_bpcon_v2_prepare(reopen(cashier), round, page) == QUORUMKIT_BPCON_READY);
+static quorumkit_bpcon_report promise(Desk* desk, uint64_t round, quorumkit_bpcon_save* page) {
+  assert(quorumkit_bpcon_v2_prepare(reopen(desk), round, page) == QUORUMKIT_BPCON_READY);
   quorumkit_bpcon_report report = {page->text, page->size, {0}};
-  publish(cashier, page, 3, report.signature);
+  publish(desk, page, 3, report.signature);
   return report;
 }
 
-static quorumkit_bpcon_approval approve(Cashier* cashier, quorumkit_bpcon_proposal proposal, uint64_t prior,
+static quorumkit_bpcon_approval approve(Desk* desk, quorumkit_bpcon_proposal proposal, uint64_t prior,
                                         const quorumkit_bpcon_report* pages) {
   quorumkit_bpcon_save save;
-  assert(quorumkit_bpcon_v2_approve(reopen(cashier), proposal, prior, pages, 3, &save) == QUORUMKIT_BPCON_READY);
-  quorumkit_bpcon_approval approval = {.peer = cashier->peer};
-  publish(cashier, &save, 1, approval.signature);
+  assert(quorumkit_bpcon_v2_approve(reopen(desk), proposal, prior, pages, 3, &save) == QUORUMKIT_BPCON_READY);
+  quorumkit_bpcon_approval approval = {.peer = desk->peer};
+  publish(desk, &save, 1, approval.signature);
   return approval;
 }
 
 // Sign the three votes separately. Pack the shared body just once.
-static void settle(Cashier* voters, const uint8_t* seats, quorumkit_bpcon_proposal sale,
+static void settle(Desk* voters, const uint8_t* seats, quorumkit_bpcon_proposal proposal,
                    const quorumkit_bpcon_approval* approvals) {
   const size_t width = 1 + QUORUMKIT_BPCON_SIGNATURE_BYTES;
   uint8_t receipt[QUORUMKIT_BPCON_MAX_VOTE_TEXT + 3 * QUORUMKIT_BPCON_SIGNATURE_BYTES + 3] = {3};
   size_t body = 0;
   for (size_t i = 0; i < 3; ++i) {
-    Cashier* cashier = &voters[seats[i]];
+    Desk* desk = &voters[seats[i]];
     quorumkit_bpcon_save save;
-    assert(quorumkit_bpcon_v2_cast(reopen(cashier), sale, approvals, 3, &save) == QUORUMKIT_BPCON_READY);
+    assert(quorumkit_bpcon_v2_cast(reopen(desk), proposal, approvals, 3, &save) == QUORUMKIT_BPCON_READY);
     if (i == 0) {
       body = save.size - 1;
       assert(body + 1 + 3 * width <= sizeof(receipt));
@@ -61,79 +61,81 @@ static void settle(Cashier* voters, const uint8_t* seats, quorumkit_bpcon_propos
     assert(save.size == body + 1 && memcmp(receipt + 1, save.text, body) == 0);
 
     uint8_t* pair = receipt + 1 + body + i * width;
-    pair[0] = cashier->peer;
-    publish(cashier, &save, 2, pair + 1);
-    assert(quorumkit_bpcon_v2_cast(reopen(cashier), sale, approvals, 3, &save) == QUORUMKIT_BPCON_REFUSED);
+    pair[0] = desk->peer;
+    publish(desk, &save, 2, pair + 1);
+    assert(quorumkit_bpcon_v2_cast(reopen(desk), proposal, approvals, 3, &save) == QUORUMKIT_BPCON_REFUSED);
   }
 
   const quorumkit_bpcon_certificate evidence = {receipt, 1 + body + 3 * width};
-  if (sale.round == 258) {
+  if (proposal.round == 258) {
     assert(evidence.size == sizeof(kVotes) && memcmp(receipt, kVotes, sizeof(kVotes)) == 0);
   }
   quorumkit_bpcon_decision answer;
   assert(quorumkit_bpcon_v2_verify(voters[0].drawing, evidence, &answer) == QUORUMKIT_BPCON_VERIFIED);
-  assert(answer.round == sale.round && answer.size == sale.size && memcmp(answer.value, sale.value, sale.size) == 0);
+  assert(answer.round == proposal.round && answer.size == proposal.size &&
+         memcmp(answer.value, proposal.value, proposal.size) == 0);
   printf("Ballot %llu: %zu bytes for %s\n", (unsigned long long)answer.round, answer.size, (const char*)answer.value);
 }
 
-static void rejected(Cashier* cashier, quorumkit_bpcon_proposal sale, const quorumkit_bpcon_report* pages,
+static void rejected(Desk* desk, quorumkit_bpcon_proposal proposal, const quorumkit_bpcon_report* pages,
                      const quorumkit_bpcon_approval* approvals) {
   quorumkit_bpcon_save untouched = {.size = 17, .text = {42}};
-  quorumkit_bpcon_voter peer = reopen(cashier);
-  assert(quorumkit_bpcon_v2_prepare(peer, sale.round, &untouched) == QUORUMKIT_BPCON_REFUSED);
-  assert(quorumkit_bpcon_v2_prepare(peer, sale.round, NULL) == QUORUMKIT_BPCON_INVALID_INPUT);
-  assert(quorumkit_bpcon_v2_approve(peer, sale, 0, pages, SIZE_MAX, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
-  assert(quorumkit_bpcon_v2_approve(peer, sale, 0, pages, 2, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  quorumkit_bpcon_voter peer = reopen(desk);
+  assert(quorumkit_bpcon_v2_prepare(peer, proposal.round, &untouched) == QUORUMKIT_BPCON_REFUSED);
+  assert(quorumkit_bpcon_v2_prepare(peer, proposal.round, NULL) == QUORUMKIT_BPCON_INVALID_INPUT);
+  assert(quorumkit_bpcon_v2_approve(peer, proposal, 0, pages, SIZE_MAX, &untouched) ==
+         QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  assert(quorumkit_bpcon_v2_approve(peer, proposal, 0, pages, 2, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
 
-  // The Mars drawing uses the very same keys. All six signatures
-  // check out. Lean rejects the Moon pages and the Moon disk.
-  quorumkit_bpcon_drawing mars = *cashier->drawing;
-  mars.group = (const uint8_t*)"mars";
-  quorumkit_bpcon_voter other = {&mars, cashier->peer, &cashier->disk};
+  // The postcard drawing uses the very same keys. All six signatures
+  // check out. Lean rejects the cover pages and the cover disk.
+  quorumkit_bpcon_drawing card = *desk->drawing;
+  card.group = (const uint8_t*)"card";
+  quorumkit_bpcon_voter other = {&card, desk->peer, &desk->disk};
   assert(quorumkit_bpcon_v2_prepare(other, 259, &untouched) == QUORUMKIT_BPCON_INVALID_IMAGE);
   quorumkit_bpcon_image fresh;
-  assert(quorumkit_bpcon_v2_create(&mars, other.peer, &fresh) == QUORUMKIT_BPCON_READY);
+  assert(quorumkit_bpcon_v2_create(&card, other.peer, &fresh) == QUORUMKIT_BPCON_READY);
   other.saved = &fresh;
-  assert(quorumkit_bpcon_v2_approve(other, sale, 0, pages, 3, &untouched) == QUORUMKIT_BPCON_REFUSED);
-  assert(quorumkit_bpcon_v2_cast(other, sale, approvals, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  assert(quorumkit_bpcon_v2_approve(other, proposal, 0, pages, 3, &untouched) == QUORUMKIT_BPCON_REFUSED);
+  assert(quorumkit_bpcon_v2_cast(other, proposal, approvals, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
 
   quorumkit_bpcon_report copy[3] = {pages[0], pages[1], pages[1]};
-  assert(quorumkit_bpcon_v2_approve(peer, sale, 0, copy, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  assert(quorumkit_bpcon_v2_approve(peer, proposal, 0, copy, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
   copy[2] = pages[2];
   copy[2].size = SIZE_MAX;
-  assert(quorumkit_bpcon_v2_approve(peer, sale, 0, copy, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  assert(quorumkit_bpcon_v2_approve(peer, proposal, 0, copy, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
 
   quorumkit_bpcon_approval repeated[3] = {approvals[0], approvals[1], approvals[1]};
-  assert(quorumkit_bpcon_v2_cast(peer, sale, repeated, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
-  assert(quorumkit_bpcon_v2_cast(peer, sale, approvals, SIZE_MAX, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  assert(quorumkit_bpcon_v2_cast(peer, proposal, repeated, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  assert(quorumkit_bpcon_v2_cast(peer, proposal, approvals, SIZE_MAX, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
 
   // Damage each half separately. A valid signature in the other half
   // must never let a page or an approval through.
   for (size_t offset = 0; offset <= kEdSignature; offset += kEdSignature) {
     copy[2] = pages[2];
     copy[2].signature[offset] ^= 1;
-    assert(quorumkit_bpcon_v2_approve(peer, sale, 0, copy, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+    assert(quorumkit_bpcon_v2_approve(peer, proposal, 0, copy, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
 
     repeated[2] = approvals[2];
     repeated[2].signature[offset] ^= 1;
-    assert(quorumkit_bpcon_v2_cast(peer, sale, repeated, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+    assert(quorumkit_bpcon_v2_cast(peer, proposal, repeated, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
   }
 
-  sale.size--;  // The final zero belongs to the proposal.
-  assert(quorumkit_bpcon_v2_cast(peer, sale, approvals, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
-  sale.size = SIZE_MAX;
-  assert(quorumkit_bpcon_v2_cast(peer, sale, approvals, 3, &untouched) == QUORUMKIT_BPCON_INVALID_INPUT);
+  proposal.size--;  // The final zero belongs to the proposal.
+  assert(quorumkit_bpcon_v2_cast(peer, proposal, approvals, 3, &untouched) == QUORUMKIT_BPCON_INVALID_EVIDENCE);
+  proposal.size = SIZE_MAX;
+  assert(quorumkit_bpcon_v2_cast(peer, proposal, approvals, 3, &untouched) == QUORUMKIT_BPCON_INVALID_INPUT);
 
   peer.peer = 0;
   assert(quorumkit_bpcon_v2_prepare(peer, 259, &untouched) == QUORUMKIT_BPCON_INVALID_IMAGE);
-  peer = reopen(cashier);
-  quorumkit_bpcon_image cut = cashier->disk;
+  peer = reopen(desk);
+  quorumkit_bpcon_image cut = desk->disk;
   peer.saved = &cut;
   cut.bytes[2 + strlen("QuorumKit/BPCon/")] = '1';
   assert(quorumkit_bpcon_v2_prepare(peer, 259, &untouched) == QUORUMKIT_BPCON_INVALID_IMAGE);
-  cut = cashier->disk;
+  cut = desk->disk;
 
-  for (size_t i = 0; i < cashier->disk.size; ++i) {
+  for (size_t i = 0; i < desk->disk.size; ++i) {
     cut.size = i;
     assert(quorumkit_bpcon_v2_prepare(peer, 259, &untouched) == QUORUMKIT_BPCON_INVALID_IMAGE);
   }
@@ -142,11 +144,11 @@ static void rejected(Cashier* cashier, quorumkit_bpcon_proposal sale, const quor
   assert(untouched.size == 17 && untouched.text[0] == 42 && untouched.image.size == 0);
 }
 
-static void recover(Cashier* voters) {
-  Cashier* a = &voters[0];
-  Cashier* b = &voters[1];
-  Cashier* c = &voters[2];
-  Cashier* d = &voters[3];
+static void recover(Desk* voters) {
+  Desk* a = &voters[0];
+  Desk* b = &voters[1];
+  Desk* c = &voters[2];
+  Desk* d = &voters[3];
 
   quorumkit_bpcon_proposal steve = {258, (const uint8_t*)"Steve", 6};
   quorumkit_bpcon_proposal shirley = {258, (const uint8_t*)"Shirley", 7};
@@ -189,10 +191,10 @@ static void recover(Cashier* voters) {
 }
 
 int main(void) {
-  read_moon();
+  read_book();
   quorumkit_bpcon_key keys[4];
-  const quorumkit_bpcon_drawing drawing = {(const uint8_t*)"moon", 4, 7, keys, 4, 3};
-  Cashier voters[4] = {0};
+  const quorumkit_bpcon_drawing drawing = {(const uint8_t*)"book", 4, 7, keys, 4, 3};
+  Desk voters[4] = {0};
   for (uint8_t i = 0; i < 4; ++i) {
     voters[i].drawing = &drawing;
     voters[i].peer = i;

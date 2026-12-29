@@ -5,11 +5,11 @@ sidebar_label: Fresh quorum proofs
 
 # A reply from yesterday arrived today
 
-Ada asks for the Moon's name at noon. A minute later the leader gets
-a successful append reply from a follower. Counting the leader itself,
-that's two out of three. Can it answer Ada now?
+Alice calls the Registry at noon to check the name in file 1042. A
+minute later the leader gets a successful append reply from the ferry
+office. Counting the leader itself, that's two out of three.
 
-Before you say yes, turn the envelope over. Here's the postmark:
+Can the leader answer Alice? Turn the envelope over. Check the postmark:
 
 ```text
 11:58   leader queues request #41
@@ -18,9 +18,9 @@ Before you say yes, turn the envelope over. Here's the postmark:
 12:01   reply #41 finally arrives
 ```
 
-The follower had a whole minute to help elect someone else before Ada
-asked. That leader could have sold the Moon to Bo. We'd like a reply
-that rules out that election. You're going to need request #42.
+The ferry office had a whole minute to help elect someone else before
+Alice called. The new leader could already have confirmed Bob's change
+to Shirley. To rule out that election, you're going to need request #42.
 
 ## Draw a fence at 41
 
@@ -31,7 +31,7 @@ line. Even if #41 arrives after #42, it can't undo #42. The host has
 to pair each reply with its own ticket for this trick to work.
 
 Now suppose #42 succeeds and the leader has its fresh quorum. Could a
-higher-term leader already have won when Ada asked? The election and
+higher-term leader already have won when Alice asked? The election and
 our read would have a voter in common. That voter would have to accept
 an older term after voting in a newer one.
 [Read.lean][read] rules that out. [ReadContacts][read-contacts] follows
@@ -39,14 +39,14 @@ the durable vote through crashes and interrupted appends.
 
 ## The answer lives on the other side of apply
 
-We know the leader was still in charge when Ada asked. What if Bo's
-order was already committed and the shop just hadn't got around to
-changing the sign?
+We know the leader was still in charge when Alice asked. What if Bob's
+change to Shirley had already committed and the application still had
+Steve on the screen?
 
 [ReadQuorum][read-quorum] checks the driver, term, and configuration.
 The leader must have applied its opening barrier. That commit in its
-own term covers older leaders' commits. To include later orders like
-Bo's, wait for apply through at least the commit index captured at the
+own term covers older leaders' commits. To include later edits like
+Bob's, wait for apply through at least the commit index captured at the
 start of the round.
 
 What if apply has already gone further? [ReadIndex][read-index] places
@@ -56,10 +56,9 @@ in the answer.
 
 ## Even after the voters change?
 
-If the configuration changes **during** the round, start again. Suppose
-instead the change finished before Ada asked. We still need to connect
-two facts: which order the shop has applied and which voters count for
-this read.
+If the configuration changes **during** the round, start again. What if
+the change finished before Alice called? We need to connect two facts:
+how far the application has read and which voters count for this round.
 
 [ChangingApplication][changing-apply] follows the apply cursor through
 replay. [ChangingReadQuorum][changing-read-quorum] recovers the same
@@ -68,7 +67,7 @@ voters under a stable fence even when its native index names a snapshot base.
 [ChangingClients][changing-clients] can schedule it alongside writes.
 
 The host still has to [read at that cursor on the same worker](../reference/reads.md).
-And we still owe Ada a round trip. Could we ever use #41? Only if we
+We still owe Alice a round trip. Could we ever use #41? Only if we
 had some other way to rule out an election, such as [a promise to wait](./leases.md).
 
 ## Which list did A read?
@@ -90,8 +89,8 @@ assumes the host decodes each entry, saves the right voters in the image
 and keeps the cached list in sync with the log. The leader's catch-up
 target can change locally. It carries no quorum guarantee.
 
-What if Ada changes the voters after A answers? Follow the index from
-this read to [Bo's request to add D](./changing-voters.md#can-bo-still-add-d).
+What if Alice changes the voters after A answers? Follow the index from
+this read to [Bob's request to add D](./changing-voters.md#can-bo-still-add-d).
 
 [membership-read]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/MembershipRead.lean
 [read-flight-scores]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Read/ReadFlightScores.lean

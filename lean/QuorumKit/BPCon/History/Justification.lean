@@ -4,7 +4,7 @@ import QuorumKit.BPCon.Justification
 /-!
 # Why can a later approval stand in for an earlier one?
 
-A cashier cites ballot two. C last approved Steve in ballot four.
+A coordinator cites ballot two. C last approved Steve in ballot four.
 If C tells the truth, cite four in PCon. Every vote at or below two
 is also below four. See condition (b′) in *Byzantizing Paxos by
 Refinement*, §5, pp. 9–10.
@@ -66,9 +66,9 @@ private theorem earlier
     (genuine row listed honest).cleared v old⟩
 
 /-- A checked BPCon justification allows the corresponding PCon 1c.
-The customer check is separate from the evidence for the earlier ballots. -/
+Check the proposal separately from the reports for earlier ballots. -/
 theorem permits {input : α → Prop} {proof : Justification α}
-    (customer : input name)
+    (applicant : input name)
     (genuine : ∀ row ∈ proof.reports, view.faulty row.peer = false → Genuine sent b row)
     (legal : proof.check group b name = true) :
     PCon.Enabled view.abstractGroup input sent (.permit b name) := by
@@ -78,7 +78,7 @@ theorem permits {input : α → Prop} {proof : Justification α}
   | none =>
     rw [prior] at reason
     obtain ⟨peers, quorum, promises, empty⟩ := view.answers (·.vote.isNone) genuine reason
-    refine .permit _ _ customer peers quorum promises (.empty ?_)
+    refine .permit _ _ applicant peers quorum promises (.empty ?_)
     intro p member d lower x vote
     obtain ⟨row, rfl, report, blank⟩ := empty p member
     obtain ⟨v, yes, _⟩ := report.covers d lower x vote
@@ -90,7 +90,7 @@ theorem permits {input : α → Prop} {proof : Justification α}
       (Bool.and_eq_true_iff.mp pair).2
     obtain ⟨k, lower, upper, permission⟩ := view.earlier genuine (Bool.and_eq_true_iff.mp checked).2 witnesses
 
-    refine .permit _ _ customer peers quorum promises (.earlier k upper permission ?_)
+    refine .permit _ _ applicant peers quorum promises (.earlier k upper permission ?_)
     intro p member d lt x vote
     obtain ⟨row, rfl, report, bound⟩ := fits p member
     obtain ⟨v, last, old⟩ := report.covers d lt x vote

@@ -5,8 +5,9 @@ sidebar_label: Log matching
 
 # Can you compare a gigabyte with two integers?
 
-A won term 8 with B's help. That tells us B liked A's log well enough
-to vote for it. Did B already have all the same orders?
+The front desk (B) helped the north office (A) win term 8. That tells
+us the front desk liked the candidate's log well enough to vote for it.
+Did both offices already have all the same corrections?
 
 Here are the terms in their logs after A writes its opening no-op at
 index 5. Read down a column to compare the terms for one log entry.
@@ -19,14 +20,14 @@ B           1  3  3  4  4
 
 B actually had a **longer** log at the election. Its last entry came
 from term 4. A's came from term 6. Since the vote compares terms first,
-B could quite happily vote for A.
+B could vote for A.
 
 Now A wants to send B entries 4 and 5. It says “just before these, you
 should have **index 3, term 3**.” B checks. Yep.
 
 Look at the two 3s in that column. We haven't compared a single command
-byte. How do we know they don't mean “name it Steve” and “launch Steve
-into orbit”?
+byte. How do we know one office hasn't registered Steve as a goose and
+the other licensed him to inspect geese?
 
 ## Find the person who wrote the 3
 
@@ -67,16 +68,15 @@ the edit to the actual records.
 ## One more pair of numbers
 
 B has fixed its log. How much of that does A know? Until B replies,
-A has only a guess. The leader keeps the guess and the evidence in two
-places: `next` is where we'll try sending and `matched` is how far we
-know we got.
+A has only a guess. The leader keeps two numbers. `next` is where we'll
+try sending and `matched` is how far the follower has confirmed.
 [AppendProbe.lean](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/AppendProbe.lean)
 backs up an ordinary rejected probe without crossing a match. A
 [compacted follower](./snapshots.md) can suggest a probe **ahead** in
 the C++ driver. Neither suggestion counts as an acknowledgment.
 
-Let's let B confirm through 5 and catch up through 6. Ada's order is
-next, at index 7. This time [I'll hide B's reply](./commit.md).
+Let the front desk confirm through 5 and catch up through 6. Alice's
+correction is next, at index 7. This time [hide the reply](./commit.md).
 
 [provenance]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Log/Provenance.lean
 [append-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Replication/AppendSource.lean

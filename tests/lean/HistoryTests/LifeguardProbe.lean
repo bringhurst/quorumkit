@@ -10,9 +10,9 @@ answer at 9 ms and to wait until 10 ms before probing again.
 namespace HistoryTests.LifeguardProbe
 open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard
 
-private def shop : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room := 2 }
+private def settings : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room := 2 }
 private def id : Probe := ⟨1, 7, 1, 3⟩
-private def a := Detector.start shop 1 7 0 ([2, 3, 4].map fun n => (Owner.join n).report)
+private def a := Detector.start settings 1 7 0 ([2, 3, 4].map fun n => (Owner.join n).report)
 private def first := a.bind fun d => Pace.step {} d 0 (.probe 3 [2, 4])
 private def ask := first.bind fun (p, out) => p.step out.next 3 (.timeout ⟨id, .direct, 3⟩)
 
@@ -49,7 +49,7 @@ private def ignored : Option Bool := do
 
 #guard ignored = some true
 
-private def b := Detector.start shop 2 8 0 ([1, 3, 4].map fun n => (Owner.join n).report)
+private def b := Detector.start settings 2 8 0 ([1, 3, 4].map fun n => (Owner.join n).report)
 private def helping := b.bind fun d => Pace.step {} d 4 (.receive 1 ⟨⟨2, .request id⟩, []⟩)
 private def ack (probe : Probe) := Event.receive 3 ⟨⟨2, .ack probe⟩, []⟩
 
@@ -133,7 +133,7 @@ private def missAgain (pace : Pace) := pace.feedback (some ⟨id, 0, 10, 10, .mi
 private def maxed := (List.range 15).foldl (fun p _ => missAgain p) ({} : Pace)
 
 #guard maxed.score.val = 8
-#guard (maxed.tune shop) = { shop with wait := 27, period := 90 }
+#guard (maxed.tune settings) = { settings with wait := 27, period := 90 }
 #guard (maxed.feedback none true).score.val = 8
 #guard (maxed.feedback (some ⟨id, 0, 10, 9, .answered none⟩) false).score.val = 7
 

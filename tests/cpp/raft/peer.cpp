@@ -15,7 +15,7 @@
 
 #include "quorumkit/raft/driver.hpp"
 
-// A saves a sale. What if B loses power before learning the commit?
+// A saves an edit. What if B loses power before learning the commit?
 // Let A ask again after B restarts. See Raft, sections 5.3 and 7.
 namespace {
 
@@ -28,7 +28,7 @@ static_assert(!std::is_copy_assignable_v<Peer>);
 static_assert(!std::is_move_assignable_v<Peer>);
 static_assert(!std::is_default_constructible_v<Peer::Ticket>);
 
-const std::string kSale("A\0\xff", 3);
+const std::string kEdit("A\0\xff", 3);
 
 template <class Error, class Call>
 void Refuses(Call call) {
@@ -42,21 +42,21 @@ void Refuses(Call call) {
 void One(const std::filesystem::path& path) {
   std::string sign;
   auto update = [&](AppliedData entry) { sign = std::move(entry.data); };
-  Peer::Options options{"moon", "a", path, update, update};
+  Peer::Options options{"registry", "a", path, update, update};
 
   Refuses<std::invalid_argument>([&] { Peer::Create(options, {}); });
   Refuses<std::invalid_argument>([&] { Peer::Create(options, {"a", "a"}); });
-  Refuses<std::invalid_argument>([&] { Peer::Create(options, {"a", kSale}); });
-  Refuses<std::invalid_argument>([&] { Peer::Create({"moon", "a", path, {}}, {"a"}); });
-  Refuses<std::invalid_argument>([&] { Peer::Create({kSale, "a", path, update}, {"a"}); });
-  Refuses<std::invalid_argument>([&] { Peer::Create({"moon", "a", path.string() + kSale, update}, {"a"}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create(options, {"a", kEdit}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create({"registry", "a", path, {}}, {"a"}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create({kEdit, "a", path, update}, {"a"}); });
+  Refuses<std::invalid_argument>([&] { Peer::Create({"registry", "a", path.string() + kEdit, update}, {"a"}); });
   assert(!std::filesystem::exists(path));
 
   {
     auto a = Peer::Create(options, {"a"}, 10);
     Refuses<std::runtime_error>([&] { Peer::Reopen(options); });
     Refuses<std::invalid_argument>([&] { a.Tick(9); });
-    Refuses<Peer::NotLeader>([&] { (void)a.Propose(0, kSale, 10); });
+    Refuses<Peer::NotLeader>([&] { (void)a.Propose(0, kEdit, 10); });
 
     const auto now = a.GetStatus().deadline_ms;
     std::thread other([&] {
@@ -69,11 +69,11 @@ void One(const std::filesystem::path& path) {
     a.Tick(now);
     const auto status = a.GetStatus();
     assert(status.leader_ready && status.committed == 1 && status.applied == 1);
-    Refuses<Peer::NotLeader>([&] { (void)a.Propose(status.term - 1, kSale, now); });
+    Refuses<Peer::NotLeader>([&] { (void)a.Propose(status.term - 1, kEdit, now); });
 
     assert(a.Propose(status.term, {}, now).index == 2 && sign.empty());
-    const auto order = a.Propose(status.term, kSale, now);
-    assert(order.index == 3 && order.term == status.term && sign == kSale);
+    const auto edit = a.Propose(status.term, kEdit, now);
+    assert(edit.index == 3 && edit.term == status.term && sign == kEdit);
     assert(a.TakeRequests().empty());
     a.Snapshot(sign, now);
   }
@@ -81,14 +81,15 @@ void One(const std::filesystem::path& path) {
   sign.clear();
   Refuses<std::runtime_error>([&] { Peer::Create(options, {"a"}); });
   Refuses<std::runtime_error>([&] { Peer::Reopen({"other", "a", path, update, update}); });
-  Refuses<std::runtime_error>([&] { Peer::Reopen({"moon", "a", path, update}); });
+  Refuses<std::runtime_error>([&] { Peer::Reopen({"registry", "a", path, update}); });
 
   struct BrokenImage {};
-  Refuses<BrokenImage>([&] { Peer::Reopen({"moon", "a", path, update, [](AppliedData) { throw BrokenImage{}; }}); });
+  Refuses<BrokenImage>(
+      [&] { Peer::Reopen({"registry", "a", path, update, [](AppliedData) { throw BrokenImage{}; }}); });
   assert(sign.empty());
 
   auto recovered = Peer::Reopen(options);
-  assert(recovered.GetStatus().applied == 3 && sign == kSale);
+  assert(recovered.GetStatus().applied == 3 && sign == kEdit);
 }
 
 Peer::Request ToB(Peer& a, uint64_t now) {
@@ -103,8 +104,8 @@ Peer::Request ToB(Peer& a, uint64_t now) {
 
 void Three(const std::filesystem::path& path) {
   auto ignore = [](AppliedData) {};
-  Peer::Options leader{"moon", "a", path / "a", ignore};
-  Peer::Options follower{"moon", "b", path / "b", ignore};
+  Peer::Options leader{"registry", "a", path / "a", ignore};
+  Peer::Options follower{"registry", "b", path / "b", ignore};
   const std::vector<std::string> voters{"a", "b", "c"};
 
   auto old = [&] {
@@ -142,9 +143,9 @@ void Three(const std::filesystem::path& path) {
     exchange();  // Pre-vote.
     exchange();  // Vote.
     exchange();  // Opening entry.
-    const auto order = a.Propose(a.GetStatus().term, kSale, now);
+    const auto edit = a.Propose(a.GetStatus().term, kEdit, now);
     exchange();
-    assert(a.GetStatus().applied == order.index && b.GetStatus().applied < order.index);
+    assert(a.GetStatus().applied == edit.index && b.GetStatus().applied < edit.index);
   }
 
   const auto next = a.GetStatus().deadline_ms;
@@ -152,7 +153,7 @@ void Three(const std::filesystem::path& path) {
   auto commit = ToB(a, next);
   struct BrokenSign {};
   follower.apply = [&](AppliedData entry) {
-    assert(entry.data == kSale && entry.position.index == a.GetStatus().applied);
+    assert(entry.data == kEdit && entry.position.index == a.GetStatus().applied);
     throw BrokenSign{};
   };
 
@@ -165,7 +166,7 @@ void Three(const std::filesystem::path& path) {
   follower.apply = [&](AppliedData entry) { sign = std::move(entry.data); };
   auto recovered = Peer::Reopen(follower, now);
   auto answer = recovered.Receive("a", commit.data, next);
-  assert(sign == kSale && !answer.empty());
+  assert(sign == kEdit && !answer.empty());
 }
 
 // A and B run on the same test clock. Deliver one exchange at a time
@@ -181,8 +182,8 @@ void Exchange(Peer& a, Peer& b, uint64_t now) {
 void Resize(const std::filesystem::path& path) {
   const std::vector<std::string> one{"a"}, pair{"a", "b"};
   auto ignore = [](AppliedData) {};
-  auto a = Peer::Create({"moon", "a", path / "a", ignore, ignore}, one, 0);
-  auto b = Peer::JoinAsLearner({"moon", "b", path / "b", ignore}, 0);
+  auto a = Peer::Create({"registry", "a", path / "a", ignore, ignore}, one, 0);
+  auto b = Peer::JoinAsLearner({"registry", "b", path / "b", ignore}, 0);
   auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
   const auto term = a.GetStatus().term;
@@ -190,8 +191,8 @@ void Resize(const std::filesystem::path& path) {
   const auto first = a.ReadMembership(term, now);
   Refuses<std::invalid_argument>([&] { (void)b.CheckMembership(first); });
   const auto start = a.CheckMembership(first).value();
-  assert(start.group == "moon" && start.term == term && start.voters.peers == one);
-  Refuses<std::invalid_argument>([&] { (void)a.AddVoter(kSale, start, now); });
+  assert(start.group == "registry" && start.term == term && start.voters.peers == one);
+  Refuses<std::invalid_argument>([&] { (void)a.AddVoter(kEdit, start, now); });
   Refuses<std::invalid_argument>([&] { (void)a.RemoveVoter("a", start, now); });
 
   const auto add = a.AddVoter("b", start, now);
@@ -227,7 +228,7 @@ void Resize(const std::filesystem::path& path) {
   // A snapshot moves the guard. The receipt still names the final entry.
   a.Snapshot({}, now);
   const auto receipt = a.CheckChange(add).value();
-  assert(receipt.group == "moon" && receipt.position.term == term && receipt.position.index == 4);
+  assert(receipt.group == "registry" && receipt.position.term == term && receipt.position.index == 4);
   Refuses<Peer::StaleMembership>([&] { (void)a.RemoveVoter("b", current, now); });
   const auto after = a.ReadMembership(term, now);
   Exchange(a, b, now);
@@ -241,7 +242,7 @@ void Resize(const std::filesystem::path& path) {
   Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckChange(add); });
   Refuses<Peer::StaleMembership>([&] { (void)a.AddVoter("b", start, now); });
   assert(a.TakeRequests().empty());
-  assert(a.Propose(term, kSale, now).index == 8 && a.GetStatus().applied == 8);
+  assert(a.Propose(term, kEdit, now).index == 8 && a.GetStatus().applied == 8);
 }
 
 // Restart B with a fresh application after it installs A's snapshot.
@@ -250,13 +251,13 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
   auto ignore = [](AppliedData) {};
   std::string sign;
   auto update = [&](AppliedData entry) { sign = std::move(entry.data); };
-  Peer::Options learner{"moon", "b", path / "b", update, update};
-  auto a = Peer::Create({"moon", "a", path / "a", ignore, ignore}, {"a"}, 0);
+  Peer::Options learner{"registry", "b", path / "b", update, update};
+  auto a = Peer::Create({"registry", "a", path / "a", ignore, ignore}, {"a"}, 0);
   auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
   const auto term = a.GetStatus().term;
-  assert(a.Propose(term, kSale, now).index == 2);
-  a.Snapshot(kSale, now);
+  assert(a.Propose(term, kEdit, now).index == 2);
+  a.Snapshot(kEdit, now);
 
   const auto start = a.CheckMembership(a.ReadMembership(term, now)).value();
   auto add = a.AddVoter("b", start, now);
@@ -266,12 +267,12 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
     now += 100;
     a.Tick(now);
     Exchange(a, b, now);
-    assert(sign == kSale && !a.CheckChange(add));
+    assert(sign == kEdit && !a.CheckChange(add));
   }
 
   sign.clear();
   auto b = Peer::Reopen(learner, now);
-  assert(sign == kSale);
+  assert(sign == kEdit);
   for (int i = 0; i < 2; ++i) {
     now += 100;
     a.Tick(now);
@@ -305,20 +306,20 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
 
 void FailedSave(const std::filesystem::path& path) {
   auto update = [](AppliedData) {};
-  auto a = Peer::Create({"moon", "a", path, update, update}, {"a"}, 0);
+  auto a = Peer::Create({"registry", "a", path, update, update}, {"a"}, 0);
   const auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
-  assert(a.Propose(a.GetStatus().term, kSale, now).index == 2);
+  assert(a.Propose(a.GetStatus().term, kEdit, now).index == 2);
 
   assert(std::filesystem::create_directory(path / "quorumkit" / "image"));
-  Refuses<Peer::Stopped>([&] { a.Snapshot(kSale, now); });
+  Refuses<Peer::Stopped>([&] { a.Snapshot(kEdit, now); });
   Refuses<Peer::Stopped>([&] { (void)a.GetStatus(); });
   Refuses<Peer::Stopped>([&] { (void)a.TakeRequests(); });
 }
 
 void Reentry(const std::filesystem::path& path) {
   std::function<void()> nested;
-  auto a = Peer::Create({"moon", "a", path, [&](AppliedData) { nested(); }}, {"a"}, 0);
+  auto a = Peer::Create({"registry", "a", path, [&](AppliedData) { nested(); }}, {"a"}, 0);
   const auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
 
@@ -328,8 +329,8 @@ void Reentry(const std::filesystem::path& path) {
     Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
     Refuses<std::logic_error>([&] { (void)a.ReadMembership(1, now); });
   };
-  assert(a.Propose(a.GetStatus().term, kSale, now).index == 2);
-  Refuses<std::logic_error>([&] { a.Snapshot(kSale, now); });
+  assert(a.Propose(a.GetStatus().term, kEdit, now).index == 2);
+  Refuses<std::logic_error>([&] { a.Snapshot(kEdit, now); });
   assert(a.GetStatus().applied == 2);
 }
 

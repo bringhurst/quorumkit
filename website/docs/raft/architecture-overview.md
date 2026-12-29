@@ -6,10 +6,13 @@ description: Follow a vote from a network packet to a disk write and back.
 
 # Who gets to say yes?
 
-With three voters, A needs one neighbor to agree that it should take
-Ada's order. Imagine we've wired up the network and A has already asked
-around to see whether an election is worth starting. Now it sends B a
-real vote request: “It's A. Can I have your vote in term 8?”
+The north office would like to handle the correction to file 1042. Its
+computer, A, has already asked around to see whether an election is
+worth starting. Now a request arrives at the front desk, B:
+
+> It's A. Can I have your vote in term 8?
+
+With three voters, a yes from the front desk would settle the election.
 
 A *term* is an election number. B can vote for one candidate in term 8.
 It gets a fresh choice in term 9. That makes the number just as important
@@ -35,15 +38,18 @@ where each question lands as the packet travels through QuorumKit.
    and vote durable first. If the write fails, the driver stops. The host
    has to reopen it from disk.
 
-Try leaving out that last question. B votes for A, sends the reply,
-crashes, and forgets A. Along comes C, also campaigning in term 8. B
-sees no reason to refuse. Now A and C each have two votes. Which one
-gets to name the Moon?
+Try sending the reply first. The north office gets its second vote and
+the lights go out at the front desk before the disk write. When power
+returns, the ferry office (C) is on the line. It too wants a vote in
+term 8. The page for that term is blank.
 
-That's why the host has a job at **both** ends of the trip. It checks
-who's asking on the way in and makes the promise stick on the way out.
-The host also provides the clock, moves snapshots, and applies orders.
-We've followed a vote through B. Now let's [get the answer back to A](../reference/library.md).
+You now have two leaders, each with a majority, both ready to correct
+file 1042. [Put the power cut on either side of the save](./elections.md#give-b-an-alibi).
+Which way round keeps the front desk from signing twice?
+
+The host checks who's asking on the way in and makes the promise stick
+on the way out. It also reads the clock, moves snapshots and applies
+commands. [Follow the reply back to the north office](../reference/library.md).
 
 [driver]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/driver_election.cpp
 [state]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/replica_state.cpp

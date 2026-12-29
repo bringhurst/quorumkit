@@ -86,7 +86,7 @@ int main(void) {
   uint8_t group[255];
   memset(group, 'M', sizeof(group));
   quorumkit_bpcon_key keys[kVoters];
-  const quorumkit_bpcon_drawing shop = {group, sizeof(group), UINT64_MAX, keys, kVoters, UINT64_MAX};
+  const quorumkit_bpcon_drawing registry = {group, sizeof(group), UINT64_MAX, keys, kVoters, UINT64_MAX};
   Seat* seats = calloc(kVoters, sizeof(Seat));
   assert(seats);
   for (uint8_t i = 0; i < kVoters; ++i) {
@@ -94,9 +94,9 @@ int main(void) {
   }
 
   for (uint8_t i = 0; i < kVoters; ++i) {
-    assert(quorumkit_bpcon_v2_create(&shop, i, &seats[i].disk) == QUORUMKIT_BPCON_READY);
+    assert(quorumkit_bpcon_v2_create(&registry, i, &seats[i].disk) == QUORUMKIT_BPCON_READY);
   }
-  fill(&shop, seats);
+  fill(&registry, seats);
 
   for (uint8_t i = 0; i < kVoters; ++i) {
     free_signer(seats[i].key);

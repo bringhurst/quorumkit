@@ -181,7 +181,7 @@ impl fmt::Display for PeerError {
             Self::StaleMembership => f.write_str("read membership again"),
             Self::OutcomeUnknown => f.write_str("the voter change may have committed"),
             Self::Application(error) => write!(f, "Raft application: {error}"),
-            Self::Stopped => f.write_str("Raft stopped. An order may have committed"),
+            Self::Stopped => f.write_str("Raft stopped. A write may have committed"),
         }
     }
 }
@@ -377,7 +377,7 @@ impl<M: StateMachine> Peer<M> {
     }
 
     /// Propose up to 64 MiB in the observed term. Wait for application
-    /// before announcing a sale. A proposal may commit after a timeout.
+    /// before issuing a receipt. A proposal may commit after a timeout.
     pub fn propose(
         &mut self,
         now: Instant,

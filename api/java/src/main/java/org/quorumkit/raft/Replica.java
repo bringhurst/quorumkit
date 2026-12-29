@@ -9,14 +9,13 @@ import org.jspecify.annotations.NullMarked;
 /// When the next read goes to a nearby follower, pass along the write receipt:
 ///
 /// ```
-/// var adaReceipt = leader.submitWithPosition("Steve");
+/// var alice = leader.submitWithPosition("Steve");
 ///
-/// // Wait until the follower has applied Ada's sale. Bo may already have bought Shirley.
-/// var currentName = follower.readAtLeast(adaReceipt.position(), Duration.ofSeconds(2));
+/// // Wait for Alice's correction. The follower may already have Bob's edit to Shirley.
+/// var currentName = follower.readAtLeast(alice.position(), Duration.ofSeconds(2));
 /// ```
 ///
-/// The follower may have applied later orders too. Use [#readWithQuorum()] on the leader when the
-/// caller needs a linearizable answer.
+/// Use [#readWithQuorum()] on the leader when the caller needs a linearizable answer.
 ///
 /// @param <S> state visible to readers
 /// @param <C> command written to the log

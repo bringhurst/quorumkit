@@ -69,10 +69,10 @@ int main(int argc, char** argv) {
   const bool reopen = std::string_view(argv[1]) == "reopen";
   const bool leader = std::string_view(argv[2]) == "a";
 
-  std::string sales;
+  std::string edits;
   int count = 0;
-  Peer::Options options{"registry", argv[2], argv[3], [&](quorumkit::raft::AppliedData order) {
-                          sales += order.data;
+  Peer::Options options{"registry", argv[2], argv[3], [&](quorumkit::raft::AppliedData entry) {
+                          edits += entry.data;
                           ++count;
                         }};
 
@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
     peer.Step();
   }
 
-  std::cout << sales << std::endl;
+  std::cout << edits << std::endl;
   if (reopen) {
     return 0;
   }

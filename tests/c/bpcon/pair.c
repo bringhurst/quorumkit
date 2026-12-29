@@ -11,7 +11,7 @@
 // must still appear in the drawing under every signature. Check the
 // ordered SHA3-512 fingerprints before reproducing the three votes.
 int main(void) {
-  read_moon();
+  read_book();
   TestSigner* keys[4];
   for (uint8_t seat = 0; seat < 4; ++seat) {
     uint8_t pair[kEdKey + kMlKey];

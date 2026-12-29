@@ -58,11 +58,11 @@ final class Resize {
     }
   }
 
-  private static void serve(Path marker, String sales) throws IOException, InterruptedException {
+  private static void serve(Path marker, String edits) throws IOException, InterruptedException {
     try (var watch = marker.getFileSystem().newWatchService()) {
       // The launcher can remove a file as soon as it reads the last report.
       marker.resolveSibling(".").register(watch, ENTRY_DELETE);
-      report(sales);
+      report(edits);
 
       while (Files.exists(marker)) {
         var key = watch.take();
@@ -79,17 +79,17 @@ final class Resize {
     var local = args[1];
     var tls = Transport.tls(Path.of(args[3]), Duration.ofMillis(500));
     var group = Raft.group("registry").localPeer(local).directory(Path.of(args[2])).transport(tls);
-    var sales = StateMachine.returningNewState("", Codec.utf8(), String::concat);
+    var edits = StateMachine.returningNewState("", Codec.utf8(), String::concat);
 
     if (!local.equals("a")) {
-      try (var learner = group.joinAsLearner().open(sales)) {
+      try (var learner = group.joinAsLearner().open(edits)) {
         learner.awaitAppliedAfter(10, WAIT);
         serve(Path.of(args[4]), learner.readLocal());
       }
       return;
     }
 
-    try (var replica = (reopen ? group : group.bootstrap("a")).open(sales)) {
+    try (var replica = (reopen ? group : group.bootstrap("a")).open(edits)) {
       var leader = replica.awaitLeadership(WAIT);
       if (reopen) {
         membership(leader);

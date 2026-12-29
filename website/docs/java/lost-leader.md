@@ -2,18 +2,19 @@
 sidebar_label: 'Java: Crash the leader'
 ---
 
-# The receipt outlives the cash register
+# Which name will Alice's receipt bring back?
 
-This morning Ada gets to the shop first. She buys *Steve*. The instant
-we hand her the receipt, the computer that took her order dies.
+The National Goose Registry lists the inspector, Dave, as goose 1042.
+Alice corrects the name to Steve. As soon as the front desk hands her a
+receipt, the lights go out.
 
-Can the other two computers tell Bo what he's about to rename?
+Bob has a second correction to file. Can the two remaining computers
+tell him which name he's about to replace?
 
 [Build the Java library](./first-order.md#open-for-business) and save
-this as `Crash.java` in `api/java/`. This time we use
-`StateMachine.returningNewState` so each customer gets the name they bought.
-`submitWithPosition` adds the spot in the log where the voters recorded
-the sale.
+this as `Crash.java` in `api/java/`. Here `StateMachine.returningNewState`
+puts the **new** name on the receipt. `submitWithPosition` adds the
+entry's position in the log.
 
 ```java
 import java.time.Duration;
@@ -22,31 +23,31 @@ import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.Simulation;
 
 void main() throws InterruptedException {
-  var moonNames =
-      StateMachine.returningNewState("Moon", Codec.utf8(), (previousName, newName) -> newName);
-  var crashTest = Simulation.group("moon").voters("a", "b", "c").seed(42);
+  var names =
+      StateMachine.returningNewState("Dave", Codec.utf8(), (previousName, newName) -> newName);
+  var crashTest = Simulation.group("registry").voters("a", "b", "c").seed(42);
   var catchUpTimeout = Duration.ofSeconds(2);
 
-  try (var cluster = crashTest.open(moonNames)) {
+  try (var cluster = crashTest.open(names)) {
     var originalLeader = cluster.awaitLeader();
-    var adaReceipt = originalLeader.submitWithPosition("Steve");
+    var alice = originalLeader.submitWithPosition("Steve");
     cluster.crash(originalLeader);
 
-    // Ask the survivors about Ada's sale before taking Bo's order.
+    // Ask before Bob's edit so we can see what survived the election.
     var newLeader = cluster.awaitLeader();
     IO.println(newLeader.readWithQuorum());
-    var boReceipt = newLeader.submitWithPosition("Shirley");
+    var bob = newLeader.submitWithPosition("Shirley");
 
-    // Hand the restarted cashier the newer receipt first.
+    // Make the front desk catch up to Bob before Alice presents her receipt.
     var restartedPeer = cluster.restart(originalLeader.localPeer());
-    IO.println(restartedPeer.readAtLeast(boReceipt.position(), catchUpTimeout));
-    IO.println(restartedPeer.readAtLeast(adaReceipt.position(), catchUpTimeout));
+    IO.println(restartedPeer.readAtLeast(bob.position(), catchUpTimeout));
+    IO.println(restartedPeer.readAtLeast(alice.position(), catchUpTimeout));
   }
 }
 ```
 
-Look at the last two lines. We show the cashier Bo's receipt, then
-Ada's. Which name do you expect to see twice?
+Look at the last two lines. Bob goes first. Which name do you expect
+to see twice?
 
 ```sh
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
@@ -59,41 +60,42 @@ Shirley
 Shirley
 ```
 
-It took an election to get that first line. At least two voters wrote
-down Ada's order. At least one of them lived to vote in the next election.
-[Here's why that voter can insist on keeping Steve](../raft/commit.md).
+The first line took an election. At least two voters saved Steve. At
+least one of them voted in the next election. Follow [the correction at
+index 7](../raft/commit.md) in a longer log to see why the winner had
+to keep Steve.
 
-## Can I have yesterday's Moon?
+## Can I have yesterday's name? {#can-i-have-yesterdays-moon}
 
-The first register comes back. We give it Bo's position and ask it to
-catch up. Once it can show us Shirley, it's already past Ada's order.
-Asking it to catch up to Ada takes no time at all.
+By the time the front desk can show Bob his change to Shirley, it has
+already applied Alice's correction. Her receipt asks it to wait for a
+position it passed on the way to Bob's.
 
-That's the **at least** in `readAtLeast`. To reprint Ada's receipt,
-keep `adaReceipt.result()` or [save the receipt in the shop](../recipes/versioned-value.md).
+That's the **at least** in `readAtLeast`. To reprint the receipt that
+says Steve, keep `alice.result()` or [save the receipt with the file](../recipes/versioned-value.md).
 
 | What do you want to know? | Whom do you ask? |
 | --- | --- |
 | What's on this computer's sign? | `readLocal()` on any replica. It can be stale. |
-| Has this computer applied my order yet? | `readAtLeast(position, timeout)` on any member of the same group. It waits, then returns the state. |
+| Has this computer applied my edit yet? | `readAtLeast(position, timeout)` on any member of the same group. It waits, then returns the state. |
 | What's the name now? | `readWithQuorum()` on the leader. [Here's how the check works](../reference/reads.md). |
 
 ## Move the crash one line up
 
-Now the order goes to a closed replica. Move it back down and we know
-Ada got her receipt. The expensive case is a crash **inside** the call.
-The order might have committed just before the reply went missing.
-[Try that sale on both Raft and Paxos](./lost-receipt.md).
+Now Alice tries to write to a closed replica. Move the crash back down
+and we know she got her receipt. What if the lights went out **inside**
+the call? The edit might have committed just before the reply went
+missing. [Lose a receipt with both Raft and Paxos](./lost-receipt.md).
 
-`RejectedException` means the driver turned down the order. A
+`RejectedException` means the driver turned down the command. A
 `NotLeaderException` is one such rejection. Look up the leader again.
 
 A plain `InterruptedException` withdraws a write before the replica takes
-it. An `InterruptedWriteException` means the replica took the order.
+it. An `InterruptedWriteException` means the replica took the command.
 The thread keeps its interrupt flag in both cases.
 
-After `InterruptedWriteException` or `OutcomeUnknownException`, the sale
-can still commit. Give each order an ID and have the transition return
+After `InterruptedWriteException` or `OutcomeUnknownException`, the write
+can still commit. Give each request an ID and have the transition return
 [the saved receipt](./retry.md) when it sees that ID again. The replica
 never retries a write for you.
 

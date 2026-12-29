@@ -4,9 +4,10 @@
 
 #include "transport.hpp"
 
-// A asks B to save a sale. What if the reply arrives after A restarts?
-// Keep the driver's ticket here and give the transport a number for one
-// call. Never reuse the number on restart. Only B can answer it.
+// The front desk has saved Steve. Can its reply finish a call that the
+// leader made after a restart? Keep the driver's ticket here and give the
+// transport a number for one call. Never reuse that number on restart.
+// Accept a reply only from the peer we called.
 
 namespace quorumkit::raft::peer {
 

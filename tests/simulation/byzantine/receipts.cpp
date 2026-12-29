@@ -8,13 +8,13 @@
 
 namespace {
 
-// Ada wants Steve. Bo wants Shirley. Can each walk home with enough
+// Alice wants Steve. Bob wants Shirley. Can each walk home with enough
 // signatures for the same drawing? B can sign both receipts. Everyone
 // else saves one choice before signing. Try losing one saved choice.
 // See Lamport, Byzantizing Paxos by Refinement, section 3, pages 6-7.
 constexpr int kB = 1;
 constexpr std::array kNames{"Steve", "Shirley"};
-constexpr std::array kCustomers{"Ada", "Bo"};
+constexpr std::array kApplicants{"Alice", "Bob"};
 
 enum class Recovery { kDisk, kForget };
 
@@ -65,7 +65,7 @@ struct Drawing {
           // Anyone can relay a genuine statement, even after a restart.
           // Replays add no names. Delay any delivery by choosing another.
           next.received[name] |= bit;
-          emit(std::string(kCustomers[name]) + " gets " + signer + " for " + kNames[name], next);
+          emit(std::string(kApplicants[name]) + " gets " + signer + " for " + kNames[name], next);
         }
       }
     }

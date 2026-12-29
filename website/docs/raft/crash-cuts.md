@@ -5,8 +5,9 @@ sidebar_label: Interrupted writes
 
 # How much of a failed append succeeded?
 
-So far I've been hiding successful replies. Let's get out the power
-strip and see how much damage I can do **before** a follower replies.
+The Registry is replacing the last three entries on the ferry's disk.
+You have the plug in your hand. How much of an edit can survive if you
+pull it **before** the ferry sends a reply?
 
 Suppose the follower has five entries and knows the first two are
 committed. Call them `a` through `e`. A new leader agrees through `b`
@@ -41,8 +42,7 @@ A failed call sends **no** success. A fully surviving write can be modeled
 as acceptance, a dropped reply, and a crash.
 
 What if I cut the power again during repair? [AppendStorage.lean][append-storage]
-lets me do this repeatedly. To see why our earlier arguments survive,
-pick the piece of evidence you're worried about:
+allows any number of cuts. Pick the part of the log you need to check:
 
 - A surviving record. `StorageReached.log_matching` traces it to its
   original proposal.

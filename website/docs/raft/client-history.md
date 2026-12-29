@@ -5,19 +5,18 @@ sidebar_label: Client histories
 
 # I wrote Steve. I read Shirley. Is Raft broken?
 
-I've lost [the bet](./raft-proof-guide.md). Once Ada's order commits
-at index 7, I can't put Shirley at index 7. I can still put Shirley
-at **8**. Now suppose Ada reads back the name the instant she gets
-her receipt. Which name should she see?
+Alice has a receipt from the National Goose Registry. It says her
+correction to Steve committed at index 7. She reads the name back
+and gets Shirley.
 
-Keep the voters fixed for this experiment. Here's the whole afternoon
-as seen from two customers' laptops. Each pair of brackets marks the
-time from sending a request to getting an answer or giving up.
+Before you declare [the bet](./raft-proof-guide.md) lost, look at Bob's
+laptop. Here are all the calls that afternoon. Each pair of brackets
+runs from sending a request to getting an answer or giving up.
 
 ```text
-Ada:  write Steve  [-------ok]
-Ada:  read                         [------Shirley]
-Bo:   write Shirley         [-----------------------timeout]
+Alice: write Steve    [-------ok]
+Alice: read                             [------Shirley]
+Bob:   write Shirley         [-----------------------timeout]
 ```
 
 Can you make a single-threaded program print those results?
@@ -28,20 +27,20 @@ write Shirley
 read            → Shirley
 ```
 
-That works if Bo's order committed and he lost the reply. His call
-overlaps Ada's read, so we can put the order just before it.
+Bob's write overlaps Alice's read. Suppose it committed at **8** and
+Bob lost the reply. That explains Shirley and leaves Steve at 7.
 
-Now slide the **start** of Bo's write past the **end** of Ada's read.
-Same answers. Same timeout. Suddenly our little program cheats. It has
-to know what Bo's going to order before he's asked for it.
+Now slide the **start** of Bob's write past the **end** of Alice's read.
+Keep every answer the same. To make this work, the Registry would have
+to know which name Bob was going to file before he asked.
 
 That's the game of linearizability. Find **one** execution that explains
 every answer and respects the order of calls that didn't overlap.
 
 ## Build the execution
 
-We got away with guessing where Bo's order went. To handle a whole
-shop full of customers we need a recipe. Start with reads that append
+Three calls fit on a scrap of paper. How do we find an order for a year
+of corrections? Keep the voters fixed and start with reads that append
 a barrier. That puts both writes and reads in the log.
 
 1. [Apply][application] the next committed command. A restart can forget
@@ -66,7 +65,7 @@ are an application rule.
 
 ## What if the read didn't add an entry?
 
-Suppose Ada asks twice and nobody buys the Moon in between. With
+Suppose Alice asks twice and nobody edits the file in between. With
 [fresh quorum reads](./fresh-reads.md), both calls can observe index 8
 even if she waits for the first answer before asking again. We can't
 use 8 as the name of the read. [FreshClient][fresh-client] gives each
@@ -78,7 +77,7 @@ Both theorems use fixed voters and a pure state machine. The simulator
 [checks actual answers](/compat/braft/simulation) from all three read
 paths, including leases. A good run checks one history.
 
-We've given Ada's second call a new ID. Does it also need a new
+We've given Alice's second call a new ID. Does it also need a new
 [reply from a voter](./fresh-reads.md)?
 
 [application]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Application/Model.lean

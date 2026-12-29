@@ -7,10 +7,10 @@ import java.util.HashSet;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
 
-/// The drawing the customer entered. Each group, configuration and slot names one independent
-/// decision. Look up these fields in the shop's trusted records before checking a receipt.
+/// The drawing the caller entered. Each group, configuration and slot names one decision. Look up
+/// these fields in the Registry's trusted records before checking a receipt.
 ///
-/// @param group shop name in 1 to 255 UTF-8 bytes
+/// @param group group name in 1 to 255 UTF-8 bytes
 /// @param configuration nonzero unsigned configuration number
 /// @param voters keys in voter order, starting with voter zero
 /// @param slot nonzero unsigned drawing number in this configuration
@@ -18,7 +18,7 @@ import org.jspecify.annotations.NullMarked;
 public record Drawing(String group, long configuration, List<VoterKey> voters, long slot) {
   /// Copy the fixed roster. Each voter gets one seat.
   ///
-  /// @param group shop name
+  /// @param group group name
   /// @param configuration configuration number
   /// @param voters 3f + 1 key pairs, up to 64 voters. Give each key one seat.
   /// @param slot drawing number

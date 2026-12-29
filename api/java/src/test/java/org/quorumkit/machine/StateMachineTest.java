@@ -11,17 +11,17 @@ class StateMachineTest {
   record Rename(String name) {}
 
   @Test
-  void replayAnOrder() {
+  void receiptNamesThePreviousEntry() {
     var codec = Codec.utf8().map(Rename::new, Rename::name);
-    var shop =
+    var registry =
         StateMachine.returningCustomResult(
-            "Moon", codec, (before, order) -> new Transition<>(order.name(), before));
+            "Dave", codec, (before, edit) -> new Transition<>(edit.name(), before));
 
-    var command = codec.decode(codec.encode(new Rename("月")));
-    var changed = shop.apply(shop.initialState(), command);
+    var command = codec.decode(codec.encode(new Rename("鵝")));
+    var changed = registry.apply(registry.initialState(), command);
 
-    assertEquals("月", changed.state());
-    assertEquals("Moon", changed.result());
+    assertEquals("鵝", changed.state());
+    assertEquals("Dave", changed.result());
   }
 
   @Test

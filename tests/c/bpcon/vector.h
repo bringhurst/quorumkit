@@ -5,8 +5,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-// Read both files from fixture.go. The shop gives Ada the roster
-// before the drawing. A cashier gives her a copy of the votes later.
+// Read both files from fixture.go. The Registry gives Alice the roster
+// before the drawing. A desk gives her a copy of the votes later.
 static uint8_t kRoster[4][1984];
 static uint8_t kVotes[10440];
 
@@ -18,9 +18,9 @@ static void read_vector(const char* path, void* bytes, size_t size) {
   assert(fclose(fixture) == 0);
 }
 
-static void read_moon(void) {
-  read_vector(MOON_DIR "/moon.keys", kRoster, sizeof(kRoster));
-  read_vector(MOON_DIR "/moon.votes", kVotes, sizeof(kVotes));
+static void read_book(void) {
+  read_vector(CAPTION_DIR "/caption.keys", kRoster, sizeof(kRoster));
+  read_vector(CAPTION_DIR "/caption.votes", kVotes, sizeof(kVotes));
 }
 
 #endif

@@ -8,10 +8,10 @@ import org.quorumkit.bpcon.VerificationException.Reason;
 import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.Codec;
 
-/// Can Ada check the receipt after the shop closes? Verify every signature against the trusted
-/// drawing before giving the bytes to her codec. The native check needs no network or disk.
+/// Can Alice check the receipt after the Registry closes? Verify every signature against the
+/// trusted drawing before giving the bytes to her codec. The native check needs no network or disk.
 ///
-/// @param <T> the shop's immutable command type
+/// @param <T> the application's immutable command type
 @NullMarked
 public final class Verifier<T> {
   private final Codec<T> codec;
@@ -19,7 +19,7 @@ public final class Verifier<T> {
   /// Use one deterministic encoding per command. Share the verifier between threads only if the
   /// codec can run on those threads at the same time.
   ///
-  /// @param codec the shop's encoding of a winning value
+  /// @param codec the application's encoding of a winning value
   public Verifier(Codec<T> codec) {
     this.codec = Objects.requireNonNull(codec);
   }
@@ -27,7 +27,7 @@ public final class Verifier<T> {
   /// Check a receipt for this drawing. Run on the calling thread, including a virtual thread. A
   /// codec must reproduce every byte of the signed value.
   ///
-  /// @param drawing the drawing the customer entered
+  /// @param drawing the drawing the caller entered
   /// @param evidence untrusted receipt from the cashier
   /// @return a checked decision for this drawing
   /// @throws VerificationException if verification or decoding fails

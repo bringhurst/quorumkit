@@ -12,8 +12,8 @@ against the latest report about each peer.
 
 ## Miss the printer three times
 
-A and C each run a detector. A pings C every 10 ms. Drop the first
-and third pings. C answers the second one at 11 ms. Delay the reply
+The front desk A pings the upstairs printer C every 10 ms. Drop the
+first and third pings. C answers the second one at 11 ms. Delay the reply
 until 24 ms. Will A mark C dead at 30 ms?
 
 Run [the example][example] from the [checkout root](../how-to/build-and-test.md):
@@ -97,8 +97,8 @@ connects the same run to the probe timer and reply checks.
 refutation. The detector gives a local observation. Peers can disagree.
 A report never changes a voting group.
 
-Now [pause A for 35 ms](./delays.md). How many healthy peers will the
-shop mark dead?
+Now [pause A for 35 ms](./delays.md). How many working peers will
+the four desks mark dead?
 
 [example]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/swim/Detector.lean
 [rules]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/Detector.lean

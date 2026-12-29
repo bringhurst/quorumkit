@@ -32,7 +32,7 @@ def leaderCommit (configuration : Configuration) (matchIndex : UInt64 → Nat) (
   | committed, [] => committed
   | committed, (index, entryTerm) :: rest =>
     -- Try Figure 8 here. Counting an old entry directly would let a later leader erase an
-    -- order we called committed.
+    -- entry we called committed.
     if entryTerm = term ∧ replicated configuration matchIndex index = true then
       leaderCommit configuration matchIndex term (max committed index) rest
     else

@@ -10,7 +10,7 @@ ping to C, even if B's name comes first and C's last copy went to D.
 namespace HistoryTests.LifeguardBuddy
 open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard
 
-private def shop : Settings := { wait := 3, period := 10, grace := 20, copies := 1, room := 1 }
+private def settings : Settings := { wait := 3, period := 10, grace := 20, copies := 1, room := 1 }
 private def a := (Owner.join 1).report
 private def b : Report := ⟨2, 0, .suspect⟩
 private def c : Report := ⟨3, 0, .suspect⟩
@@ -21,7 +21,7 @@ private def direct : Timer := ⟨id, .direct, 4⟩
 
 private def start (room : Nat) : Option Detector := do
   let peers := [2, 3, 4].map fun n => (Owner.join n).report
-  let desk ← Detector.start { shop with room } 1 7 0 peers
+  let desk ← Detector.start { settings with room } 1 7 0 peers
   let one ← Buddy.step desk 0 (.notice b)
   let two ← Buddy.step one.next 1 (.notice c)
   return two.next
@@ -62,7 +62,7 @@ private def twice := once.bind fun out => Buddy.step out.next 6 (help [])
 -- A learns the suspicion from the very request that asks it to ping C.
 private def request : Option Detector.Result := do
   let peers := [3, 4].map fun n => (Owner.join n).report
-  let desk ← Detector.start shop 1 7 0 peers
+  let desk ← Detector.start settings 1 7 0 peers
   Buddy.step desk 1 (help [c])
 
 #guard request.map (·.send) = some [⟨⟨3, .ping other⟩, [c]⟩]
@@ -102,7 +102,7 @@ private def reply := (start 1).bind fun desk =>
 -- Zero gossip copies still leave room for the warning. An ordinary
 -- ACK finishes the probe and leaves the suspicion in place.
 private def silent : Option (List Alarm) := do
-  let desk ← Detector.start { shop with copies := 0 } 1 7 0 [(Owner.join 3).report]
+  let desk ← Detector.start { settings with copies := 0 } 1 7 0 [(Owner.join 3).report]
   let rumor ← Buddy.step desk 1 (.notice c)
   let check ← Buddy.step rumor.next 2 (.probe 3 [])
   guard (check.send == [⟨ping, [c]⟩])
@@ -121,7 +121,7 @@ private def exchange : Option (List Alarm × List Datagram) := do
   let bytes ← Wire.encode 1 data
   let event := Event.receive 1 (← Wire.decode 1 bytes)
 
-  let printer ← Detector.start shop 3 1 0 [a, (Owner.join 4).report]
+  let printer ← Detector.start settings 3 1 0 [a, (Owner.join 4).report]
   let reply ← Buddy.step printer 6 event
   let [ack] := reply.send | none
   guard (ack == ⟨⟨1, .ack other⟩, [live]⟩)

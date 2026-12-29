@@ -14,17 +14,17 @@ namespace HistoryTests.Saves
 open QuorumKit.BPCon QuorumKit.BPCon.Native
 
 private def key (n : UInt8) : ByteArray := ⟨Array.replicate 64 n⟩
-private def moon : Drawing := ⟨"moon".toUTF8, 7, key 1 ++ key 2 ++ key 3 ++ key 4, 3⟩
+private def book : Drawing := ⟨"book".toUTF8, 7, key 1 ++ key 2 ++ key 3 ++ key 4, 3⟩
 private def steve := "Steve".toUTF8 ++ ⟨#[0]⟩
 private def shirley := "Shirley".toUTF8
-private def voter (p : UInt8) : Image := ⟨moon, p, {}⟩
+private def voter (p : UInt8) : Image := ⟨book, p, {}⟩
 
 -- Reopen from the bytes after each save. The last byte of the text
 -- to sign is the sender. The host verifies each signature separately.
 private def reopen (save : Save) : Option Image := do
   let p := save.image.peer
-  let disk ← Image.read moon p save.image.bytes
-  return ⟨moon, p, disk⟩
+  let disk ← Image.read book p save.image.bytes
+  return ⟨book, p, disk⟩
 
 private def body (save : Save) := save.text.extract 0 (save.text.size - 1)
 
@@ -71,9 +71,9 @@ private def recover : Option ByteArray := do
   let voteC ← (← reopen approvalC).cast 2 steve (body approvalA) acd
   let voteD ← (← reopen approvalD).cast 2 steve (body approvalA) acd
   guard (body voteA = body voteC ∧ body voteC = body voteD)
-  guard (decision moon.group moon.configuration moon.keys moon.slot 2 steve (body voteD) acd)
+  guard (decision book.group book.configuration book.keys book.slot 2 steve (body voteD) acd)
   return voteD.text
 
-#guard recover = some ⟨((Subject.mk moon .vote 2 steve).body ++ [3]).toArray⟩
+#guard recover = some ⟨((Subject.mk book .vote 2 steve).body ++ [3]).toArray⟩
 
 end HistoryTests.Saves

@@ -23,7 +23,7 @@ namespace Roster
 def valid (group : Roster) : Bool :=
   decide (group.peers.Nodup ∧ group.peers.length = 3 * group.faults + 1)
 
-/-- Reject evidence from outsiders and repeated signers before using
+/-- Reject outsiders and repeated signers before using
 it in a certificate. -/
 def eligible (group : Roster) (signers : List Peer) : Bool :=
   group.valid && decide signers.Nodup && signers.all group.peers.contains

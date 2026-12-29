@@ -10,8 +10,8 @@ at A. Now let D miss C too. A should move the alarm up by 12 ms.
 namespace HistoryTests.LifeguardSuspicion
 open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard Suspicion
 
-private def shop : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room := 2 }
-private def start := Detector.start shop 1 7 0 ([2, 3, 4].map fun n => (Owner.join n).report)
+private def settings : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room := 2 }
+private def start := Detector.start settings 1 7 0 ([2, 3, 4].map fun n => (Owner.join n).report)
 private def rumor : Report := ⟨3, 0, .suspect⟩
 private def b : Claim := ⟨rumor, 2⟩
 private def d : Claim := ⟨rumor, 4⟩

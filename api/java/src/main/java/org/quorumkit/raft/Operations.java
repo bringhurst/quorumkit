@@ -7,10 +7,10 @@ import org.jspecify.annotations.NullMarked;
 /// Reads and writes run on the local leader. A replica checks the current term for each call. A
 /// leadership handle stays in the term that issued it. Each call makes one attempt.
 ///
-/// Suppose Ada pays for an order and the leader crashes before she gets a reply. Is it safe to
+/// Alice requests a certified copy. The leader crashes before she gets a reply. Can she safely
 /// submit again? A [RejectedException] means the write never entered the log. After an
-/// [OutcomeUnknownException], the original write could still commit. Give each order a unique
-/// number and have the state machine return the saved receipt if it sees that number again.
+/// [OutcomeUnknownException], the original write could still commit. Give each request a number and
+/// store the receipt under the caller and number. Return it again on a retry.
 ///
 /// One deadline covers the whole call. Overloads without a timeout use [Raft#requestTimeout]. Give
 /// a timed call at least one millisecond. Interruption stops the wait and leaves the interrupt flag
@@ -30,7 +30,7 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
 
   abstract long expectedTerm();
 
-  /// {@return the group name to check before routing an order or retry to this log}
+  /// {@return the group name to check before routing a command or retry to this log}
   public final String group() {
     return engine.config.group;
   }

@@ -1,8 +1,8 @@
 # Build and test
 
-Before we write a line of C++ for the Moon shop, let's run an election
-we know works. QuorumKit's tests use the same driver we'll use to take
-Ada's order.
+Can the front desk vote twice if it loses power? Run the tests before
+you write a line of C++. They use the same Raft driver that will handle
+Alice's correction to file 1042.
 
 Install [Elan](https://github.com/leanprover/elan), CMake 3.24+, and
 C and C++20 compilers. Elan reads the Lean version from `lean-toolchain`.
@@ -22,9 +22,8 @@ is `propext`, `Classical.choice`, and `Quot.sound`.
 
 ## Install the library
 
-The tests know where to look for a freshly built driver. Our shop will
-find it the way any other application would, in an installed copy of
-the SDK. On Linux or macOS, run:
+Install the SDK so your application can find the driver. On Linux or
+macOS, run:
 
 ```sh
 cmake --install build --prefix "$HOME/.local/quorumkit"
@@ -39,17 +38,17 @@ find_package(QuorumKit CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE QuorumKit::Raft)
 ```
 
-You can now [submit an order in C](../api/c.md) or
+You can now [correct a file in C](../api/c.md) or
 [run a Raft election in C++](../tutorials/first-replica.md).
 To crash a leader from C, link `QuorumKit::RaftSimulation` and include
-`<quorumkit/raft/simulation.h>`. Follow [two sales](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/simulation.c)
+`<quorumkit/raft/simulation.h>`. Follow [two edits](https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/simulation.c)
 through `Crash`. The virtual clock runs the same Raft drivers. Each voter
-has an in-memory disk that lasts until the group closes. `LateSale` gives
-the first order one millisecond. Does it show up on the next read?
-Try [the same sale in Python](../raft/python-replay.md) with an installed wheel.
+has an in-memory disk that lasts until the group closes. `LateEdit` gives
+the leader one millisecond. Does its edit show up on the next read?
 
-[Link a Rust application](../raft/rust.md) to the SDK and
-[replay both sales](../raft/rust-replay.md).
+Try the same deadline with [Alice's $3 fee in Python](../raft/python-replay.md).
+Then [link a Rust application](../raft/rust.md) to the SDK and
+[read through two receipts](../raft/rust-replay.md).
 
 To host a voter in C or C++, install `protoc` and the protobuf development
 library. Configure with `-DQUORUMKIT_BUILD_BRAFT_COMPAT=ON` and install
@@ -65,7 +64,7 @@ authenticates senders and applies each command before sending replies.
 Keep each call ticket until its reply or timeout. Reopening A gives it
 a fresh set of tickets.
 
-To [lose Ada's write receipt](../abd/c.md#can-bo-finish-an-interrupted-write-in-c),
+To [lose Alice's write receipt](../abd/c.md#can-bo-finish-an-interrupted-write-in-c),
 link `QuorumKit::AbdSimulation` and include `<quorumkit/abd/simulation.h>`.
 
 To [try a Paxos ballot](../paxos/shop.md), link `QuorumKit::Paxos`.
@@ -75,7 +74,7 @@ The rest of this page is for the day you're changing the library itself.
 
 ## Connect two peers over TLS
 
-Who answered Ada's request? A route ties a name to a public certificate.
+Who answered Alice's request? A route ties a name to a public certificate.
 The transport checks the certificate on each connection and matches the
 reply to the group, both names and the call number. The driver checks
 what the reply means.
@@ -171,7 +170,9 @@ Both checks need Elan and JDK 25.
 
 ## Recover a stock etcd log
 
-What can etcd recover if its database still says Moon? Run the
+Dave has asked why the National Goose Registry still lists him as a
+goose. The database on disk does say Dave. Could the Raft log tell a
+different story? Run the
 [Stock etcd interop workflow][etcd-ci] locally with Elan and Go 1.26 or
 later. Only this check needs the [etcd modules][etcd-modules].
 
@@ -180,9 +181,10 @@ later. Only this check needs the [etcd modules][etcd-modules].
 ```
 
 The [test][etcd-test] starts one stock etcd voter and a client on loopback.
-It writes `Moon` to `/moon/name`, stops the server and saves a copy of the
-key-value database. After a restart the client writes two more names.
-The first contains `Steve`, a zero byte and `月`. The second is `Shirley`.
+It writes `Dave` to `/registry/1042/name`, stops the server and saves a
+copy of the database. After a restart the client writes two more names.
+The first contains `Steve`, a zero byte and `鵝`. A reader that stops
+at the zero byte would lose the last character. The second is `Shirley`.
 
 [Lean][etcd-replay] gets the first log and the new entries from etcd's
 write-ahead log. It runs the election and predicts the commit index from
@@ -192,7 +194,7 @@ should need just the last entry on the retry.
 
 The test compares the term, vote, commit index and every entry with etcd's
 log. It opens two copies of the old database in turn. With the first log,
-the client still reads `Moon`. With the log rebuilt by Lean, the client
+the client still reads `Dave`. With the log rebuilt by Lean, the client
 reads all three versions at their original revisions.
 
 This checks a disk handoff for one voter. The Go test handles etcd's disk
@@ -285,10 +287,10 @@ or either sanitizer script directly. Pass `-DTEST_BPCON=ON` to the
 
 ## Observe a replica
 
-Once the shop can elect a leader, how do you tell when it changes?
+Which desk took over when the leader lost power?
 The [observability example](https://github.com/bringhurst/quorumkit/tree/master/api/cpp/examples/observability)
 samples `ReplicaView` on either side of an election and passes the
 samples to a reporting thread. Only the example needs spdlog and
-OpenTelemetry. [Time an order in Java](../java/telemetry.md) to compare
-the two shops. To time a change, [check the benchmark history](../benchmarks.mdx)
+OpenTelemetry. [Time a request in Java](../java/telemetry.md) and compare
+the two reports. To time a change, [check the benchmark history](../benchmarks.mdx)
 and measure both revisions on your own machine.

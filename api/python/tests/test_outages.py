@@ -22,16 +22,16 @@ def test_c_is_down_while_d_joins():
 
 
 def test_only_one_name_appears_on_both_lists():
-    before = ["Aa", "b", "月"]
-    after = ["月", "BB", "d"]
+    before = ["Aa", "b", "鵝"]
+    after = ["鵝", "BB", "d"]
     joint = Voters(iter(after), old_voters=before)
     before.clear()
     after.clear()
 
-    assert not joint.can_lose(["月", "Aa", "Aa", "other"], 0)
-    assert not joint.can_lose(["月", "BB", "BB", "other"], 0)
-    assert joint.can_lose({"月", "Aa", "BB"}, 0)
-    assert not joint.can_lose({"月", "Aa", "BB"}, 1)
+    assert not joint.can_lose(["鵝", "Aa", "Aa", "other"], 0)
+    assert not joint.can_lose(["鵝", "BB", "BB", "other"], 0)
+    assert joint.can_lose({"鵝", "Aa", "BB"}, 0)
+    assert not joint.can_lose({"鵝", "Aa", "BB"}, 1)
     assert joint.can_lose(iter(["b", "BB", "d", "Aa"]), 0)
 
 
@@ -46,7 +46,7 @@ def test_two_full_lists():
 
 
 def test_one_voter_and_loss_limits():
-    name = "月" * 85 + "a"
+    name = "鵝" * 85 + "a"
     one = Voters([name])
 
     assert one.can_lose([name], 0)
@@ -61,7 +61,7 @@ def test_one_voter_and_loss_limits():
 
 
 def test_reject_invalid_lists_before_counting():
-    for bad in ([], ["a", "a"], [""], ["a\0"], ["月" * 86], ["b" * 257]):
+    for bad in ([], ["a", "a"], [""], ["a\0"], ["鵝" * 86], ["b" * 257]):
         with pytest.raises(ValueError):
             Voters(bad)
         with pytest.raises(ValueError):

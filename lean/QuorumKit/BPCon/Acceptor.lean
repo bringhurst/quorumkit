@@ -9,7 +9,7 @@ three approvals fix the instruction for this ballot. D's promise
 determines whether it can still act on that instruction.
 
 See Lamport, *Byzantizing Paxos by Refinement*, §§5 and 6.1. The host
-checks the drawing, role, signer and customer proposal. Each successful
+checks the drawing, role, signer and the submitted proposal. Each successful
 step must reach disk before the corresponding statement can leave.
 -/
 

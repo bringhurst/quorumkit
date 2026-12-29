@@ -74,7 +74,7 @@ class Identity {
   std::atomic_flag open_ = ATOMIC_FLAG_INIT;
 };
 
-// Check the exact name against authenticated customer orders for this
+// Check the exact name against authenticated proposals for this
 // drawing. Admit at most 16 distinct names across all ballots.
 using Proposed = std::function<bool(const Drawing&, std::string_view)>;
 

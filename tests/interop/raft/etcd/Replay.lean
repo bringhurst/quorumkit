@@ -5,7 +5,8 @@ import QuorumKit.Raft.Replica
 /-!
 # Can we recover both names after a restart?
 
-One etcd voter last saved Moon. It restarts and writes Steve and Shirley.
+The old database lists Dave as goose 1042. The voter restarts and saves
+both corrections. Which log entries will etcd need to recover Shirley?
 Predict its new term, vote and commit index. Leave the last entry out of
 the first append to a simulated follower. Send the whole batch next.
 Only the last entry should need a write. See Raft Figure 2 and §§5.2–5.4.

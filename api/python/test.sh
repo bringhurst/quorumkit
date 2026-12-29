@@ -29,7 +29,7 @@ cp examples/*.py tests/test_*.py ../../tests/interop/raft/voters.py "${work}"
 cd "${work}"
 "${python}" -I -Werror -m pytest --strict-markers -v
 
-for program in one outages till doors; do
+for program in one outages fees doors; do
   "${python}" -I -Werror "${program}.py" | tee actual.txt
   diff -u "${program}.text" actual.txt
 done

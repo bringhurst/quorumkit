@@ -59,7 +59,7 @@ proof connects its rules to the caller's contract.
   `tests/simulation/byzantine/` models a signer who can lie. Keep its
   evidence and recovery rules separate from the crash protocols.
   Run `byzantine_drawing` to race two BPCon ballots with one liar.
-  Check the shortest double sales after counting one page twice and
+  Check the shortest runs with two winners after counting one page twice and
   forgetting a promise. `CheckReports` tries every story B can tell.
   `bpcon_replay` runs both schedules against the C voters. Keep
   `byzantine/history.hpp` independent of the driver. Count possible
@@ -105,7 +105,7 @@ proof connects its rules to the caller's contract.
   `QUORUMKIT_BUILD_BPCON=ON ./test.sh` adds the `BPConNative` archive
   and OpenSSL to the C library. Keep the crash protocols independent.
   `api/c/src/bpcon/voter.c` checks signed pages and approvals before asking
-  Lean for the next save. Run `bpcon_voter` to recover the Moon drawing
+  Lean for the next save. Run `bpcon_voter` to recover the cover drawing
   with B offline. Run `bpcon_full` to fill voter 63's approval column.
   `api/c/src/bpcon/signatures.c` checks both signatures and builds the
   roster fingerprints. `verify.c` checks all the votes. `bpcon_c` reads
@@ -121,8 +121,8 @@ proof connects its rules to the caller's contract.
   `org.quorumkit.bpcon.Verifier` calls that check through `api/java/native/bpcon/`
   before decoding a name. Keep the codec outside the downcall. Compare the
   JDK and Go signatures in `VerifierTest`. `bpcon.Client` asks each
-  cashier for a receipt under one deadline. Check each reply with the
-  same verifier. `ClientTest` leaves one cashier silent and passes the
+  desk for a receipt under one deadline. Check each reply with the
+  same verifier. `ClientTest` leaves one desk silent and passes the
   good receipt over a loopback socket. `api/java/native/bpcon/voter.cpp`
   returns the image and text from C. Keep the order check, disk write
   and both signatures in Java. `bpcon.VoterTest` checks the Go receipt
@@ -172,8 +172,9 @@ proof connects its rules to the caller's contract.
   `SWIM/History/Detector.lean`. `Session.sample` finds the incarnation
   A saw at probe start. `Session.spread` counts sends to both helpers.
   [Measure a pause](website/docs/swim/delays.md) with four detectors.
-  Keep `tests/simulation/swim/reference.py` independent of `Shop.lean`.
-  Check each event before counting misses and false alarms.
+  Predict each event in `tests/simulation/swim/reference.py` without
+  calling `Delays.lean`.
+  Compare the two traces before counting misses and false alarms.
   [Try Lifeguard](website/docs/swim/pace.md) on the same schedules.
   `SWIM/Lifeguard/Probe.lean` sets the next two timers. B sends a NACK
   and then forwards C's answer in `HistoryTests.LifeguardProbe`.
@@ -430,7 +431,7 @@ proof connects its rules to the caller's contract.
   the prefixes before and after B restarts with `RestartBehindAHole`
   in `tests/cpp/paxos/driver_smoke.cpp`. Keep an empty order distinct
   from a no-op.
-- `api/rust/examples/till.rs` runs two sales across a Raft election.
+- `api/rust/examples/fees.rs` records two fees across a Raft election.
   Keep the native handle in `api/rust/src/raft/native.rs`. Borrow the
   simulator through each command slice. A panic during application
   must drop the handle. Check the next read in `api/rust/tests/raft.rs`
@@ -468,13 +469,13 @@ proof connects its rules to the caller's contract.
   send order, including packets from a peer that has since crashed.
   Follow a receipt from `quorumkit_raft_sim_submit` to `quorumkit_raft_sim_next`.
   Apply each command to the named voter outside the native call. Run
-  `raft_simulation` to lose the leader between two sales. Check the replay
-  and the late sale in `tests/c/raft/simulation.c`.
+  `raft_simulation` to lose the leader between two edits. Check the replay
+  and the late edit in `tests/c/raft/simulation.c`.
   Share the byte reader in `api/cpp/src/bytes/` when the wire formats agree.
   `peer/endpoint.cpp` opens one voter over the braft log. Take the sender
   from the transport. Match the peer and call number before using a reply.
   Drain application updates before sending requests. Run `raft_endpoint`
-  to restart B after it saves an order and before it learns the commit.
+  to restart B after it saves an edit and before it learns the commit.
   `peer/peer.cpp` exposes that endpoint as `QuorumKit::RaftPeer` in
   the braft build. Keep the call ticket on the sender. Use `raft_peer_c`
   to try a stale ticket after reopen and fail a snapshot publication.
@@ -492,7 +493,7 @@ proof connects its rules to the caller's contract.
   again and run one step. Send the reply only when the host asks
   for the effect after the last update. Check `raft_tls` with C down
   and B restarting from a snapshot.
-- `api/python/examples/till.py` takes two sales through that crash. Keep
+- `api/python/examples/fees.py` replays both fees after the election. Keep
   `api/python/src/quorumkit/raft.py` focused on the caller. Each voter
   runs the same rule on its own state after the native call. Stop the group
   if an application error or interruption cuts replay short. Match the
@@ -652,7 +653,7 @@ per route. Verify both names, group and call on the stream. Run
 `tests/interop/transport.py` checks the wire bytes with an OpenSSL client.
 Check `installed_transport_abi` after moving the SDK.
 
-Ada checks her receipt offline. BPCon requires **both** Ed25519 and
+Alice checks her receipt offline. BPCon requires **both** Ed25519 and
 [ML-DSA-65][signatures]. Bind both keys to one voter and
 check both signatures on the same versioned statement, including the
 roster, message kind and voter. Reject either key repeated across seats,
@@ -660,7 +661,7 @@ a missing or invalid signature, an old format or an unavailable provider.
 Test each refusal and check the same fixtures across languages.
 
 Run `go run fixture.go` in `tests/c/bpcon/` with Go 1.27 or later to
-rebuild `moon.keys` and `moon.votes`. Check the ordered SHA3-512 key
+rebuild `caption.keys`, `caption.votes` and `fixture.h`. Check the ordered SHA3-512 key
 fingerprints and both signatures in `bpcon_pair` with OpenSSL 3.5 or
 later and in `SignaturePairTest` with JDK 25. `bpcon_c` must reject
 the single-signature receipt in `fixture.h`.

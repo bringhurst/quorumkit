@@ -20,16 +20,16 @@ class TestPeer:
     def cluster(self, tmp_path):
         self.root = tmp_path
         self.now = 10
-        self.orders = {peer: [] for peer in "abcd"}
+        self.entries = {peer: [] for peer in "abcd"}
 
     def peer(self, local="a", bootstrap=None, **options):
         return raft.Peer(
-            "moon",
+            "registry",
             local,
             self.root / local,
             bootstrap=bootstrap,
             clock_ms=lambda: self.now,
-            apply=options.pop("apply", self.orders[local].append),
+            apply=options.pop("apply", self.entries[local].append),
             **options,
         )
 
@@ -60,10 +60,10 @@ class TestPeer:
                 a.propose(term - 1, b"")
 
             first = a.propose(term, b"")
-            sale = a.propose(term, b"S\0\xff")
-            assert self.orders["a"] == [
+            edit = a.propose(term, b"S\0\xff")
+            assert self.entries["a"] == [
                 raft.Entry(first, b""),
-                raft.Entry(sale, b"S\x00\xff"),
+                raft.Entry(edit, b"S\x00\xff"),
             ]
             a.snapshot(b"\0image")
 
@@ -74,8 +74,8 @@ class TestPeer:
         with pytest.raises(raft.ApplicationError):
             self.peer().__enter__()
         with self.peer(restore=images.append) as reopened:
-            assert images == [raft.Entry(sale, b"\x00image")]
-            assert reopened.status.applied == sale.index
+            assert images == [raft.Entry(edit, b"\x00image")]
+            assert reopened.status.applied == edit.index
 
         (self.root / "a/quorumkit/identity.v1").write_bytes(b"bad")
         with pytest.raises(OSError):
@@ -92,7 +92,7 @@ class TestPeer:
             with pytest.raises(ValueError):
                 raft.Peer(name, "a", self.root, apply=print)
         with pytest.raises(ValueError):
-            raft.Peer("moon", "a", "bad\0path", apply=print)
+            raft.Peer("registry", "a", "bad\0path", apply=print)
         assert not (self.root / "a").exists()
 
         with self.peer(bootstrap=["a"]) as a:
@@ -152,7 +152,7 @@ class TestPeer:
                 a.tick()
             with pytest.raises(RuntimeError):
                 a.read_membership(1)
-            raise ValueError("bad price")
+            raise ValueError("bad fee")
 
         with self.peer(bootstrap=["a"], apply=failed) as a:
             self.advance(a)
@@ -164,7 +164,7 @@ class TestPeer:
 
         with self.peer() as a:
             self.advance(a)
-            assert [sale.data for sale in self.orders["a"]] == [b"3"]
+            assert [edit.data for edit in self.entries["a"]] == [b"3"]
 
     def test_interrupt_closes_only_one_voter(self):
         def interrupted(entry):
@@ -183,7 +183,7 @@ class TestPeer:
             self.now = max(self.now, b.status.deadline_ms)
             b.tick()
             b.propose(b.status.term, b"5")
-            assert self.orders["b"][0].data == b"5"
+            assert self.entries["b"][0].data == b"5"
 
     def test_failed_snapshot_stops_the_voter(self):
         with self.peer(
@@ -234,7 +234,7 @@ class TestPeer:
 
             first = current = read()
             assert first == raft.Membership(
-                "moon", term, 1, 0, ("a",), (), None
+                "registry", term, 1, 0, ("a",), (), None
             )
             for name in "bcd":
                 add = a.add_voter(name, current)
@@ -244,7 +244,7 @@ class TestPeer:
                 assert current.stable
                 assert current.old_voters == ()
                 assert current.target is None
-                assert receipt.group == "moon"
+                assert receipt.group == "registry"
                 assert receipt.position == raft.LogPosition(
                     term, before.applied + 2
                 )
@@ -264,12 +264,12 @@ class TestPeer:
             current = read()
             assert current.voters == ("a", "b", "c")
 
-            # A and B can now commit a sale without C or D.
-            sale = a.propose(term, b"Steve")
+            # A and B can now commit an edit without C or D.
+            edit = a.propose(term, b"Steve")
             for _ in range(4):
                 self.deliver(a, {"b": b})
-            assert self.orders["a"] == [raft.Entry(sale, b"Steve")]
-            assert self.orders["c"] == []
+            assert self.entries["a"] == [raft.Entry(edit, b"Steve")]
+            assert self.entries["c"] == []
 
             for name in "cb":
                 change = a.remove_voter(name, current)
@@ -282,13 +282,13 @@ class TestPeer:
             with pytest.raises(raft.StaleMembershipError):
                 a.add_voter("b", first)
             last = a.propose(term, b"Shirley")
-            assert self.orders["a"][-1].position == last
+            assert self.entries["a"][-1].position == last
 
-        self.orders["a"].clear()
+        self.entries["a"].clear()
         with self.peer() as reopened:
             self.advance(reopened)
             assert reopened.status.leader_ready
-            assert [order.data for order in self.orders["a"]] == [
+            assert [entry.data for entry in self.entries["a"]] == [
                 b"Steve",
                 b"Shirley",
             ]
@@ -427,19 +427,19 @@ class TestPeer:
                 self.exchange(a, b)
             assert a.status.leader_ready
             position = a.propose(a.status.term, b"Steve")
-            assert self.orders["a"] == []
+            assert self.entries["a"] == []
             self.exchange(a, b)
 
-            assert self.orders["a"] == [raft.Entry(position, b"Steve")]
-            assert self.orders["b"] == []
+            assert self.entries["a"] == [raft.Entry(position, b"Steve")]
+            assert self.entries["b"] == []
             b.close()
             with self.peer("b") as reopened:
                 self.advance(a)
                 self.exchange(a, reopened)
-                assert self.orders["b"] == self.orders["a"]
+                assert self.entries["b"] == self.entries["a"]
 
 
 @pytest.mark.skipif(LIVE, reason="SDK includes live voters")
 def test_missing_library():
     with pytest.raises(ImportError, match="QUORUMKIT_BUILD_BRAFT"):
-        raft.Peer("moon", "a", "unused", apply=print)
+        raft.Peer("registry", "a", "unused", apply=print)

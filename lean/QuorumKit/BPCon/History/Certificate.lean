@@ -14,7 +14,7 @@ namespace QuorumKit.BPCon.History
 variable {α : Type} {group : Roster} {stage : Stage} {books : Peer → Book α}
   {x y : Choice α}
 
-/-- A 2av and a 2b can name different customers on the same disk. -/
+/-- A 2av and a 2b can refer to different names on the same disk. -/
 def Book.sent (book : Book α) : Stage → List (Choice α)
   | .approval => book.approvals
   | .vote => book.votes

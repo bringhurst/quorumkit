@@ -3,8 +3,8 @@ package org.quorumkit.bpcon;
 import java.util.HexFormat;
 import org.jspecify.annotations.NullMarked;
 
-/// Both public keys for one seat. Check ownership and validity at enrollment. The shop keeps the
-/// keys in this order when it computes the seat's SHA3-512 fingerprint.
+/// Both public keys for one seat. Check ownership and validity at enrollment. The Registry keeps
+/// the keys in this order when it computes the seat's SHA3-512 fingerprint.
 ///
 /// @param ed25519 32 raw bytes in hexadecimal
 /// @param mlDsa65 1,952 raw bytes in hexadecimal

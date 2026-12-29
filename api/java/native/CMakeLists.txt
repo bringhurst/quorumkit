@@ -49,12 +49,12 @@ endif()
 
 if(TARGET QuorumKit::BPCon)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
-  set(moon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/c/bpcon")
+  set(caption_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/c/bpcon")
 
   add_executable(bpcon_exchange EXCLUDE_FROM_ALL ../src/test/cpp/bpcon/exchange.cpp)
   target_compile_options(bpcon_exchange PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-  target_compile_definitions(bpcon_exchange PRIVATE MOON_DIR="${moon_dir}")
-  target_include_directories(bpcon_exchange PRIVATE "${moon_dir}" "${CMAKE_CURRENT_SOURCE_DIR}/../../cpp/src")
+  target_compile_definitions(bpcon_exchange PRIVATE CAPTION_DIR="${caption_dir}")
+  target_include_directories(bpcon_exchange PRIVATE "${caption_dir}" "${CMAKE_CURRENT_SOURCE_DIR}/../../cpp/src")
   target_link_libraries(bpcon_exchange PRIVATE QuorumKit::BPCon QuorumKit::BPConC OpenSSL::Crypto)
 
   target_sources(quorumkit_java PRIVATE bpcon/verify.cpp bpcon/voter.cpp)

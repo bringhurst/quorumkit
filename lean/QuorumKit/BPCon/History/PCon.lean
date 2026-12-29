@@ -1,11 +1,11 @@
 import QuorumKit.BPCon.History.PCon.Steps
 
 /-!
-# What if a later cashier heard only a permission?
+# What if a later coordinator heard only a permission?
 
-A and B chose Steve in ballot one. The cashier in ballot three cites
+A and B chose Steve in ballot one. The coordinator in ballot three cites
 permission to vote for Steve in ballot two. Nobody voted in two.
-Can that permission protect the sale? Follow it back one ballot.
+Can that permission protect the decision? Follow it back one ballot.
 
 See Lamport, *Byzantizing Paxos by Refinement*, §4, P3a and P3c.
 The proof follows the permission even when there is no vote to follow.
@@ -57,8 +57,8 @@ private theorem justified (permit : Message.permit b y ∈ sent) :
     input y ∧ ∃ peers, group.quorum peers ∧ Reason sent peers b y := by
   obtain ⟨before, subset, step, fixed⟩ := run.original permit
   cases step with
-  | permit _ _ customer peers enough answers reason =>
-    refine ⟨customer, peers, enough, ?_⟩
+  | permit _ _ applicant peers enough answers reason =>
+    refine ⟨applicant, peers, enough, ?_⟩
     cases reason with
     | empty none =>
       refine .empty ?_

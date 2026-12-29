@@ -9,14 +9,14 @@ import org.jspecify.annotations.NullMarked;
 /// previous name while saving the new one:
 ///
 /// ```
-/// var moonNames =
+/// var registryNames =
 ///     StateMachine.returningCustomResult(
-///         "Moon", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
+///         "Dave", Codec.utf8(), (previousName, newName) -> new Transition<>(newName, previousName));
 ///
-/// // The sign changes to Steve. Ada takes the old name home on her receipt.
-/// var rename = moonNames.apply(moonNames.initialState(), "Steve");
+/// // File 1042 now says Steve. The receipt names Dave as the previous entry.
+/// var rename = registryNames.apply(registryNames.initialState(), "Steve");
 /// IO.println(rename.state()); // Steve
-/// IO.println(rename.result()); // Moon
+/// IO.println(rename.result()); // Dave
 /// ```
 ///
 /// The driver may replay a command during recovery. Keep state, commands and results immutable. Put

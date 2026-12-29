@@ -11,7 +11,7 @@ queue and deliver it after the sender has handled more events.
 
 ## Hold the first reply
 
-A pings the Moon's printer C. C answers at 1 ms. Hold that reply.
+The front desk A pings the upstairs printer C. Hold its reply at 1 ms.
 At 3 ms A asks B for help. B gets an answer back to A at 7 ms.
 
 A pings C again at 10 ms. Drop the ping and deliver the saved reply.
@@ -34,6 +34,7 @@ have IDs 1, 2 and 3. The program sets the clock and passes each packet
 to the next desk.
 
 ```cpp
+// The upstairs printer answers twice. How many probes can those replies finish?
 #include <iostream>
 #include <vector>
 
@@ -70,7 +71,8 @@ int main() {
   const auto first = a.Receive(7, 2, relay.outgoing.at(0).bytes).result.value();
   std::cout << "Probe " << first.sequence << " answered through " << first.via.value() << '\n';
 
-  // Drop the second ping and deliver the saved reply.
+  // Drop the second ping. The first step still owns the direct reply
+  // after C has handled B's ping. Its sequence number still says one.
   const auto next = a.Probe(10, 3);
   const auto late = a.Receive(11, 3, direct.outgoing.at(0).bytes);
   std::cout << "Did the late reply finish probe " << next.timers.at(0).sequence() << "? "

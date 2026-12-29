@@ -1,4 +1,4 @@
-//! Could the shop survive another outage while moving C's vote to D?
+//! Could the registry survive another outage while moving C's vote to D?
 
 use quorumkit::raft::{Error, Voters};
 
@@ -20,16 +20,16 @@ fn c_is_down_while_d_joins() -> Result<(), Error> {
 
 #[test]
 fn only_one_name_appears_on_both_lists() -> Result<(), Error> {
-    let mut before = ["Aa", "b", "月"].map(String::from);
-    let mut after = ["月", "BB", "d"].map(String::from);
+    let mut before = ["Aa", "b", "鵝"].map(String::from);
+    let mut after = ["鵝", "BB", "d"].map(String::from);
     let joint = Voters::joint(&before, &after)?;
     before[0].clear();
     after[1].clear();
 
-    assert!(!joint.can_lose(&["月", "Aa", "Aa", "other"], 0));
-    assert!(!joint.can_lose(&["月", "BB", "BB", "other"], 0));
-    assert!(joint.can_lose(&["月", "Aa", "BB"], 0));
-    assert!(!joint.can_lose(&["月", "Aa", "BB"], 1));
+    assert!(!joint.can_lose(&["鵝", "Aa", "Aa", "other"], 0));
+    assert!(!joint.can_lose(&["鵝", "BB", "BB", "other"], 0));
+    assert!(joint.can_lose(&["鵝", "Aa", "BB"], 0));
+    assert!(!joint.can_lose(&["鵝", "Aa", "BB"], 1));
     assert!(joint.can_lose(&["b", "BB", "d", "Aa"], 0));
     Ok(())
 }
@@ -48,7 +48,7 @@ fn two_full_lists() -> Result<(), Error> {
 
 #[test]
 fn one_voter_and_loss_limits() -> Result<(), Error> {
-    let up = ["月".repeat(85) + "a"];
+    let up = ["鵝".repeat(85) + "a"];
     let one = Voters::stable(&up)?;
 
     assert!(one.can_lose(&up, 0));
@@ -59,7 +59,7 @@ fn one_voter_and_loss_limits() -> Result<(), Error> {
 
 #[test]
 fn reject_invalid_lists_before_counting() {
-    let long = "月".repeat(86);
+    let long = "鵝".repeat(86);
     let large: Vec<_> = (0..513).map(|i| i.to_string()).collect();
     let names: Vec<_> = large.iter().map(String::as_str).collect();
 

@@ -88,7 +88,7 @@ if(TARGET QuorumKit::BPConC)
   add_test(NAME bpcon_desk COMMAND bpcon_desk)
 
   foreach(name bpcon_pair bpcon_c bpcon_voter bpcon_cpp bpcon_desk)
-    target_compile_definitions(${name} PRIVATE MOON_DIR="${CMAKE_CURRENT_SOURCE_DIR}/c/bpcon")
+    target_compile_definitions(${name} PRIVATE CAPTION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/c/bpcon")
   endforeach()
 endif()
 
