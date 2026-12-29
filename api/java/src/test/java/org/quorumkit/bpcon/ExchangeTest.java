@@ -16,27 +16,27 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.quorumkit.bpcon.RefusalException.Reason;
 import org.quorumkit.machine.Codec;
-import org.quorumkit.shop.MoonKeys;
-import org.quorumkit.shop.MoonVotes;
+import org.quorumkit.registry.CaptionKeys;
+import org.quorumkit.registry.CaptionVotes;
 
 /// Can D approve Shirley in Java and vote for Steve in C++? Use one disk for D. Leave C offline
 /// when the next ballot asks D which name won.
 @NullMarked
 @EnabledIfSystemProperty(named = "quorumkit.bpcon", matches = "true")
 class ExchangeTest {
-  private static final Drawing MOON = MoonVotes.drawing();
+  private static final Drawing BOOK = CaptionVotes.drawing();
   private static final Proposal STEVE = new Proposal(258, "Steve\0".getBytes(UTF_8));
   private static final Proposal SHIRLEY = new Proposal(258, "Shirley".getBytes(UTF_8));
 
-  private static boolean ordered(Drawing drawing, Proposal proposal) {
+  private static boolean submitted(Drawing drawing, Proposal proposal) {
     var name = proposal.value();
-    return drawing.equals(MOON)
+    return drawing.equals(BOOK)
         && (Arrays.equals(STEVE.value(), name) || Arrays.equals(SHIRLEY.value(), name));
   }
 
   private static FileIdentity desk(Path directory, int seat) throws Exception {
     return new FileIdentity(
-        directory, MOON.voters().get(seat), MoonKeys.ed25519(seat), MoonKeys.mlDsa65(seat));
+        directory, BOOK.voters().get(seat), CaptionKeys.ed25519(seat), CaptionKeys.mlDsa65(seat));
   }
 
   @Test
@@ -44,13 +44,13 @@ class ExchangeTest {
     var fourth = Files.createDirectory(home.resolve("D"));
     try (var first = desk(Files.createDirectory(home.resolve("A")), 0);
         var second = desk(Files.createDirectory(home.resolve("B")), 1);
-        var a = Voter.create(MOON, first, ExchangeTest::ordered);
-        var b = Voter.create(MOON, second, ExchangeTest::ordered)) {
+        var a = Voter.create(BOOK, first, ExchangeTest::submitted);
+        var b = Voter.create(BOOK, second, ExchangeTest::submitted)) {
       List<Approval> approvals;
       try (var third = desk(Files.createDirectory(home.resolve("C")), 2);
           var disk = desk(fourth, 3);
-          var c = Voter.create(MOON, third, ExchangeTest::ordered);
-          var d = Voter.create(MOON, disk, ExchangeTest::ordered)) {
+          var c = Voter.create(BOOK, third, ExchangeTest::submitted);
+          var d = Voter.create(BOOK, disk, ExchangeTest::submitted)) {
         var pages = List.of(a.prepare(258), b.prepare(258), c.prepare(258));
         d.approve(SHIRLEY, 0, pages);
         approvals =
@@ -69,12 +69,12 @@ class ExchangeTest {
 
       var vote = new Vote(Files.readAllBytes(home.resolve("vote")));
       var votes = List.of(a.cast(STEVE, approvals), b.cast(STEVE, approvals), vote);
-      var winner = new Verifier<>(Codec.utf8()).verify(MOON, Certificate.pack(votes));
+      var winner = new Verifier<>(Codec.utf8()).verify(BOOK, Certificate.pack(votes));
       assertEquals(258, winner.round());
       assertEquals("Steve\0", winner.value());
 
       try (var disk = desk(fourth, 3);
-          var d = Voter.reopen(MOON, disk, ExchangeTest::ordered)) {
+          var d = Voter.reopen(BOOK, disk, ExchangeTest::submitted)) {
         assertEquals(new Voter.Status(258, 258, 258, 1), d.status());
 
         var image = fourth.resolve("image");

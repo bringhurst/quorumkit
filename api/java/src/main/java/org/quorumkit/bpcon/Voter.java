@@ -17,7 +17,7 @@ import org.quorumkit.bpcon.RefusalException.Reason;
 ///
 /// One thread owns the voter. A failed save may have reached disk. After a storage, proposal check
 /// or signing failure, close the voter and reopen the latest image. Use a higher ballot to recover
-/// a lost answer. Keep the identity and customer records available until close.
+/// a lost answer. Keep the identity and submitted proposals available until close.
 @NullMarked
 public final class Voter implements AutoCloseable {
   /// Local records. Zero marks an empty column. Compare ballots as unsigned numbers.
@@ -38,12 +38,12 @@ public final class Voter implements AutoCloseable {
   private boolean stopped;
   private boolean closed;
 
-  /// Start a new signing identity with an empty disk. Authenticate each customer's order for this
-  /// drawing. Admit at most 16 distinct names across all ballots.
+  /// Start a new signing identity with an empty disk. Authenticate each applicant's proposal for
+  /// this drawing. Admit at most 16 distinct names across all ballots.
   ///
   /// @param drawing trusted drawing
   /// @param identity enrolled signing keys and their disk
-  /// @param proposed check the exact command against authenticated customer orders
+  /// @param proposed check the exact command against authenticated proposals
   /// @return the voter after its first save
   /// @throws IOException if the disk already has an image or a disk operation fails
   public static Voter create(
@@ -56,7 +56,7 @@ public final class Voter implements AutoCloseable {
   ///
   /// @param drawing the original drawing
   /// @param identity the same signing keys and the latest disk
-  /// @param proposed check the exact command against authenticated customer orders
+  /// @param proposed check the exact command against authenticated proposals
   /// @return the voter after checking the disk against the drawing and seat
   /// @throws IOException if the image is missing or unreadable
   /// @throws IllegalStateException if the native voter rejects the image
@@ -117,13 +117,13 @@ public final class Voter implements AutoCloseable {
   }
 
   /// Check permission to approve a name. A blank vote quorum can clear several names. Only a
-  /// customer order for this drawing can pass the shop's proposal check.
+  /// proposal for this drawing can pass the application's proposal check.
   ///
   /// @param proposal ballot and exact command
   /// @param prior zero for blank votes (BP3a) or an earlier ballot (BP3c)
   /// @param reports signed promise reports from distinct voters
   /// @return the signed approval
-  /// @throws RefusalException if the evidence, ballot or customer order fails a check
+  /// @throws RefusalException if the reports, ballot or proposal fails a check
   /// @throws IOException if saving failed
   /// @throws GeneralSecurityException if signing failed
   public Approval approve(Proposal proposal, long prior, List<Report> reports)

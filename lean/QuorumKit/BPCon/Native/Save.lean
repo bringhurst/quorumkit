@@ -8,7 +8,7 @@ vote. What will A remember after a crash? Give the store the complete
 new image first. Release the text for signing only after that save.
 
 Follow the three honest voter actions in Lamport, *Byzantizing Paxos
-by Refinement*, §§5 and 6.1. The host checks the customer and each
+by Refinement*, §§5 and 6.1. The host checks the proposal and each
 signature. The rules below check what the signed statements mean.
 -/
 
@@ -28,7 +28,7 @@ structure Page where
 
 namespace Image
 
-/-- Refuse a seventeenth approval before losing any evidence. -/
+/-- Refuse a seventeenth name. Each earlier approval must still fit. -/
 def stage (i : Image) (disk : Disk ByteArray) (body : List UInt8) : Option Save := do
   let next := { i with disk }
   guard next.valid

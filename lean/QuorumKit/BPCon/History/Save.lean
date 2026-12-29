@@ -8,7 +8,7 @@ proof records that exact promise, approval or vote? Follow each native
 step into the notebook from *Byzantizing Paxos by Refinement*, §5.
 
 The store provides the latest complete image to one writer. The host
-checks the incoming signatures and customer proposal. A crash can lose
+checks the incoming signatures and the submitted proposal. A crash can lose
 the reply after publication. It cannot undo the save.
 -/
 
@@ -92,7 +92,7 @@ private theorem readPages {pages : List Native.Page} {rows : List (Report ByteAr
     · exact ih (fun r h => signed r (List.mem_cons_of_mem _ h)) tail row later
 
 include honest latest in
-theorem approval_save {pages : List Native.Page} (customer : input name)
+theorem approval_save {pages : List Native.Page} (applicant : input name)
     (signed : ∀ page ∈ pages, view.faulty page.peer.toNat = false →
       Signed d w (page.payload.data.toList ++ [page.peer]))
     (staged : (Image.mk d p disk).approve round name prior pages = some save) :
@@ -105,7 +105,7 @@ theorem approval_save {pages : List Native.Page} (customer : input name)
   have checked : request.proof.check d.roster round.toNat name = true := by
     simp [Disk.approve] at step
     exact step.1.2.2.2
-  have cleared := permit (r := request) customer (readPages signed parsed) checked
+  have cleared := permit (r := request) applicant (readPages signed parsed) checked
   refine ⟨_, publish (.inr ⟨_, cleared, .approve p.toNat request after honest List.mem_cons_self ?_⟩)
     output (by simp [World.approve, World.write]) ?_⟩
   · simpa [latest] using step

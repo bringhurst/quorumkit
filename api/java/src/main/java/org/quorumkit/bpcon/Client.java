@@ -14,14 +14,14 @@ import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.bpcon.VerificationException.Reason;
 
-/// Can Ada get a receipt when B has gone home? Any cashier can forward the votes. Ask each once and
-/// verify the replies against the drawing Ada entered. One good receipt establishes the winner. See
-/// Lamport, *Byzantizing Paxos by Refinement*, §6.1.
+/// Can Alice get a receipt when B has gone home? Any cashier can forward the votes. Ask each once
+/// and verify the replies against the drawing Alice entered. One good receipt establishes the
+/// winner. See Lamport, *Byzantizing Paxos by Refinement*, §6.1.
 ///
 /// The client borrows the cashiers and verifier. Share a client only if both can serve concurrent
 /// callers. A lookup starts no ballot and makes no change to the drawing.
 ///
-/// @param <T> the shop's immutable command type
+/// @param <T> the application's immutable command type
 @NullMarked
 public final class Client<T> {
   /// One route to a copy of the receipt. A cashier can send untrusted bytes or stay silent.
@@ -31,7 +31,7 @@ public final class Client<T> {
     /// Fetch an existing receipt on a virtual thread. Honor interruption and the remaining time.
     /// Limit the reply to [Certificate#MAX_BYTES] before buffering it.
     ///
-    /// @param drawing the drawing the customer entered
+    /// @param drawing the drawing the caller entered
     /// @param remaining time left for this lookup
     /// @return a copy of the untrusted receipt
     /// @throws IOException if no receipt is available or the transport fails

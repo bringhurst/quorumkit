@@ -9,8 +9,8 @@
 
 namespace quorumkit::bpcon::inline v2 {
 
-// Ada can take her receipt to any cashier. What else must the cashier
-// know to check it? Start with the shop's trusted roster. Each voter
+// Alice can take her receipt to any clerk. What else must the clerk
+// know to check it? Start with the Registry's trusted roster. Each voter
 // has an Ed25519 key followed by an ML-DSA-65 key, both in raw form.
 // See Byzantizing Paxos by Refinement, section 6.1.
 using PublicKey = std::array<uint8_t, 32 + 1952>;
@@ -54,7 +54,7 @@ class VerifiedDecision {
   const std::string value_;
 };
 
-// Use the expected drawing from the shop's records. A successful check
+// Use the expected drawing from the Registry's records. A successful check
 // copies the drawing and the exact value, including any zero bytes.
 [[nodiscard]] std::variant<VerifiedDecision, Rejection> Verify(const Drawing& expected, Certificate receipt);
 

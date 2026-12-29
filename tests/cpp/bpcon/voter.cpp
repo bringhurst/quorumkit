@@ -36,8 +36,8 @@ static_assert(!std::is_copy_constructible_v<Voter>);
 
 const Proposal kSteve{258, std::string("Steve\0", 6)};
 
-bool Ordered(const Drawing& drawing, std::string_view value) {
-  return drawing.group == "moon" && drawing.configuration == 7 && drawing.slot == 3 && value == kSteve.value;
+bool Submitted(const Drawing& drawing, std::string_view value) {
+  return drawing.group == "book" && drawing.configuration == 7 && drawing.slot == 3 && value == kSteve.value;
 }
 
 template <typename Error>
@@ -120,38 +120,38 @@ class Notebook final : public Identity {
   Signer signer_;
 };
 
-struct Shop {
+struct Registry {
   Notebook a{0}, b{1}, c{2}, d{3};
-  Drawing moon{"moon", 7, {a.key, b.key, c.key, d.key}, 3};
+  Drawing book{"book", 7, {a.key, b.key, c.key, d.key}, 3};
 };
 
 void Ownership() {
-  Shop shop;
-  auto& a = shop.a;
-  Fails<std::runtime_error>([&] { Voter::Reopen(shop.moon, a, Ordered); });
-  Fails<std::invalid_argument>([&] { Voter::Create(shop.moon, a, {}); });
+  Registry registry;
+  auto& a = registry.a;
+  Fails<std::runtime_error>([&] { Voter::Reopen(registry.book, a, Submitted); });
+  Fails<std::invalid_argument>([&] { Voter::Create(registry.book, a, {}); });
   Notebook outsider(4);
-  Fails<std::invalid_argument>([&] { Voter::Create(shop.moon, outsider, Ordered); });
+  Fails<std::invalid_argument>([&] { Voter::Create(registry.book, outsider, Submitted); });
 
   a.cut = Cut::kBeforeSave;
-  Fails<PowerLoss>([&] { Voter::Create(shop.moon, a, Ordered); });
+  Fails<PowerLoss>([&] { Voter::Create(registry.book, a, Submitted); });
   assert(!a.disk);
   a.cut = Cut::kAfterSave;
-  Fails<PowerLoss>([&] { Voter::Create(shop.moon, a, Ordered); });
+  Fails<PowerLoss>([&] { Voter::Create(registry.book, a, Submitted); });
   assert(a.disk && a.events == "S");
 
   a.cut = Cut::kNone;
-  Fails<std::logic_error>([&] { Voter::Create(shop.moon, a, Ordered); });
+  Fails<std::logic_error>([&] { Voter::Create(registry.book, a, Submitted); });
   a.fresh = false;
-  Fails<std::runtime_error>([&] { Voter::Reopen(shop.moon, a, Ordered); });
+  Fails<std::runtime_error>([&] { Voter::Reopen(registry.book, a, Submitted); });
   a.fresh = true;
 
-  auto mars = shop.moon;
-  mars.group = "mars";
-  Fails<std::runtime_error>([&] { Voter::Reopen(mars, a, Ordered); });
+  auto card = registry.book;
+  card.group = "card";
+  Fails<std::runtime_error>([&] { Voter::Reopen(card, a, Submitted); });
   {
-    auto handle = Voter::Reopen(shop.moon, a, Ordered);
-    Fails<std::logic_error>([&] { Voter::Reopen(shop.moon, a, Ordered); });
+    auto handle = Voter::Reopen(registry.book, a, Submitted);
+    Fails<std::logic_error>([&] { Voter::Reopen(registry.book, a, Submitted); });
     std::thread([&] { Fails<std::logic_error>([&] { (void)handle.Prepare(1); }); }).join();
 
     auto live = std::move(handle);
@@ -163,13 +163,13 @@ void Ownership() {
   }
 
   a.disk->pop_back();
-  Fails<std::runtime_error>([&] { Voter::Reopen(shop.moon, a, Ordered); });
+  Fails<std::runtime_error>([&] { Voter::Reopen(registry.book, a, Submitted); });
 }
 
-void InterruptedOrderCheck() {
+void InterruptedProposalCheck() {
   Notebook a(0);
   auto check =
-      Voter::Create({"moon", 7, {a.key}, 3}, a, [](const Drawing&, std::string_view) -> bool { throw PowerLoss{}; });
+      Voter::Create({"book", 7, {a.key}, 3}, a, [](const Drawing&, std::string_view) -> bool { throw PowerLoss{}; });
 
   const std::array pages{std::get<Report>(check.Prepare(258))};
   Fails<PowerLoss>([&] { (void)check.Approve(kSteve, 0, pages); });
@@ -178,11 +178,11 @@ void InterruptedOrderCheck() {
 }
 
 void Receipt() {
-  Shop shop;
-  auto a = Voter::Create(shop.moon, shop.a, Ordered);
-  auto b = Voter::Create(shop.moon, shop.b, Ordered);
-  auto c = Voter::Create(shop.moon, shop.c, Ordered);
-  auto d = Voter::Create(shop.moon, shop.d, Ordered);
+  Registry registry;
+  auto a = Voter::Create(registry.book, registry.a, Submitted);
+  auto b = Voter::Create(registry.book, registry.b, Submitted);
+  auto c = Voter::Create(registry.book, registry.c, Submitted);
+  auto d = Voter::Create(registry.book, registry.d, Submitted);
 
   assert(std::get<Refusal>(a.Prepare(0)) == Refusal::kInvalidInput);
   const std::array pages{std::get<Report>(a.Prepare(258)), std::get<Report>(c.Prepare(258)),
@@ -191,7 +191,7 @@ void Receipt() {
   auto damaged = pages;
   damaged.back().signature.back() ^= 1;
   assert(std::get<Refusal>(a.Approve(kSteve, 0, damaged)) == Refusal::kInvalidEvidence);
-  assert(shop.a.events == "SS3");
+  assert(registry.a.events == "SS3");
 
   const std::array approvals{std::get<Approval>(a.Approve(kSteve, 0, pages)),
                              std::get<Approval>(b.Approve(kSteve, 0, pages)),
@@ -199,17 +199,17 @@ void Receipt() {
   assert(std::get<Refusal>(d.Cast({258, "Steve"}, approvals)) == Refusal::kInvalidEvidence);
   std::array votes{std::get<Vote>(a.Cast(kSteve, approvals)), std::get<Vote>(b.Cast(kSteve, approvals)),
                    std::get<Vote>(d.Cast(kSteve, approvals))};
-  assert(shop.a.events == "SS3S1S2" && shop.d.events == "SS3S2");
+  assert(registry.a.events == "SS3S1S2" && registry.d.events == "SS3S2");
 
   const auto receipt = Pack(votes);
   assert(receipt && std::ranges::equal(*receipt, kVotes));
-  const auto winner = std::get<VerifiedDecision>(Verify(shop.moon, {*receipt}));
+  const auto winner = std::get<VerifiedDecision>(Verify(registry.book, {*receipt}));
   assert(winner.value() == kSteve.value && winner.round() == 258);
   std::cout << "ABD: " << receipt->size() << " bytes match the Go receipt\n";
 
   votes.back() = votes[1];
   const auto repeated = Pack(votes);
-  assert(repeated && std::get<Rejection>(Verify(shop.moon, {*repeated})) == Rejection::kBadSigners);
+  assert(repeated && std::get<Rejection>(Verify(registry.book, {*repeated})) == Rejection::kBadSigners);
   votes.back().text[0] ^= 1;
   assert(!Pack(votes));
   votes.front().text.clear();
@@ -219,10 +219,10 @@ void Receipt() {
 // B, C and D can issue the instruction without A. Cut A's power on
 // each of its three steps. Lose all replies and recover without B.
 void PowerCut(int step, Cut cut) {
-  Shop shop;
-  auto b = Voter::Create(shop.moon, shop.b, Ordered);
-  auto c = Voter::Create(shop.moon, shop.c, Ordered);
-  auto d = Voter::Create(shop.moon, shop.d, Ordered);
+  Registry registry;
+  auto b = Voter::Create(registry.book, registry.b, Submitted);
+  auto c = Voter::Create(registry.book, registry.c, Submitted);
+  auto d = Voter::Create(registry.book, registry.d, Submitted);
   const std::array pages{std::get<Report>(b.Prepare(258)), std::get<Report>(c.Prepare(258)),
                          std::get<Report>(d.Prepare(258))};
   const std::array approvals{std::get<Approval>(b.Approve(kSteve, 0, pages)),
@@ -232,20 +232,20 @@ void PowerCut(int step, Cut cut) {
   (void)std::get<Vote>(d.Cast(kSteve, approvals));
 
   {
-    auto a = Voter::Create(shop.moon, shop.a, Ordered);
+    auto a = Voter::Create(registry.book, registry.a, Submitted);
     Fails<PowerLoss>([&] {
       if (step == 1) {
-        shop.a.cut = cut;
+        registry.a.cut = cut;
       }
       (void)std::get<Report>(a.Prepare(258));
 
       if (step == 2) {
-        shop.a.cut = cut;
+        registry.a.cut = cut;
       }
       (void)std::get<Approval>(a.Approve(kSteve, 0, pages));
 
       if (step == 3) {
-        shop.a.cut = cut;
+        registry.a.cut = cut;
       }
       (void)std::get<Vote>(a.Cast(kSteve, approvals));
     });
@@ -255,9 +255,9 @@ void PowerCut(int step, Cut cut) {
 
   const int saved = step - (cut == Cut::kBeforeSave);
   const int signed_steps = step - (cut != Cut::kAfterSign);
-  assert(shop.a.events == std::string("SS3S1S2").substr(0, 1 + saved + signed_steps));
-  shop.a.cut = Cut::kNone;
-  auto a = Voter::Reopen(shop.moon, shop.a, Ordered);
+  assert(registry.a.events == std::string("SS3S1S2").substr(0, 1 + saved + signed_steps));
+  registry.a.cut = Cut::kNone;
+  auto a = Voter::Reopen(registry.book, registry.a, Submitted);
   const auto status = a.GetStatus();
   assert(status.floor == (saved >= 1 ? 258 : 0));
   assert(status.last_approval == (saved >= 2 ? 258 : 0) && status.approval_count == (saved >= 2 ? 1 : 0));
@@ -273,16 +273,16 @@ void PowerCut(int step, Cut cut) {
                          std::get<Vote>(d.Cast(again, acd))};
   const auto receipt = Pack(votes);
   assert(receipt);
-  const auto winner = std::get<VerifiedDecision>(Verify(shop.moon, {*receipt}));
+  const auto winner = std::get<VerifiedDecision>(Verify(registry.book, {*receipt}));
   assert(winner.value() == kSteve.value && winner.round() == 259);
 }
 
 }  // namespace
 
 int main() {
-  read_moon();
+  read_book();
   Ownership();
-  InterruptedOrderCheck();
+  InterruptedProposalCheck();
   Receipt();
 
   for (int step = 1; step <= 3; ++step) {

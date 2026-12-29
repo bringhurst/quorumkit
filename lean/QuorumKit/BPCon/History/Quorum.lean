@@ -5,7 +5,7 @@ import QuorumKit.Foundation.Overlap
 /-!
 # Which voters take part in PCon?
 
-B can sign for both customers. Erase B from ABC and BCD. The two
+B can sign for both applicants. Erase B from ABC and BCD. The two
 remaining lists still meet at C. Only the proof gets to erase names.
 See Lamport, *Byzantizing Paxos by Refinement*, §§3 and 8.
 -/

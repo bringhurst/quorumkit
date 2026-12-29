@@ -54,13 +54,13 @@ quorumkit_bpcon_action quorumkit_bpcon_v2_create(const quorumkit_bpcon_drawing* 
     return QUORUMKIT_BPCON_INVALID_INPUT;
   }
 
-  lean_object* shop;
-  const quorumkit_bpcon_action action = drawing(d, peer, &shop);
+  lean_object* spec;
+  const quorumkit_bpcon_action action = drawing(d, peer, &spec);
   if (action != QUORUMKIT_BPCON_READY) {
     return action;
   }
 
-  lean_object* bytes = quorumkit_lean_bpcon_create(shop, peer);
+  lean_object* bytes = quorumkit_lean_bpcon_create(spec, peer);
   const bool ok = copy_image(bytes, image);
   lean_dec(bytes);
   return ok ? QUORUMKIT_BPCON_READY : QUORUMKIT_BPCON_VOTER_UNAVAILABLE;
@@ -71,13 +71,13 @@ static quorumkit_bpcon_action reopen(quorumkit_bpcon_voter voter, lean_object** 
     return QUORUMKIT_BPCON_INVALID_IMAGE;
   }
 
-  lean_object* shop;
-  const quorumkit_bpcon_action action = drawing(voter.drawing, voter.peer, &shop);
+  lean_object* spec;
+  const quorumkit_bpcon_action action = drawing(voter.drawing, voter.peer, &spec);
   if (action != QUORUMKIT_BPCON_READY) {
     return action;
   }
 
-  lean_object* read = quorumkit_lean_bpcon_open(shop, voter.peer, bpcon_bytes(voter.saved->bytes, voter.saved->size));
+  lean_object* read = quorumkit_lean_bpcon_open(spec, voter.peer, bpcon_bytes(voter.saved->bytes, voter.saved->size));
   if (lean_is_scalar(read)) {
     return QUORUMKIT_BPCON_INVALID_IMAGE;
   }

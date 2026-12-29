@@ -3,7 +3,7 @@
 #include "evidence.h"
 #include "quorumkit/runtime.h"
 
-// How much of a receipt must we trust to find the name? Only the shop
+// How much of a receipt must we trust to find the name? Only the caller
 // knows the expected group and keys. Those lengths fix the offset. Lean
 // rebuilds the body from the trusted drawing and the claimed answer.
 uint8_t quorumkit_lean_bpcon_decision(lean_obj_arg group, uint64_t configuration, lean_obj_arg keys, uint64_t slot,

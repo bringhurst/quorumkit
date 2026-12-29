@@ -12,7 +12,7 @@ See Lamport, *Byzantizing Paxos by Refinement*, §5, BP3c (b′).
 
 open QuorumKit.BPCon
 
-private def shop : Roster := ⟨[0, 1, 2, 3], 1⟩
+private def registry : Roster := ⟨[0, 1, 2, 3], 1⟩
 private def steve : Choice String := ⟨1, "Steve"⟩
 private def shirley : Choice String := ⟨1, "Shirley"⟩
 
@@ -28,7 +28,7 @@ private def canClear (middle : Disk String) (name : String) : Bool := Id.run do
   let some (_, last) := d.prepare 3 2 | return false
 
   let pages : Justification String := ⟨[first, second, last], some 1⟩
-  return pages.check shop 2 name
+  return pages.check registry 2 name
 
 private def lost : Disk String := { c with approvals := [] }
 

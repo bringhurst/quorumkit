@@ -18,13 +18,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.quorumkit.bpcon.RefusalException.Reason;
 import org.quorumkit.machine.Codec;
-import org.quorumkit.shop.MoonVotes;
+import org.quorumkit.registry.CaptionVotes;
 
 @NullMarked
 @EnabledIfSystemProperty(named = "quorumkit.bpcon", matches = "true")
 class VoterTest {
-  private static final Drawing MOON = MoonVotes.drawing();
-  private static final Drawing ONE = new Drawing("moon", 7, List.of(MOON.voters().getFirst()), 3);
+  private static final Drawing BOOK = CaptionVotes.drawing();
+  private static final Drawing ONE = new Drawing("book", 7, List.of(BOOK.voters().getFirst()), 3);
   private static final Verifier<String> NAMES = new Verifier<>(Codec.utf8());
   private static final Proposal STEVE = new Proposal(258, "Steve\0".getBytes(UTF_8));
 
@@ -46,7 +46,7 @@ class VoterTest {
     private boolean incomplete;
 
     Notebook(int peer) {
-      super(MOON.voters().get(peer));
+      super(BOOK.voters().get(peer));
       this.peer = peer;
     }
 
@@ -80,7 +80,7 @@ class VoterTest {
         throw new GeneralSecurityException("Signer offline");
       }
 
-      var signature = MoonVotes.sign(peer, text);
+      var signature = CaptionVotes.sign(peer, text);
       events.append(text[24]);
       Arrays.fill(text, (byte) 0);
       if (cut == Cut.AFTER_SIGN) {
@@ -90,8 +90,8 @@ class VoterTest {
     }
   }
 
-  private static boolean ordered(Drawing drawing, Proposal proposal) {
-    return (drawing.equals(MOON) || drawing.equals(ONE))
+  private static boolean submitted(Drawing drawing, Proposal proposal) {
+    return (drawing.equals(BOOK) || drawing.equals(ONE))
         && Arrays.equals(STEVE.value(), proposal.value());
   }
 
@@ -99,13 +99,13 @@ class VoterTest {
   void missingSecondSignatureStopsTheVoterAfterTheSave() throws Exception {
     var disk = new Notebook(0);
     disk.incomplete = true;
-    try (var voter = Voter.create(ONE, disk, VoterTest::ordered)) {
+    try (var voter = Voter.create(ONE, disk, VoterTest::submitted)) {
       assertThrows(GeneralSecurityException.class, () -> voter.prepare(258));
       assertThrows(IllegalStateException.class, voter::status);
     }
 
     disk.incomplete = false;
-    try (var voter = Voter.reopen(ONE, disk, VoterTest::ordered)) {
+    try (var voter = Voter.reopen(ONE, disk, VoterTest::submitted)) {
       assertEquals(258, voter.status().floor());
       assertThrows(RefusalException.class, () -> voter.prepare(258));
       voter.prepare(259);
@@ -115,10 +115,10 @@ class VoterTest {
   @Test
   void threeVotesMatchTheGoReceipt() throws Exception {
     var disk = new Notebook(0);
-    try (var a = Voter.create(MOON, disk, VoterTest::ordered);
-        var b = Voter.create(MOON, new Notebook(1), VoterTest::ordered);
-        var c = Voter.create(MOON, new Notebook(2), VoterTest::ordered);
-        var d = Voter.create(MOON, new Notebook(3), VoterTest::ordered)) {
+    try (var a = Voter.create(BOOK, disk, VoterTest::submitted);
+        var b = Voter.create(BOOK, new Notebook(1), VoterTest::submitted);
+        var c = Voter.create(BOOK, new Notebook(2), VoterTest::submitted);
+        var d = Voter.create(BOOK, new Notebook(3), VoterTest::submitted)) {
       var first = a.prepare(258);
       var reports = List.of(first, c.prepare(258), d.prepare(258));
       var changed = first.bytes();
@@ -141,25 +141,25 @@ class VoterTest {
       assertEquals(Reason.INVALID_EVIDENCE, bad.reason());
       assertThrows(RefusalException.class, () -> d.cast(STEVE, approvals.reversed()));
 
-      var alice = a.cast(STEVE, approvals);
-      var bo = b.cast(STEVE, approvals);
-      var dee = d.cast(STEVE, approvals);
+      var voteA = a.cast(STEVE, approvals);
+      var voteB = b.cast(STEVE, approvals);
+      var voteD = d.cast(STEVE, approvals);
       assertEquals("SS3S1S2", disk.events.toString());
-      var receipt = Certificate.pack(List.of(alice, bo, dee));
-      var expected = NAMES.verify(MOON, new Certificate(MoonVotes.receipt()));
-      var winner = NAMES.verify(MOON, receipt);
+      var receipt = Certificate.pack(List.of(voteA, voteB, voteD));
+      var expected = NAMES.verify(BOOK, new Certificate(CaptionVotes.receipt()));
+      var winner = NAMES.verify(BOOK, receipt);
       assertEquals(expected.drawing(), winner.drawing());
       assertEquals(expected.round(), winner.round());
       assertEquals(expected.value(), winner.value());
       assertEquals("Steve\0", winner.value());
 
-      var repeated = Certificate.pack(List.of(alice, bo, bo));
-      var failure = assertThrows(VerificationException.class, () -> NAMES.verify(MOON, repeated));
+      var repeated = Certificate.pack(List.of(voteA, voteB, voteB));
+      var failure = assertThrows(VerificationException.class, () -> NAMES.verify(BOOK, repeated));
       assertEquals(VerificationException.Reason.BAD_SIGNERS, failure.reason());
 
-      var mixed = bo.bytes();
+      var mixed = voteB.bytes();
       mixed[0] ^= 1;
-      assertThrows(RefusalException.class, () -> Certificate.pack(List.of(alice, new Vote(mixed))));
+      assertThrows(RefusalException.class, () -> Certificate.pack(List.of(voteA, new Vote(mixed))));
     }
   }
 
@@ -174,7 +174,7 @@ class VoterTest {
 
   private static void restart(int step, Cut cut) throws Exception {
     var disk = new Notebook(0);
-    try (var voter = Voter.create(ONE, disk, VoterTest::ordered)) {
+    try (var voter = Voter.create(ONE, disk, VoterTest::submitted)) {
       Class<? extends Exception> expected =
           switch (cut) {
             case BEFORE_SAVE, AFTER_SAVE -> IOException.class;
@@ -201,7 +201,7 @@ class VoterTest {
     int signed = cut == Cut.AFTER_SIGN ? step : step - 1;
     assertEquals("SS3S1S2".substring(0, 1 + saved + signed), disk.events.toString());
     disk.cut = Cut.NONE;
-    try (var voter = Voter.reopen(ONE, disk, VoterTest::ordered)) {
+    try (var voter = Voter.reopen(ONE, disk, VoterTest::submitted)) {
       var status = voter.status();
       assertEquals(saved >= 1 ? 258 : 0, status.floor());
       assertEquals(saved >= 2 ? 258 : 0, status.lastApproval());
@@ -221,19 +221,20 @@ class VoterTest {
   @Test
   void oneOwnerOneDrawingOneDisk() throws Exception {
     var disk = new Notebook(0);
-    assertThrows(IOException.class, () -> Voter.reopen(ONE, disk, VoterTest::ordered));
+    assertThrows(IOException.class, () -> Voter.reopen(ONE, disk, VoterTest::submitted));
     assertThrows(
         IllegalArgumentException.class,
-        () -> Voter.create(ONE, new Notebook(1), VoterTest::ordered));
+        () -> Voter.create(ONE, new Notebook(1), VoterTest::submitted));
     disk.cut = Cut.AFTER_SAVE;
-    assertThrows(IOException.class, () -> Voter.create(ONE, disk, VoterTest::ordered));
+    assertThrows(IOException.class, () -> Voter.create(ONE, disk, VoterTest::submitted));
     disk.cut = Cut.NONE;
-    assertThrows(IOException.class, () -> Voter.create(ONE, disk, VoterTest::ordered));
-    assertThrows(IllegalStateException.class, () -> Voter.reopen(MOON, disk, VoterTest::ordered));
+    assertThrows(IOException.class, () -> Voter.create(ONE, disk, VoterTest::submitted));
+    assertThrows(IllegalStateException.class, () -> Voter.reopen(BOOK, disk, VoterTest::submitted));
 
-    try (var a = Voter.reopen(ONE, disk, VoterTest::ordered);
+    try (var a = Voter.reopen(ONE, disk, VoterTest::submitted);
         var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-      assertThrows(IllegalStateException.class, () -> Voter.reopen(ONE, disk, VoterTest::ordered));
+      assertThrows(
+          IllegalStateException.class, () -> Voter.reopen(ONE, disk, VoterTest::submitted));
       var wrongThread = workers.submit(a::status);
       var failure = assertThrows(ExecutionException.class, wrongThread::get);
       assertInstanceOf(IllegalStateException.class, failure.getCause());
@@ -254,7 +255,7 @@ class VoterTest {
 
     var image = disk.disk.orElseThrow();
     disk.disk = Optional.of(Arrays.copyOf(image, image.length - 1));
-    assertThrows(IllegalStateException.class, () -> Voter.reopen(ONE, disk, VoterTest::ordered));
+    assertThrows(IllegalStateException.class, () -> Voter.reopen(ONE, disk, VoterTest::submitted));
   }
 
   @Test
@@ -275,7 +276,7 @@ class VoterTest {
       assertEquals("SS3", disk.events.toString());
     }
 
-    try (var voter = Voter.reopen(ONE, disk, VoterTest::ordered)) {
+    try (var voter = Voter.reopen(ONE, disk, VoterTest::submitted)) {
       assertEquals(new Voter.Status(258, 0, 0, 0), voter.status());
     }
   }
@@ -316,7 +317,7 @@ class VoterTest {
     var receipt = Certificate.pack(Collections.nCopies(64, vote));
     assertEquals(221363, receipt.bytes().length);
     assertEquals(64, receipt.bytes()[0]);
-    assertThrows(VerificationException.class, () -> NAMES.verify(MOON, receipt));
+    assertThrows(VerificationException.class, () -> NAMES.verify(BOOK, receipt));
   }
 
   @Test

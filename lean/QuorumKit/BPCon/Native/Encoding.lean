@@ -4,7 +4,7 @@ import QuorumKit.Foundation.BigEndian
 /-!
 # What did A sign?
 
-A approved Steve and later voted for Shirley. A cashier hands us three
+A approved Steve and later voted for Shirley. A coordinator hands us three
 signed votes for the same drawing. Could those bytes mean a vote for Steve?
 Rebuild the signed text from the drawing we trust and the proposed answer.
 
@@ -87,7 +87,7 @@ zeros. Give each name its own length so the reader knows where to stop.
 -/
 
 /-- A 1b carries the vote and all the approvals on disk at promise time.
-A shop can admit up to sixteen different names in this profile. -/
+A drawing can admit up to sixteen different names in this profile. -/
 structure Answer where
   drawing : Drawing
   row : Report ByteArray

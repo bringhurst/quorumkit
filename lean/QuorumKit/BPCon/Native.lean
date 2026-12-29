@@ -1,9 +1,9 @@
 import QuorumKit.BPCon.Native.Save
 
 /-!
-# Which names can Ada take home?
+# Which names can Alice take home?
 
-Three approvals let a voter cast one vote. Ada still needs three
+Three approvals let a voter cast one vote. Alice still needs three
 votes. Ask for the exact bytes the host authenticated. See Lamport,
 *Byzantizing Paxos by Refinement*, §§5 and 6.1.
 -/

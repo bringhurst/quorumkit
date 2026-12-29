@@ -2,9 +2,9 @@ import QuorumKit.BPCon.Native
 import QuorumKit.BPCon.History.Consensus
 
 /-!
-# Can Bo use Ada's signatures in the next drawing?
+# Can Bob use Alice's signatures in the next drawing?
 
-Let the cashier choose the group, fingerprints, ballot and name it claims
+Let the coordinator choose the group, fingerprints, ballot and name it claims
 A signed. If those bytes also pass our check for this drawing, every
 field must agree. Use that fact to turn a list of signatures into the
 votes the learner needs in *Byzantizing Paxos by Refinement*, §6.1.

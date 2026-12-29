@@ -14,9 +14,9 @@
 #include <utility>
 #include <vector>
 
-namespace moon {
+namespace caption {
 
-// Can B's signature make a single honest vote look like a sale? Keep
+// Can B's signature turn one honest vote into a decision? Keep
 // the whole history, even after a newer ballot replaces the vote on
 // disk. Rebuild every byte from the test's own view of the drawing.
 // See Byzantizing Paxos by Refinement, sections 5 and 6.1.
@@ -120,9 +120,9 @@ class History {
   }
 
   // The experiment starts with a blank prepare and has only two
-  // ballots. The only positive prior ballot the cashier can cite is 1.
-  bool Allows(const Choice& sale, uint64_t prior, const std::vector<Page>& pages) const {
-    if (prior >= sale.round || sale.round > 2 || (sale.name != "Steve" && sale.name != "Shirley")) {
+  // ballots. The only positive prior ballot the coordinator can cite is 1.
+  bool Allows(const Choice& choice, uint64_t prior, const std::vector<Page>& pages) const {
+    if (prior >= choice.round || choice.round > 2 || (choice.name != "Steve" && choice.name != "Shirley")) {
       return false;
     }
 
@@ -133,24 +133,24 @@ class History {
     for (const auto& page : pages) {
       const Peer p = page.signature.signer;
       const auto& row = page.book;
-      if (!seen.insert(p).second || row.floor != sale.round || page.text != Report(p, row) ||
+      if (!seen.insert(p).second || row.floor != choice.round || page.text != Report(p, row) ||
           !Authentic(page.text, page.signature)) {
         return false;
       }
 
-      if (row.vote && (row.vote->round != 1 || sale.round != 2)) {
+      if (row.vote && (row.vote->round != 1 || choice.round != 2)) {
         return false;
       }
       blank += !row.vote;
-      fits += !row.vote || row.vote->name == sale.name;
+      fits += !row.vote || row.vote->name == choice.name;
 
       std::set<std::string> names;
       for (const auto& approval : row.approvals) {
-        if (approval.round != 1 || sale.round != 2 || !names.insert(approval.name).second) {
+        if (approval.round != 1 || choice.round != 2 || !names.insert(approval.name).second) {
           return false;
         }
       }
-      backs += names.contains(sale.name);
+      backs += names.contains(choice.name);
     }
     return prior == 0 ? blank >= 3 : fits >= 3 && backs >= 2;
   }
@@ -191,7 +191,7 @@ class History {
   }
 
   std::string Header(uint8_t kind, uint64_t round) const {
-    return "QuorumKit/BPCon/2/voter/" + Number(kind, 1) + Number(4, 1) + "moon" + Number(7, 8) + Number(4, 1) +
+    return "QuorumKit/BPCon/2/voter/" + Number(kind, 1) + Number(4, 1) + "book" + Number(7, 8) + Number(4, 1) +
            labels_ + Number(3, 8) + Number(round, 8);
   }
 
@@ -215,4 +215,4 @@ class History {
   bool regressed_ = false;
 };
 
-}  // namespace moon
+}  // namespace caption

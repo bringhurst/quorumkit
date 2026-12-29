@@ -8,9 +8,9 @@
 extern "C" {
 #endif
 
-// A, B and D signed for Steve. Can Bo use those signatures on Mars?
-// Take the expected drawing from the shop's trusted records. Only the
-// receipt comes from the cashier. See Byzantizing Paxos by Refinement,
+// A, B and D signed for Steve. Can Bob reuse those signatures on a postcard?
+// Take the expected drawing from the Registry's trusted records. Only the
+// receipt comes from the clerk. See Byzantizing Paxos by Refinement,
 // sections 5 and 6.1, for the rule for learning a decision from votes.
 #define QUORUMKIT_BPCON_MAX_VOTERS 64
 #define QUORUMKIT_BPCON_MAX_GROUP 255
@@ -151,7 +151,7 @@ quorumkit_bpcon_action quorumkit_bpcon_v2_reopen(quorumkit_bpcon_voter voter, qu
 quorumkit_bpcon_action quorumkit_bpcon_v2_prepare(quorumkit_bpcon_voter voter, uint64_t round,
                                                   quorumkit_bpcon_save* save);
 
-// Authenticate the customer proposal before calling. Pass zero for
+// Authenticate the application proposal before calling. Pass zero for
 // prior to ask for blank votes or a positive prior ballot for BP3c.
 // A successful call stages a 2av approval.
 quorumkit_bpcon_action quorumkit_bpcon_v2_approve(quorumkit_bpcon_voter voter, quorumkit_bpcon_proposal proposal,
