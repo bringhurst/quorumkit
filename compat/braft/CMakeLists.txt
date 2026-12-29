@@ -444,6 +444,10 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   endif()
 
   if(TARGET quorumkit_braft_cpp_node_test AND QUORUMKIT_BRAFT_PROTO_DIR)
+    add_test(NAME quorumkit-first-voter-handoff
+      COMMAND quorumkit_stock_braft first-voter-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
+    set_tests_properties(quorumkit-first-voter-handoff PROPERTIES LABELS interop TIMEOUT 60)
+
     add_test(NAME quorumkit-bootstrap-handoff
       COMMAND quorumkit_stock_braft bootstrap-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
     add_test(NAME quorumkit-stock-snapshot-copy

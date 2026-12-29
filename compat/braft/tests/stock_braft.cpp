@@ -1,3 +1,4 @@
+#include "first_voter.hpp"
 #include "stock_fixture.hpp"
 
 namespace stock_test {
@@ -466,6 +467,25 @@ int main(int argc, char** argv) {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
+    if (argc == 5 && std::string_view(argv[1]) == "first-voter") {
+      const braft::PeerId peer(argv[3]);
+      StockServer server(peer.addr);
+      quorumkit::braft::test::FirstVoter{}.Run(argv[2], peer, std::string_view(argv[4]) == "create");
+      return 0;
+    }
+
+    if (argc == 3 && std::string_view(argv[1]) == "first-voter-handoff") {
+      for (auto writer : {argv[0], argv[2]}) {
+        for (auto reader : {argv[0], argv[2]}) {
+          TempDirectory root;
+          const auto peer = StockServer{}.Peer().to_string();
+          RunChild(writer, {"first-voter", root.Path().string(), peer, "create"});
+          RunChild(reader, {"first-voter", root.Path().string(), peer, "reopen"});
+        }
+      }
+      return 0;
+    }
+
     if (argc == 3 && std::string_view(argv[1]) == "cli-client") {
       StockCliClient(argv[2]);
       StockCliReset(argv[2]);

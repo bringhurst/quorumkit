@@ -243,7 +243,8 @@ class NodeImpl final {
                                         .renew_voter_catchup = true,
                                         .voter_catchup_margin = static_cast<uint32_t>(options.catchup_margin),
                                         .max_append_flights = static_cast<std::size_t>(append_flights),
-                                        .max_pending_append_entries = static_cast<std::size_t>(append_entries)};
+                                        .max_pending_append_entries = static_cast<std::size_t>(append_entries),
+                                        .record_initial_voters = true};
 
     compat::LiveReplica::Callbacks callbacks{
         .apply = [this](auto index, const auto& entry) { return ApplyEntry(index, entry); },
@@ -424,7 +425,16 @@ class NodeImpl final {
       return;
     }
 
-    if (!change(*open, static_cast<uint64_t>(status.term), [done](auto error) { Finish(done, ToStatus(error)); })) {
+    const auto complete = [done](std::error_code error) {
+      if (error == std::errc::timed_out) {
+        Finish(done, {ECATCHUP, "Peer failed to catch up"});
+        return;
+      }
+
+      Finish(done, ToStatus(error));
+    };
+
+    if (!change(*open, static_cast<uint64_t>(status.term), complete)) {
       Finish(done, {EBUSY, "Node is stopping or its queue is full"});
     }
   }

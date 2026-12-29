@@ -1,3 +1,4 @@
+#include "first_voter.hpp"
 #include "legacy_fixture.hpp"
 
 namespace legacy_test {
@@ -39,7 +40,7 @@ void ExpireCatchupForOfflinePeer() {
 
   Done add;
   node.add_peer(offline.peer(), &add);
-  assert(add.Result() == ETIMEDOUT);
+  assert(add.Result() == braft::ECATCHUP);
   std::vector<braft::PeerId> voters;
   assert(node.list_peers(&voters).ok() && options.initial_conf.equals(voters));
   assert(Submit(node, "after timeout") == 0);
@@ -517,6 +518,13 @@ void BootstrapReplica(int64_t snapshot_index) {
 
 int main(int argc, char** argv) {
   using namespace legacy_test;
+
+  if (argc == 5 && std::string_view(argv[1]) == "first-voter") {
+    const braft::PeerId peer(argv[3]);
+    Server server({}, peer.addr);
+    quorumkit::braft::test::FirstVoter{}.Run(argv[2], peer, std::string_view(argv[4]) == "create");
+    return 0;
+  }
 
 #ifdef QUORUMKIT_BRAFT_MERGED_META
   if (argc == 2 && std::string_view(argv[1]) == "bootstrap-shared-meta") {

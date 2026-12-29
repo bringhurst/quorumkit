@@ -482,7 +482,7 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
     return NotLeader();
   }
 
-  if (kind != EntryKind::kData && (kind != EntryKind::kNoOp || !payload.empty())) {
+  if (kind != EntryKind::kData && !payload.empty()) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
@@ -494,7 +494,17 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
-  const LogEntryView entry{.term = status.hard_state.term, .kind = kind, .data = payload};
+  LogEntryView entry{.term = status.hard_state.term, .kind = kind, .data = payload};
+  if (kind == EntryKind::kConfiguration) {
+    // The first barrier records the voters that elected us. All changes
+    // to those voters go through AppendConfiguration.
+    if (configuration_index_ != 0 || !voters_.old_peers.empty()) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    entry.voters = voters_.peers;
+  }
+
   if (auto ec = storage_->Validate(entry)) {
     return ec;
   }
@@ -506,6 +516,10 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
 
   if (auto ec = WriteLocal(status.last_log.index, entry)) {
     return ec;
+  }
+
+  if (kind == EntryKind::kConfiguration) {
+    configuration_index_ = next->index;
   }
 
   status.last_log = *next;
