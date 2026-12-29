@@ -74,7 +74,10 @@ class History:
                 token = self.key(key)
                 if self.owners.get(token) != (group, number(generation)):
                     raise ValueError("write without authority")
-                if self.orders.get(number(order)) != (token, bytes.fromhex(value)):
+                if self.orders.get(number(order)) != (
+                    token,
+                    bytes.fromhex(value),
+                ):
                     raise ValueError("wrong sale")
 
                 position = number(path), number(offset)
@@ -96,7 +99,10 @@ class History:
                 self.issued[number(order)] = position
 
             case ["reply", order, path, offset]:
-                if self.issued.get(number(order)) != (number(path), number(offset)):
+                if self.issued.get(number(order)) != (
+                    number(path),
+                    number(offset),
+                ):
                     raise ValueError("unknown receipt")
 
                 self.replies += 1
@@ -117,7 +123,9 @@ def check(lines: Iterable[str]) -> History:
         try:
             history.step(line)
         except ValueError as error:
-            raise ValueError(f"line {index}: {error}: {line.rstrip()}") from error
+            raise ValueError(
+                f"line {index}: {error}: {line.rstrip()}"
+            ) from error
 
     return history
 

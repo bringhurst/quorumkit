@@ -11,9 +11,7 @@ from pathlib import Path
 
 from search import compare, explore, run
 
-HEADER = (
-    "segment1 17 2 9 24 writer=1 copies=1,2,3 disks=41/41/41 sent=41,42 heard=1,1,1"
-)
+HEADER = "segment1 17 2 9 24 writer=1 copies=1,2,3 disks=41/41/41 sent=41,42 heard=1,1,1"
 
 
 @dataclass(frozen=True)
@@ -53,7 +51,10 @@ def choices(state, early):
     elif "report" not in done:
         saved = state.durable or (state.queued and not early)
         yield take(
-            "report", queued=state.queued and early, durable=saved, reported=saved
+            "report",
+            queued=state.queued and early,
+            durable=saved,
+            reported=saved,
         )
     elif "seal" not in done:
         yield take("seal")
@@ -64,7 +65,9 @@ def choices(state, early):
 def observations(rule, paths):
     requests = [" ".join((rule, *path)) for path in paths]
     answers = run("Segment.lean", requests)
-    return [f"{key} | {value}" for key, value in zip(requests, answers, strict=True)]
+    return [
+        f"{key} | {value}" for key, value in zip(requests, answers, strict=True)
+    ]
 
 
 def check(row):
@@ -177,7 +180,9 @@ def main():
     if args.replay:
         lines = args.replay.read_text(encoding="ascii").splitlines()
         failures = replay(lines)
-        print(f"{len(lines) - 1} observations, {len(failures)} receipts past seal")
+        print(
+            f"{len(lines) - 1} observations, {len(failures)} receipts past seal"
+        )
         return
 
     lines = [HEADER]

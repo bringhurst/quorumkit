@@ -54,7 +54,9 @@ def history(term: int) -> list[bytes]:
 def check_store(root: Path, local: str, entries: list[bytes]) -> int:
     store = root / f"log-{local}" / "quorumkit"
     initial = (
-        struct.pack(">I", 1) + sized(b"a") if local == "a" else struct.pack(">I", 0)
+        struct.pack(">I", 1) + sized(b"a")
+        if local == "a"
+        else struct.pack(">I", 0)
     )
     identity = sized(sized(b"registry") + sized(local.encode()) + initial)
     assert (store / "identity.v1").read_bytes() == identity, local

@@ -21,7 +21,10 @@ class Source:
             return "missing"
         if stream in self.connections:
             return "duplicate"
-        if version >= self.first_version and len(self.connections) >= self.limit:
+        if (
+            version >= self.first_version
+            and len(self.connections) >= self.limit
+        ):
             return "busy"
         return "accept"
 
@@ -45,9 +48,7 @@ def replay(lines):
             if name != owner or values != [str(stream_id)]:
                 raise ValueError(f"line {number}: wrong reply")
             if kind != expected:
-                return (
-                    f"line {number}: {name}/{stream_id} got {kind}, expected {expected}"
-                )
+                return f"line {number}: {name}/{stream_id} got {kind}, expected {expected}"
             if kind == "accept":
                 sources[name].connections[stream_id] = connection
             pending = None
@@ -72,7 +73,9 @@ def replay(lines):
                 version,
                 "present" | "absent" as status,
             ]:
-                answer = source.answer(int(stream), int(version), status == "present")
+                answer = source.answer(
+                    int(stream), int(version), status == "present"
+                )
                 pending = name, int(stream), int(connection), answer
             case "disconnect", [lost]:
                 source.connections = {
