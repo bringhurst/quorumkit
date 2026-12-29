@@ -15,10 +15,10 @@ import org.quorumkit.machine.StateMachine;
 /// Start with one voter. Each addition returns the sum at its own log entry.
 ///
 /// ```
-/// var orderTotal = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
+/// var feeTotal = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
 ///
-/// try (var replica = Raft.inMemory("orders").open(orderTotal)) {
-///   // Each submission returns the total after that batch of orders.
+/// try (var replica = Raft.inMemory("fees").open(feeTotal)) {
+///   // Each submission returns the total after that payment.
 ///   long morningTotal = replica.submit(3L); // 3
 ///   long dailyTotal = replica.submit(2L); // 5
 /// }
@@ -29,15 +29,15 @@ import org.quorumkit.machine.StateMachine;
 ///
 /// ```
 /// var peerConfig =
-///     Raft.group("orders").localPeer("a").directory(dataDirectory).transport(peerTransport);
+///     Raft.group("fees").localPeer("a").directory(dataDirectory).transport(peerTransport);
 ///
 /// // Bootstrap only on the first start. The store remembers later membership changes.
-/// try (var replica = peerConfig.bootstrap("a", "b", "c").open(orderTotal)) {
-///   serveOrders(replica);
+/// try (var replica = peerConfig.bootstrap("a", "b", "c").open(feeTotal)) {
+///   collectFees(replica);
 /// }
 ///
-/// try (var recoveredReplica = peerConfig.open(orderTotal)) {
-///   serveOrders(recoveredReplica);
+/// try (var recoveredReplica = peerConfig.open(feeTotal)) {
+///   collectFees(recoveredReplica);
 /// }
 /// ```
 @NullMarked

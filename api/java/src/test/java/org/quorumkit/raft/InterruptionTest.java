@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Timeout;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 
-/// Stop Ada's call at two points. An encoder still has time to throw the order away. By the time
-/// the till sees it, the club owes a dollar.
+/// Alice requests a certified copy. Interrupt her during encoding and the fund keeps all $100. Try
+/// again as the replica applies the charge. The fund should have $99 left.
 @NullMarked
 @Timeout(15)
 class InterruptionTest {
@@ -46,14 +46,14 @@ class InterruptionTest {
             },
             amounts::decode);
 
-    var till = StateMachine.returningNewState(100L, slow, Long::sum);
-    interrupt(till, pause, InterruptedException.class, 100L);
+    var fund = StateMachine.returningNewState(100L, slow, Long::sum);
+    interrupt(fund, pause, InterruptedException.class, 100L);
   }
 
   @Test
   void collectTheReceiptAfterApplication() throws Exception {
     var pause = new Pause();
-    var till =
+    var fund =
         StateMachine.returningNewState(
             100L,
             Codec.int64(),
@@ -62,49 +62,49 @@ class InterruptionTest {
               return balance + amount;
             });
 
-    interrupt(till, pause, InterruptedWriteException.class, 99L);
+    interrupt(fund, pause, InterruptedWriteException.class, 99L);
   }
 
   private static void interrupt(
-      StateMachine<Long, Long, Long> till,
+      StateMachine<Long, Long, Long> fund,
       Pause pause,
       Class<? extends InterruptedException> expected,
       long balance)
       throws Exception {
     var caller = new CompletableFuture<Thread>();
-    try (var shop = Raft.inMemory("orders").open(till);
+    try (var desk = Raft.inMemory("fees").open(fund);
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var sale =
+      var payment =
           callers.submit(() -> {
             caller.complete(Thread.currentThread());
-            assertThrowsExactly(expected, () -> shop.submit(-1L));
+            assertThrowsExactly(expected, () -> desk.submit(-1L));
             return Thread.currentThread().isInterrupted();
           });
 
       try {
         assertTrue(pause.arrived.await(3, TimeUnit.SECONDS));
         caller.get().interrupt();
-        assertTrue(sale.get());
+        assertTrue(payment.get());
       } finally {
         pause.resume.countDown();
       }
-      assertEquals(balance, shop.readWithQuorum());
+      assertEquals(balance, desk.readWithQuorum());
     }
   }
 
   @Test
-  void anInterruptedCallerNeverQueuesAnOrder() throws Exception {
-    var till = StateMachine.returningNewState(100L, Codec.int64(), Long::sum);
-    try (var shop = Raft.inMemory("orders").open(till);
+  void anInterruptedCallerNeverQueuesAPayment() throws Exception {
+    var fund = StateMachine.returningNewState(100L, Codec.int64(), Long::sum);
+    try (var desk = Raft.inMemory("fees").open(fund);
         var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var sale =
+      var payment =
           callers.submit(() -> {
             Thread.currentThread().interrupt();
-            assertThrowsExactly(InterruptedException.class, () -> shop.submit(-1L));
+            assertThrowsExactly(InterruptedException.class, () -> desk.submit(-1L));
             return Thread.currentThread().isInterrupted();
           });
-      assertTrue(sale.get());
-      assertEquals(100L, shop.readWithQuorum());
+      assertTrue(payment.get());
+      assertEquals(100L, desk.readWithQuorum());
     }
   }
 }

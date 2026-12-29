@@ -1,12 +1,11 @@
-/// What should the customer get back?
+/// Alice changes Dave to Steve. Which name goes on her receipt?
 ///
-/// A counter can return its new total with [StateMachine#returningNewState]. If Ada wants the
-/// previous name on her receipt, use [StateMachine#returningCustomResult]. A [Transition] pairs the
-/// state to keep with the result to hand back. A [Codec] turns commands or snapshots into bytes and
-/// back.
+/// [StateMachine#returningNewState] returns Steve. For the previous name, use
+/// [StateMachine#returningCustomResult]. A [Transition] pairs the state to keep with the result to
+/// hand back. A [Codec] turns commands or snapshots into bytes and back.
 ///
-/// The protocol orders the commands. Replay that order from the same initial state and every peer
-/// should print the same receipts.
+/// Each peer replays the same commands from the same initial state. Keep the rule deterministic and
+/// print the receipt in the caller. Otherwise replay can print it a second time.
 @NullMarked
 @DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.UPPER_BOUND)
 package org.quorumkit.machine;

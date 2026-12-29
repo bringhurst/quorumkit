@@ -13,21 +13,21 @@ import org.quorumkit.machine.StateMachine;
 /// the virtual clock through the next timer or packet delivery until the call finishes.
 ///
 /// ```
-/// var orderTotal = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
-/// var crashTest = Simulation.group("orders").voters("a", "b", "c").seed(42);
+/// var feeTotal = StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
+/// var crashTest = Simulation.group("fees").voters("a", "b", "c").seed(42);
 ///
-/// try (var cluster = crashTest.open(orderTotal)) {
+/// try (var cluster = crashTest.open(feeTotal)) {
 ///   var originalLeader = cluster.awaitLeader();
-///   var batchReceipt = originalLeader.submitWithPosition(3L);
+///   var receipt = originalLeader.submitWithPosition(3L);
 ///   cluster.crash(originalLeader);
 ///
-///   // The new leader must know about the batch we acknowledged.
+///   // The new leader must know about the fee Alice paid.
 ///   var newLeader = cluster.awaitLeader();
 ///   IO.println(newLeader.readWithQuorum()); // 3
 ///
-///   // Restart from the same disk and wait for this peer to apply the batch.
+///   // Restart from the same disk and wait for this peer to apply the payment.
 ///   var restartedPeer = cluster.restart(originalLeader.localPeer());
-///   restartedPeer.readAtLeast(batchReceipt.position(), Duration.ofSeconds(2));
+///   restartedPeer.readAtLeast(receipt.position(), Duration.ofSeconds(2));
 /// }
 /// ```
 ///

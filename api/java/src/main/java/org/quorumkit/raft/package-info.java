@@ -4,7 +4,7 @@
 /// replica's event thread. Calling a blocking operation on that replica from a transition,
 /// including `close`, throws [IllegalStateException].
 ///
-/// ## Where does the order go?
+/// ## Where does the command go?
 ///
 /// [Raft] describes one peer. [Raft#open] starts its [Replica]. A [Transport] connects peers.
 /// [Simulation] runs those same replicas with a clock you can advance and links you can cut.
@@ -19,11 +19,11 @@
 /// - [Leadership#readMembership] confirms the applied voters. Save the view with a planned change.
 /// - [Replica#readLocal()] returns the last state this peer published. It can be stale.
 /// - [Replica#readAtLeast] waits for the [CommitPosition] in an [Applied] receipt. The state can
-///   include later orders too.
+///   include later edits too.
 ///
-/// [RejectedException] means the order never entered the log. [NotLeaderException] tells you to
+/// [RejectedException] means the command never entered the log. [NotLeaderException] tells you to
 /// look up the leader again. [RequestTimeoutException] ends a read, a wait or a request that hasn't
-/// started. After [OutcomeUnknownException], the order may already have committed.
+/// started. After [OutcomeUnknownException], the write may already have committed.
 @NullMarked
 @DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.UPPER_BOUND)
 package org.quorumkit.raft;

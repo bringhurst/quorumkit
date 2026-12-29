@@ -12,20 +12,20 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.NullMarked;
 
-/// What happens to orders while the printers wait for an election? Use [Simulation.Plan#openOn] to
+/// What happens to fees while the printers wait for an election? Use [Simulation.Plan#openOn] to
 /// run several Raft groups on one virtual clock. Every wait drives every group's timers and
 /// packets. Each group has its own election and packet delay streams.
 ///
 /// ```
 /// var network = new SimulatedNetwork();
-/// var orders = Simulation.group("orders").voters("a", "b", "c");
+/// var fees = Simulation.group("fees").voters("a", "b", "c");
 /// var receipts = Simulation.group("receipts").voters("a", "b", "c");
 ///
-/// try (var sales = orders.openOn(network, till);
+/// try (var book = fees.openOn(network, feeTotal);
 ///     var printers = receipts.openOn(network, printer)) {
 ///   printers.isolate("b");
 ///   network.advanceTime(Duration.ofSeconds(2));
-///   sales.awaitLeader().submit(order);
+///   book.awaitLeader().submit(3L);
 /// }
 /// ```
 ///

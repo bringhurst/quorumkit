@@ -3,13 +3,15 @@ sidebar_label: 'Java: Change the voters'
 description: Read the applied Raft voters and check a saved approval on the leader. Race two operators in one term.
 ---
 
-# Is Bo's approval still good?
+# Is Bob's approval still good?
 
-The Moon shop runs on A, B and C. Bo gets approval to add E to that
-group. Over lunch Ada adds D, runs a test and takes D out again.
-Bo comes back to the same three voters and the same leader.
+Bob has permission to add a fourth voter to the National Goose Registry.
+The form lists the three voters he consulted, A, B and C, and the one
+he plans to add, E.
 
-What can the leader check to tell that Bo missed two changes?
+While Bob is at lunch, Alice adds D, runs a test and takes D out again.
+Bob comes back to the same three voters and the same leader. Which
+number on his form gives away the two changes he missed?
 
 [Build the Java library](./first-order.md#open-for-business) and save
 this as `Voters.java` in `api/java/`. The simulation runs each voter
@@ -29,20 +31,21 @@ void show(Membership view) {
 
 void main() throws InterruptedException {
   var names =
-      StateMachine.returningNewState("Moon", Codec.utf8(), (oldName, newName) -> newName)
+      StateMachine.returningNewState("Dave", Codec.utf8(), (oldName, newName) -> newName)
           .snapshotsWith(Codec.utf8());
-  var shop = Simulation.group("moon").voters("a", "b", "c").seed(42);
+  var registry = Simulation.group("registry").voters("a", "b", "c").seed(42);
   var wait = Duration.ofSeconds(2);
 
-  try (var group = shop.open(names)) {
+  try (var group = registry.open(names)) {
     var replica = group.awaitLeader();
     var leader = replica.requireLeadership();
-    var bo = leader.readMembership(wait);
-    show(bo);
+    // Keep the exact list and index that Bob took for approval.
+    var bob = leader.readMembership(wait);
+    show(bob);
 
     var d = group.startLearner("d");
-    var ada = leader.readMembership(wait);
-    var added = leader.addVoterIfCurrent("d", ada, wait);
+    var alice = leader.readMembership(wait);
+    var added = leader.addVoterIfCurrent("d", alice, wait);
     IO.println("D through entry " + added.index() + ": " + d.readAtLeast(added, wait));
 
     var four = leader.readMembership(wait);
@@ -58,7 +61,7 @@ void main() throws InterruptedException {
 
     group.startLearner("e");
     try {
-      leader.addVoterIfCurrent("e", bo, wait);
+      leader.addVoterIfCurrent("e", bob, wait);
     } catch (RejectedException refused) {
       IO.println("Check the plan again");
     }
@@ -73,7 +76,7 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 
 ```text
 [a, b, c] in term 1 at index 0
-D through entry 3: Moon
+D through entry 3: Dave
 [a, b, c, d] in term 1 at index 3
 Removed D at entry 5
 [a, b, c] in term 1 at index 5
@@ -85,12 +88,12 @@ Check the plan again
 The initial list starts at zero. The leader writes a no-op at 1 when
 it wins the election. Adding D takes a [joint entry](../raft/changing-voters.md)
 at 2 and a final entry at 3. Removing D takes two more. The leader
-checks Bo's group, term, configuration index and voter IDs as it reserves
-the change. Bo's list still says zero.
+checks Bob's group, term, configuration index and voter IDs as it reserves
+the change. Bob's form still says zero. The leader is at five.
 
-Try adding `leader.submit("Steve")` just before Ada reads `four`. An
-ordinary sale moves `appliedIndex()` and leaves `configurationIndex()`
-alone. Now call `replica.saveSnapshot()` after the sale and try again.
+Try adding `leader.submit("Steve")` just before Alice reads `four`.
+Correcting the file moves `appliedIndex()` and leaves `configurationIndex()`
+alone. Now call `replica.saveSnapshot()` after the edit and try again.
 A [snapshot](./restart.md) that covers the last voter list moves its
 index to the snapshot position.
 
@@ -99,10 +102,10 @@ index to the snapshot position.
 `addVoterIfCurrent` waits for D to catch up and for the leader to apply
 the final list. Its [receipt] names that entry. D can still be waiting
 to hear that entry 3 committed. `d.readAtLeast(added, wait)` waits for
-D to apply it and returns D's local state. A later sale can show up too.
+D to apply it and returns D's local state. A later edit can show up too.
 
-Ada reads the voters again on the same leader handle. The handle checks
-the term. Ada checks for a stable list at entry 3. She passes that view
+Alice reads the voters again on the same leader handle. The handle checks
+the term. Alice checks for a stable list at entry 3. She passes that view
 to `removeVoterIfCurrent` so the leader can check it again when removal
 starts. The second receipt names entry 5.
 
