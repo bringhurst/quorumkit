@@ -50,6 +50,16 @@ private def closedEnd (row : Row 16) (key : Fin 16) : Bool :=
 
 example : closedEnd high 0 ∧ closedEnd low 0 ∧ high ≠ low := by decide
 
+private def uneven : Partition 16 := ⟨3, by decide, by decide⟩
+private def whole : Partition (2^64) := ⟨1, by decide, by decide⟩
+
+example : uneven.arc ⟨0, by decide⟩ = ⟨0, 6⟩ := by decide
+example : uneven.arc ⟨1, by decide⟩ = ⟨6, 11⟩ := by decide
+example : uneven.arc ⟨2, by decide⟩ = ⟨11, 0⟩ := by decide
+example : (whole.arc ⟨0, by decide⟩).width = 2^64 := by
+  rw [Partition.width]
+  simp [whole]
+
 example : (RangeMap.equal 16 [7, 8, 9, 10] 1).isSome := by decide
 example : (RangeMap.equal 16 [7, 8, 9] 1).isNone := by decide
 example : (RangeMap.equal 16 [] 1).isNone := by decide

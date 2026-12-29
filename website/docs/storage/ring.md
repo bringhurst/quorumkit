@@ -67,6 +67,17 @@ changes which host holds a copy. [Rolling a segment](seal.md) starts
 another piece of the same ordered log. A service can do each of these
 on its own.
 
+## How do three groups divide 16 keys?
+
+Give the first group the spare key. The cuts fall at 0, 6, 11 and 16.
+The last cut wraps to zero. With one group the only row is `[0,0)`.
+
+[Partition](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Partition.lean)
+computes a row from its number. Pick any count from one through the number
+of keys. [The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Partition.lean)
+shows that every key has one owner and widths differ by at most one.
+When the size divides evenly, every cut agrees with `RangeMap.equal`.
+
 ## Check a lookup in an existing index
 
 [This C++ index](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/sharding/lookup.cpp)
