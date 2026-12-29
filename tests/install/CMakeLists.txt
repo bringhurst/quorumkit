@@ -164,7 +164,7 @@ if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   list(APPEND installed_tests installed_bpcon_desk)
 
   foreach(name voter c cpp desk)
-    target_compile_definitions(installed_bpcon_${name} PRIVATE MOON_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../c/bpcon")
+    target_compile_definitions(installed_bpcon_${name} PRIVATE CAPTION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../c/bpcon")
   endforeach()
 endif()
 

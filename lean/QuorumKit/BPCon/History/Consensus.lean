@@ -2,9 +2,9 @@ import QuorumKit.BPCon.History.Refinement
 import QuorumKit.Specification.Consensus
 
 /-!
-# Can Ada and Bo trust different signers?
+# Can Alice and Bob trust different signers?
 
-Ada sees ABD in ballot one. Bo sees ACD in ballot two. Even a faulty
+Alice sees ABD in ballot one. Bob sees ACD in ballot two. Even a faulty
 B can appear on a receipt. Apply the one-drawing contract to the names
 learned from those votes. See *Byzantizing Paxos by Refinement*, §8.
 -/

@@ -49,7 +49,7 @@ proof connects its rules to the caller's contract.
   `tests/simulation/byzantine/` models a signer who can lie. Keep its
   evidence and recovery rules separate from the crash protocols.
   Run `byzantine_drawing` to race two BPCon ballots with one liar.
-  Check the shortest double sales after counting one page twice and
+  Check the shortest runs with two winners after counting one page twice and
   forgetting a promise. `CheckReports` tries every story B can tell.
   `bpcon_replay` runs both schedules against the C voters. Keep
   `byzantine/history.hpp` independent of the driver. Count possible
@@ -95,7 +95,7 @@ proof connects its rules to the caller's contract.
   `QUORUMKIT_BUILD_BPCON=ON ./test.sh` adds the `BPConNative` archive
   and OpenSSL to the C library. Keep the crash protocols independent.
   `api/c/src/bpcon/voter.c` checks signed pages and approvals before asking
-  Lean for the next save. Run `bpcon_voter` to recover the Moon drawing
+  Lean for the next save. Run `bpcon_voter` to recover the cover drawing
   with B offline. Run `bpcon_full` to fill voter 63's approval column.
   `api/c/src/bpcon/signatures.c` checks both signatures and builds the
   roster fingerprints. `verify.c` checks all the votes. `bpcon_c` reads
@@ -111,8 +111,8 @@ proof connects its rules to the caller's contract.
   `org.quorumkit.bpcon.Verifier` calls that check through `api/java/native/bpcon/`
   before decoding a name. Keep the codec outside the downcall. Compare the
   JDK and Go signatures in `VerifierTest`. `bpcon.Client` asks each
-  cashier for a receipt under one deadline. Check each reply with the
-  same verifier. `ClientTest` leaves one cashier silent and passes the
+  desk for a receipt under one deadline. Check each reply with the
+  same verifier. `ClientTest` leaves one desk silent and passes the
   good receipt over a loopback socket. `api/java/native/bpcon/voter.cpp`
   returns the image and text from C. Keep the order check, disk write
   and both signatures in Java. `bpcon.VoterTest` checks the Go receipt
@@ -642,7 +642,7 @@ per route. Verify both names, group and call on the stream. Run
 `tests/interop/transport.py` checks the wire bytes with an OpenSSL client.
 Check `installed_transport_abi` after moving the SDK.
 
-Ada checks her receipt offline. BPCon requires **both** Ed25519 and
+Alice checks her receipt offline. BPCon requires **both** Ed25519 and
 [ML-DSA-65][signatures]. Bind both keys to one voter and
 check both signatures on the same versioned statement, including the
 roster, message kind and voter. Reject either key repeated across seats,
@@ -650,7 +650,7 @@ a missing or invalid signature, an old format or an unavailable provider.
 Test each refusal and check the same fixtures across languages.
 
 Run `go run fixture.go` in `tests/c/bpcon/` with Go 1.27 or later to
-rebuild `moon.keys` and `moon.votes`. Check the ordered SHA3-512 key
+rebuild `caption.keys`, `caption.votes` and `fixture.h`. Check the ordered SHA3-512 key
 fingerprints and both signatures in `bpcon_pair` with OpenSSL 3.5 or
 later and in `SignaturePairTest` with JDK 25. `bpcon_c` must reject
 the single-signature receipt in `fixture.h`.

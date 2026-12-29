@@ -231,7 +231,7 @@ main() {
   check ring Drawing
   if enabled BPCON; then
     check verify Check
-    check notebook Notebook "${WORK_DIR}/shop"
+    check notebook Notebook "${WORK_DIR}/caption"
   fi
 
   check checkout CounterSale

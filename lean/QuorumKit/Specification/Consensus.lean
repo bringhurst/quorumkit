@@ -1,8 +1,8 @@
 /-!
-# What can two customers learn from one drawing?
+# What can two applicants learn from one drawing?
 
-Ada hears the winner in ballot one. Bo hears it from another cashier
-in ballot four. The receipts can carry different evidence. The name
+Alice hears the winner in ballot one. Bob hears it from a second desk
+in ballot four. The receipts can list different voters. The name
 must agree and someone must have proposed it for this drawing.
 
 See Lamport, *Paxos Made Simple*, §2.1 and *Byzantizing Paxos by
@@ -27,16 +27,16 @@ structure Consensus (proposed : α → Prop) (observed : List (Decision ι α)) 
   origin : ∀ d ∈ observed, proposed d.value
   agreement : ∀ a ∈ observed, ∀ b ∈ observed, a.value = b.value
 
-/-- A shop that admits only authorized proposals gets an authorized
-winner. The shop defines what the customer is allowed to propose. -/
+/-- Admit only authorized proposals and every winner has
+authorization. The application decides which proposals to admit. -/
 theorem Consensus.validity {proposed valid : α → Prop} {observed : List (Decision ι α)}
     (safe : Consensus proposed observed) (admission : ∀ value, proposed value → valid value)
     {d : Decision ι α} (heard : d ∈ observed) : valid d.value :=
   admission _ (safe.origin d heard)
 
-/-- Model the learner's first announcement. The protocol explains what
-counts as evidence. Keep the newest announcement first. An independent
-reader can check the same evidence again without announcing twice. -/
+/-- Model the learner's first announcement. The protocol explains
+which votes count. Keep the newest announcement first. Read the votes
+as often as needed. A second reading makes no new announcement. -/
 inductive Announcements (evidence : α → Prop) : List (Decision ι α) → Prop where
   | empty : Announcements evidence []
   | tell {prior} (before : Announcements evidence prior) (learner : ι) (value : α)

@@ -17,7 +17,7 @@ static void drawing(uint8_t voters, size_t size, uint8_t kind) {
   for (uint8_t i = 0; i < voters; ++i) {
     private_keys[i] = test_signer(i, keys[i].bytes);
   }
-  const quorumkit_bpcon_drawing shop = {group, sizeof(group), UINT64_MAX, keys, voters, UINT64_MAX};
+  const quorumkit_bpcon_drawing registry = {group, sizeof(group), UINT64_MAX, keys, voters, UINT64_MAX};
 
   uint8_t receipt[QUORUMKIT_BPCON_MAX_CERTIFICATE];
   receipt[0] = voters;
@@ -58,7 +58,7 @@ static void drawing(uint8_t voters, size_t size, uint8_t kind) {
 
   const quorumkit_bpcon_certificate certificate = {receipt, (size_t)(pair - receipt)};
   quorumkit_bpcon_decision decision;
-  const quorumkit_bpcon_result result = quorumkit_bpcon_v2_verify(&shop, certificate, &decision);
+  const quorumkit_bpcon_result result = quorumkit_bpcon_v2_verify(&registry, certificate, &decision);
   if (kind == 1) {
     assert(result == QUORUMKIT_BPCON_WRONG_STATEMENT);
     return;
@@ -71,10 +71,10 @@ static void drawing(uint8_t voters, size_t size, uint8_t kind) {
 
     // Voter 63 signed beyond the quorum. Check both signatures anyway.
     pair[-1] ^= 1;
-    assert(quorumkit_bpcon_v2_verify(&shop, certificate, &decision) == QUORUMKIT_BPCON_BAD_SIGNATURE);
+    assert(quorumkit_bpcon_v2_verify(&registry, certificate, &decision) == QUORUMKIT_BPCON_BAD_SIGNATURE);
     pair[-1] ^= 1;
     pair[-kMlSignature - 1] ^= 1;
-    assert(quorumkit_bpcon_v2_verify(&shop, certificate, &decision) == QUORUMKIT_BPCON_BAD_SIGNATURE);
+    assert(quorumkit_bpcon_v2_verify(&registry, certificate, &decision) == QUORUMKIT_BPCON_BAD_SIGNATURE);
   }
 }
 

@@ -8,7 +8,7 @@
 
 namespace {
 
-// A and C approve Steve. B signs anything. Can a cashier get three
+// A and C approve Steve. B signs anything. Can a coordinator get three
 // votes for Shirley before D hears about Steve? Let a second prepare
 // interrupt any save. See Byzantizing Paxos by Refinement, sections 5-6.
 using Signers = unsigned;
@@ -46,7 +46,7 @@ struct State {
 
 enum class Fault { kNone, kRepeatB, kForgetPromise };
 
-// The second cashier can carry any subset of the signed pages. Each
+// The second coordinator can carry any subset of the signed pages. Each
 // recipient can hear a different story from B. Keep one proof for each
 // enabled name. The proof itself never enters a voter's next report.
 std::string Permission(const State& state, unsigned name, Fault fault) {
@@ -175,7 +175,7 @@ class Drawing {
       }
     }
 
-    // In a broken run, continue until both customers actually get a
+    // In a broken run, continue until both applicants actually get a
     // receipt. In the good run check even the votes nobody delivered.
     if (fault_ == Fault::kNone && possible == 3) {
       return "two sets of votes can settle the drawing";
@@ -184,7 +184,7 @@ class Drawing {
       return "receipt without two honest votes";
     }
     if (state.receipts == 3) {
-      return "two customers learned different winners";
+      return "two applicants learned different winners";
     }
     return {};
   }
@@ -235,7 +235,7 @@ class Drawing {
           Relay(ballot.voted[name], [&](Signers from) {
             auto next = state;
             next.receipts |= 1u << name;
-            emit(std::string(name == 0 ? "Ada" : "Bo") + " learns " + choice + " from " + Names(from), next);
+            emit(std::string(name == 0 ? "Alice" : "Bob") + " learns " + choice + " from " + Names(from), next);
           });
         }
       }
@@ -259,10 +259,10 @@ int main() {
   const auto repeated = Explore(State{}, Drawing(Fault::kRepeatB), 200000);
   repeated.Print("repeat B");
   assert(repeated.cutoffs == 0 && repeated.path.size() == 11);
-  assert(repeated.failure == "two customers learned different winners");
+  assert(repeated.failure == "two applicants learned different winners");
 
   const auto lost = Explore(State{}, Drawing(Fault::kForgetPromise), 200000);
   lost.Print("lost promise");
   assert(lost.cutoffs == 0 && lost.path.size() == 12);
-  assert(lost.failure == "two customers learned different winners");
+  assert(lost.failure == "two applicants learned different winners");
 }

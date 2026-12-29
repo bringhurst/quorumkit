@@ -16,7 +16,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.HexFormat;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
-import org.quorumkit.shop.MoonKeys;
+import org.quorumkit.registry.CaptionKeys;
 
 @NullMarked
 class SignaturePairTest {
@@ -24,12 +24,12 @@ class SignaturePairTest {
   // and then sign the same text with the JDK. ML-DSA can use fresh randomness for each signature.
   @Test
   void eachSeatHasTwoKeys() throws GeneralSecurityException {
-    var receipt = ByteBuffer.wrap(MoonKeys.votes());
+    var receipt = ByteBuffer.wrap(CaptionKeys.votes());
     assertEquals(3, receipt.get());
     var text = new byte[51 + 4 + 4 * 64 + 6 + 1];
     receipt.get(text, 0, text.length - 1);
 
-    var roster = ByteBuffer.wrap(MoonKeys.roster());
+    var roster = ByteBuffer.wrap(CaptionKeys.roster());
     var fingerprint = MessageDigest.getInstance("SHA3-512");
     for (int seat = 0; seat < 4; seat++) {
       var ed = new byte[32];
@@ -53,7 +53,7 @@ class SignaturePairTest {
       check(
           Signature.getInstance("Ed25519"),
           key(KeyFactory.getInstance("Ed25519"), "302a300506032b6570032100", ed),
-          MoonKeys.ed25519(seat),
+          CaptionKeys.ed25519(seat),
           text,
           first);
       check(
@@ -62,7 +62,7 @@ class SignaturePairTest {
               KeyFactory.getInstance("ML-DSA-65"),
               "308207b2300b0609608648016503040312038207a100",
               ml),
-          MoonKeys.mlDsa65(seat),
+          CaptionKeys.mlDsa65(seat),
           text,
           second);
     }

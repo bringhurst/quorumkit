@@ -25,42 +25,42 @@ static_assert(!std::is_default_constructible_v<VerifiedDecision>);
 static_assert(!std::is_constructible_v<VerifiedDecision, Drawing, uint64_t, std::string>);
 static_assert(!std::is_convertible_v<Certificate, VerifiedDecision>);
 
-Drawing Moon() {
-  Drawing shop{"moon", 7, {}, 3};
+Drawing Cover() {
+  Drawing registry{"book", 7, {}, 3};
   for (unsigned i = 0; i < 4; ++i) {
     PublicKey key;
     std::copy_n(kRoster[i], key.size(), key.begin());
-    shop.voters.push_back(key);
+    registry.voters.push_back(key);
   }
-  return shop;
+  return registry;
 }
 
 // Destroy both inputs before the caller inspects the result.
 VerifiedDecision TakeHome() {
-  auto shop = Moon();
+  auto registry = Cover();
   auto copy = std::to_array(kVotes);
-  auto answer = Verify(shop, Certificate{copy});
-  shop.group.clear();
-  shop.voters.clear();
+  auto answer = Verify(registry, Certificate{copy});
+  registry.group.clear();
+  registry.voters.clear();
   copy.fill(0);
   return std::get<VerifiedDecision>(answer);
 }
 
 void WrongDrawing() {
   const Certificate receipt{kVotes};
-  auto other = Moon();
-  other.group = "mars";
+  auto other = Cover();
+  other.group = "card";
   assert(std::get<Rejection>(Verify(other, receipt)) == Rejection::kWrongStatement);
 
-  other = Moon();
+  other = Cover();
   ++other.slot;
   assert(std::get<Rejection>(Verify(other, receipt)) == Rejection::kWrongStatement);
 
-  other = Moon();
+  other = Cover();
   ++other.configuration;
   assert(std::get<Rejection>(Verify(other, receipt)) == Rejection::kWrongStatement);
 
-  other = Moon();
+  other = Cover();
   std::swap(other.voters[0], other.voters[1]);
   assert(std::get<Rejection>(Verify(other, receipt)) == Rejection::kWrongStatement);
   other.voters[0] = other.voters[1];
@@ -71,23 +71,23 @@ void WrongDrawing() {
 
 void WrongReceipt() {
   auto copy = std::to_array(kVotes);
-  const auto moon = Moon();
-  assert(std::get<Rejection>(Verify(moon, {})) == Rejection::kMalformed);
+  const auto book = Cover();
+  assert(std::get<Rejection>(Verify(book, {})) == Rejection::kMalformed);
 
   copy.back() ^= 1;
-  assert(std::get<Rejection>(Verify(moon, {copy})) == Rejection::kBadSignature);
+  assert(std::get<Rejection>(Verify(book, {copy})) == Rejection::kBadSignature);
   copy[copy.size() - 1 - quorumkit::bpcon::Signature{}.size()] = 1;
-  assert(std::get<Rejection>(Verify(moon, {copy})) == Rejection::kBadSigners);
+  assert(std::get<Rejection>(Verify(book, {copy})) == Rejection::kBadSigners);
 }
 
 }  // namespace
 
 int main() {
-  read_moon();
-  auto ada = TakeHome();
-  const auto winner = std::move(ada);
-  assert(winner.drawing() == Moon());
-  assert(ada.drawing() == winner.drawing() && ada.value() == winner.value());
+  read_book();
+  auto alice = TakeHome();
+  const auto winner = std::move(alice);
+  assert(winner.drawing() == Cover());
+  assert(alice.drawing() == winner.drawing() && alice.value() == winner.value());
   assert(winner.round() == 258 && winner.value() == std::string("Steve\0", 6));
   std::cout << winner.drawing().group << " slot " << winner.drawing().slot << ": " << winner.value().size()
             << " verified bytes\n";

@@ -9,7 +9,7 @@ import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.quorumkit.internal.NativeHandle;
-import org.quorumkit.shop.MoonVotes;
+import org.quorumkit.registry.CaptionVotes;
 
 @NullMarked
 @EnabledIfSystemProperty(named = "quorumkit.bpcon", matches = "true")
@@ -18,7 +18,7 @@ class BridgeTest {
   // reject the request before giving Java anything to sign.
   @Test
   void theBridgeNeedsTheWholeBallot() {
-    var header = MoonVotes.drawing().header();
+    var header = CaptionVotes.drawing().header();
     var create = ByteBuffer.allocate(2 + header.length).put((byte) 0).put(header).put((byte) 3);
     var image = NativeHandle.voterAction(create.flip(), 1 + Identity.MAX_IMAGE_BYTES);
     assertEquals(0, image.get());

@@ -7,7 +7,7 @@ A reports one vote for Steve. C reports one approval for Steve. The
 lists of names and ballot numbers match. Try reading A's page as C's,
 then try passing it to a learner. Each use needs a different signature.
 
-Check the transferable evidence for 1c and 2b in Lamport, *Byzantizing
+Check the signed statements for 1c and 2b in Lamport, *Byzantizing
 Paxos by Refinement*, §§5 and 6.1. An honest key can sign any of the
 three kinds of message. Only its owner knows the disk behind the bytes.
 -/
@@ -112,13 +112,13 @@ theorem Pages.reports {proof : Justification ByteArray} (checked : Pages view w 
   | statement s sender statement _ =>
     exact False.elim (differentKinds valid statement (bytes.trans (List.append_inj' eq rfl).1))
 
-/-- Anyone may relay the pages. An honest recipient checks the customer,
+/-- Anyone may relay the pages. An honest recipient checks the applicant,
 the signatures and the rule for carrying a name to this ballot. -/
 theorem permit {input : ByteArray → Prop} {r : Permission ByteArray}
-    (customer : input r.choice.name)
+    (applicant : input r.choice.name)
     (pages : Pages view w r.proof)
     (checked : r.proof.check d.roster r.choice.ballot r.choice.name = true) :
     Step view input w { w with cleared := r :: w.cleared } :=
-  .permit r customer pages.reports checked
+  .permit r applicant pages.reports checked
 
 end QuorumKit.BPCon.History

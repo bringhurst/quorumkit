@@ -1,11 +1,11 @@
 /// Who signed the winning name? Check an untrusted [Certificate] against the [Drawing] you entered.
-/// Use [Verifier] offline with the same keys a live customer would use. See Lamport, *Byzantizing
+/// Use [Verifier] offline with the same keys a live caller would use. See Lamport, *Byzantizing
 /// Paxos by Refinement*, sections 5 and 6.1.
 ///
 /// Each drawing has 3f + 1 fixed voters. At most f identities may lie throughout the drawing. An
-/// honest voter protects its key and saves its vote before signing. Use the customer's trusted
+/// honest voter protects its key and saves its vote before signing. Use the caller's trusted
 /// drawing and enroll distinct Ed25519 and ML-DSA-65 keys per voter. A decision says who won.
-/// Charging the customer needs a separate receipt from the till.
+/// Printing the caption needs a separate check at the press.
 @NullMarked
 @DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.UPPER_BOUND)
 package org.quorumkit.bpcon;

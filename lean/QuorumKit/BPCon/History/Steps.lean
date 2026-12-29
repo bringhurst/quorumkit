@@ -2,14 +2,14 @@ import QuorumKit.BPCon.History.Certificate
 import QuorumKit.BPCon.History.Justification
 
 /-!
-# Which steps can a dishonest cashier take?
+# Which steps can a dishonest coordinator take?
 
 Send a 1a for any ballot. Send two 1c messages with the same blank
 pages. B can add a made-up report or sign both names. Which steps
 still need an honest voter to make a new entry on disk?
 
-Model one drawing with fixed identities. Give the cashier every choice
-of message. Require transferable evidence for each honest signature,
+Model one drawing with fixed identities. Give the coordinator every choice
+of message. Let each recipient check who signed each page,
 as in Lamport, *Byzantizing Paxos by Refinement*, §§5 and 6.1.
 -/
 
@@ -46,7 +46,7 @@ def Saved (w : World α) [DecidableEq α] (group : Roster) : Prop :=
 end World
 
 /-- An honest 1b must have left that signer's disk. A faulty voter can
-sign any page, send different pages to different cashiers or stay silent. -/
+sign any page, send different pages to different coordinators or stay silent. -/
 def View.Reports (view : View group) (w : World α) (proof : Justification α) : Prop :=
   ∀ row ∈ proof.reports, view.faulty row.peer = false → row ∈ (w.books row.peer).reports
 
@@ -60,7 +60,7 @@ inductive Step (view : View group) (input : α → Prop) (w : World α) : World 
   | promise (p : Peer) (b : Ballot) (disk row) (honest : view.faulty p = false)
       (asked : b ∈ w.requests) (save : (w.books p).disk.prepare p b = some (disk, row)) :
       Step view input w (w.promise p disk row)
-  | permit (request : Permission α) (customer : input request.choice.name)
+  | permit (request : Permission α) (applicant : input request.choice.name)
       (signed : view.Reports w request.proof)
       (checked : request.proof.check group request.choice.ballot request.choice.name = true) :
       Step view input w { w with cleared := request :: w.cleared }

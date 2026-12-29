@@ -2,8 +2,8 @@ package org.quorumkit.bpcon;
 
 import org.jspecify.annotations.NullMarked;
 
-/// A name to put to a vote in one ballot. The voter checks the exact bytes against the shop's
-/// customer orders before approving the proposal.
+/// A name to put to a vote in one ballot. The voter checks the exact bytes against the list of
+/// proposals the application authenticated.
 @NullMarked
 public final class Proposal {
   private final long round;

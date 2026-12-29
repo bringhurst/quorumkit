@@ -4,21 +4,21 @@ import QuorumKit.BPCon.History.Justification
 # Which notebook do we need?
 
 A reports Steve at ballot two. B and C report no vote. D voted later.
-Can D's notebook help even though the cashier uses ABC for the vote
+Can D's notebook help even though the coordinator uses ABC for the vote
 check? Try losing D's page, then bring it back with a later approval.
 -/
 
 namespace HistoryTests.Justification
 open QuorumKit.BPCon
 
-private def shop : Roster := ⟨[0, 1, 2, 3], 1⟩
-private def view : History.View shop := ⟨by decide, (· == 1), by decide⟩
+private def registry : Roster := ⟨[0, 1, 2, 3], 1⟩
+private def view : History.View registry := ⟨by decide, (· == 1), by decide⟩
 
-example : shop.quorum [0, 1, 2] = true := by decide
-example : shop.quorum [0, 1, 1] = false := by decide
-example : shop.quorum [0, 1, 2, 4] = false := by decide
-example : shop.witnesses [0, 1] = true := by decide
-example : shop.witnesses [1, 1] = false := by decide
+example : registry.quorum [0, 1, 2] = true := by decide
+example : registry.quorum [0, 1, 1] = false := by decide
+example : registry.quorum [0, 1, 2, 4] = false := by decide
+example : registry.witnesses [0, 1] = true := by decide
+example : registry.witnesses [1, 1] = false := by decide
 example : (Roster.mk [0, 1, 2] 1).valid = false := by decide
 example : (Roster.mk [0, 1, 2, 2] 1).valid = false := by decide
 
@@ -35,7 +35,7 @@ private def d : Report String := ⟨3, 5, some ⟨3, "Steve"⟩, [⟨4, "Steve"�
 -- A leader can clear both names on three blank pages. B cannot turn a
 -- fabricated vote and its own approval into permission for Shirley.
 private def clear (pages : List (Report String)) (earlier : Option Ballot) (name : String) :=
-  (Justification.mk pages earlier).check shop 5 name
+  (Justification.mk pages earlier).check registry 5 name
 
 example : clear [blank 0, b, c] none "Steve" = true := by decide
 example : clear [blank 0, b, c] none "Shirley" = true := by decide

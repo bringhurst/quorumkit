@@ -44,7 +44,7 @@ processTestResources {
 // The drawing uses public fixture keys. Keep them out of the client JAR.
 processExamplesResources {
     from('../../tests/c/bpcon') {
-        include 'moon.keys', 'moon.votes'
+        include 'caption.keys', 'caption.votes'
     }
 }
 

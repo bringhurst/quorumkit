@@ -81,18 +81,18 @@ bp::Approval ReadApproval(const char* path) {
 // Lamport, Byzantizing Paxos by Refinement, sections 5 and 6.1. A, B
 // and C approved Steve. D can still vote with them in ballot 258.
 void Vote() {
-  read_moon();
-  bp::Drawing moon{"moon", 7, {}, 3};
+  read_book();
+  bp::Drawing book{"book", 7, {}, 3};
   for (const auto& key : kRoster) {
-    std::ranges::copy(key, moon.voters.emplace_back().begin());
+    std::ranges::copy(key, book.voters.emplace_back().begin());
   }
 
   bp::PublicKey key;
   std::unique_ptr<TestSigner, decltype(&free_signer)> signer(test_signer(3, key.data()), free_signer);
-  assert(key == moon.voters.at(3));
+  assert(key == book.voters.at(3));
 
   Desk desk(key, *signer);
-  auto d = bp::Voter::Reopen(moon, desk, [](const bp::Drawing&, std::string_view) { return false; });
+  auto d = bp::Voter::Reopen(book, desk, [](const bp::Drawing&, std::string_view) { return false; });
   const auto status = d.GetStatus();
   assert(status.floor == 258 && status.last_approval == 258 && status.approval_count == 1 && status.last_vote == 0);
   assert(std::get<bp::Refusal>(d.Prepare(258)) == bp::Refusal::kNotAllowed);

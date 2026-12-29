@@ -1,4 +1,4 @@
-package org.quorumkit.shop;
+package org.quorumkit.registry;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -15,13 +15,13 @@ import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
 /// Can the JDK sign for D in the Go drawing? Use the same public test seeds as fixture.go. Anyone
-/// can sign with them. Never use them in a shop.
+/// can sign with them. Never deploy them.
 @NullMarked
-public final class MoonKeys {
-  private MoonKeys() {}
+public final class CaptionKeys {
+  private CaptionKeys() {}
 
   private static byte[] read(String path, int size) {
-    try (var input = MoonKeys.class.getResourceAsStream(path)) {
+    try (var input = CaptionKeys.class.getResourceAsStream(path)) {
       if (input == null) {
         throw new IOException("Missing " + path);
       }
@@ -37,11 +37,11 @@ public final class MoonKeys {
   }
 
   public static byte[] roster() {
-    return read("/moon.keys", 4 * (32 + 1952));
+    return read("/caption.keys", 4 * (32 + 1952));
   }
 
   public static byte[] votes() {
-    return read("/moon.votes", 10440);
+    return read("/caption.votes", 10440);
   }
 
   public static PrivateKey ed25519(int seat) throws GeneralSecurityException {

@@ -1,7 +1,7 @@
 import QuorumKit.BPCon.History.Mapping
 
 /-!
-# Can a cashier undo a sale by hiding the last vote?
+# Can a coordinator undo a decision by hiding the last vote?
 
 A, B and C signed for Steve. B denies it. D sees only the promises
 for the next ballot. Erase B from the drawing. The votes of A and C
@@ -54,10 +54,10 @@ private theorem promise (map : Maps view w sent) {disk : Disk α} {row : Report 
     exact Nat.lt_of_le_of_lt ((run.saved p).vote_floor (x := ⟨d, x⟩) ((map _).mp prior)) higher
 
 private theorem permit (map : Maps view w sent) {request : Permission α}
-    (customer : input request.choice.name) (signed : view.Reports w request.proof)
+    (applicant : input request.choice.name) (signed : view.Reports w request.proof)
     (checked : request.proof.check group request.choice.ballot request.choice.name = true) :
     Move view input sent { w with cleared := request :: w.cleared } := by
-  refine map.permit (view.permits customer ?_ checked)
+  refine map.permit (view.permits applicant ?_ checked)
   intro row listed honest
   have fields := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
   have valid := List.all_eq_true.mp fields row listed
@@ -85,7 +85,7 @@ theorem move (map : Maps view w sent) (event : Step view input w next) : Move vi
   cases event with
   | ask b => exact map.ask b
   | promise _ _ _ _ _ asked save => exact run.promise map asked save
-  | permit _ customer signed checked => exact run.permit map customer signed checked
+  | permit _ applicant signed checked => exact run.permit map applicant signed checked
   | approve _ request _ _ heard _ =>
     exact map.approve after ((map _).mpr (List.mem_map.mpr ⟨request, heard, rfl⟩))
   | vote _ _ _ _ _ signed save => exact run.vote map signed save

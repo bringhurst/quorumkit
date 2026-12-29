@@ -1,32 +1,32 @@
 ---
 sidebar_label: The BPCon proof
-description: Follow the Lean proof from two witnesses for a name to agreement between two customers.
+description: Follow the Lean proof from two witnesses for a name to agreement between two applicants.
 ---
 
 # Who else remembers Shirley?
 
 B claims to have voted for *Shirley* in ballot four. A and C report
-blank notebooks. D has gone home. B could be lying. Can the cashier
+blank notebooks. D has gone home. B could be lying. Can the coordinator
 use this story to clear Shirley in ballot five?
 
 With one faulty voter among four, three replies include at least two
 honest ones. A particular fact on just one of those pages could still
 be a lie. Ask for another witness.
 
-[Run the Moon drawing](../bpcon/index.md) to try this with four
-notebooks. Here we'll follow the evidence from one page to a pair of
-receipts. Which parts can the cashier make up?
+[Choose a cover caption](../bpcon/index.md) with four desks. Follow
+one page through the proof to two receipts. Which parts can the
+coordinator make up?
 
 ## What goes on a page?
 
 Read [*Byzantizing Paxos by Refinement*][paper], §§3 and 5, with the
-June 2012 correction. In BPCon the voters help the cashier issue the
+June 2012 correction. In BPCon the voters help the coordinator issue the
 one instruction that [PCon](./pcon.md) allows in a ballot.
 
 - A voter who sees a legal permission for Steve can **approve** Steve.
   This message is called 2av. An honest voter can approve only one name
   in each ballot.
-- Three matching approvals in this shop let a voter **vote** for Steve.
+- Three matching approvals here let a voter **vote** for Steve.
   This message is called 2b. Count the votes when deciding who won.
 - On a new prepare, each voter sends a **report** called 1b. It includes
   one vote, the latest, if the voter ever voted. It also includes the
@@ -52,9 +52,9 @@ Try each of the two ways to clear a name:
    different voters who report approving Shirley at four or later.
    B can tell us that story a hundred times. We still need another voter.
 
-Suppose D comes back with an empty page. Now ACD let the cashier use
-BP3a. As in PCon, clearing two names can be legal. The shop still needs
-one instruction.
+Suppose D comes back with an empty page. Now ACD let the coordinator use
+BP3a. As in PCon, clearing two names can be legal. Only one name can go
+on the instruction to vote.
 
 ## Let the fourth page help
 
@@ -91,13 +91,13 @@ last vote covers every earlier vote, and each approval followed a legal
 permission. It assumes nothing about the contents of a liar's report.
 
 This lemma checks one step. The host must establish who sent each
-report and which drawing it belongs to. A connection to the cashier
+report and which drawing it belongs to. A connection to the coordinator
 alone cannot prove what D signed. The check gives no guarantee that
-the cashier will send enough evidence for anyone to finish.
+the coordinator will ever forward the reports.
 
 ## D approved Shirley. Can D vote for Steve?
 
-Start over. The cashier sends D a permission for Shirley. A, B and C
+Start over. The coordinator sends D a permission for Shirley. A, B and C
 get a permission for Steve. Each permission carries the same three
 blank pages. Both pass. D approves Shirley first. What should D do
 when it hears that the others approved Steve?
@@ -108,10 +108,10 @@ Run `lake build HistoryTests.Approvals` and follow [D's disk][testDisk].
    ballot gets no approval from D.
 2. D sees three matching approvals for Steve. These give D an
    instruction to vote for Steve. D saves that vote.
-3. The next cashier asks for a report. D sends back its vote for
+3. The next coordinator asks for a report. D sends back its vote for
    Steve **and** its approval for Shirley.
 
-Move the prepare between steps one and two. D now owes the new cashier
+Move the prepare between steps one and two. D now owes the new coordinator
 an empty vote column. The old approvals arrive too late. D's promise
 prevents it from voting in the old ballot.
 
@@ -130,10 +130,10 @@ needs three matching **votes** to announce a result.
 ## Drop the last votes
 
 Let D and A vote for Steve. B signs for Steve too. Hide all three
-votes from the customers. B goes home and takes its notebook. Can the
-next cashier settle the drawing with just A, C and D?
+votes from the applicants. B goes home and takes its notebook. Can the
+next coordinator settle the drawing with just A, C and D?
 
-### Can the shop replace a lost receipt?
+### Can the Registry replace a lost receipt? {#can-the-shop-replace-a-lost-receipt}
 
 [Run the two ballots][drawing] with `lake build HistoryTests.BPCon`.
 Look at what the three voters report:
@@ -145,16 +145,16 @@ Look at what the three voters report:
 | D | Steve | Shirley |
 
 C has the approval we need. A and C witnessed Steve. Both votes in
-the table say Steve. That lets the new cashier clear Steve under BP3c.
+the table say Steve. That lets the new coordinator clear Steve under BP3c.
 ACD approve, vote and settle the drawing again. Now deliver the two
-sets of votes to different customers. Both learn Steve. [Make the two
+sets of votes to different applicants. Both learn Steve. [Make the two
 receipts in C](../bpcon/receipt.md) to see which signatures change.
 
 ## Who signed the page?
 
 Read A's answer to a prepare for ballot three. A last voted for Steve
 in ballot two. It also approved Steve in ballot two and Shirley in
-ballot one. C only approved Steve. What if the cashier moves C's one
+ballot one. C only approved Steve. What if the coordinator moves C's one
 entry into the vote column?
 
 Run `lake build HistoryTests.Reports`. [C's page][report-test] has a
@@ -214,19 +214,19 @@ back the same drawing, voter, floor, last vote and approvals.
 
 ### Which bytes can D sign after a restart?
 
-D approved Shirley. Before it votes, the shop closes for lunch.
+D approved Shirley. Before it votes, the desk closes for lunch.
 A, B and C signed approvals for Steve. Can D use those three approvals
 when it comes back?
 
-Run `lake build HistoryTests.Saves`. [The cashier][saves] reopens the
+Run `lake build HistoryTests.Saves`. [The coordinator][saves] reopens the
 voter after every save. D can vote for Steve. It still has Shirley in
 its approval column. C promises ballot two before it can vote. The
 same three approvals arrive at C too late.
 
 Each [voter action][actions] gives the host two byte strings. Save
-`image.bytes` first. Then sign `text` with the local voter's key. A
+`image.bytes` first. Then sign `text` with both of the voter's keys. A
 failed check produces neither. Keep the drawing fixed, check the
-customer's proposal and authenticate every incoming signature.
+applicant's proposal and authenticate every incoming signature.
 
 [`promise_save`, `approval_save` and `vote_save`][publication] show
 which steps add the new image and the matching statement to the same
@@ -241,16 +241,16 @@ do with those bytes.
 ### What if the power fails inside Save?
 
 Suppose D's disk saved the vote and the call never returned. The next
-cashier can see a vote that D never got to sign. Recovery has to allow
+coordinator can see a vote that D never got to sign. Recovery has to allow
 for that vote. [Interrupt the C++ voter](../bpcon/receipt.md#what-if-the-power-fails-inside-save)
-on both sides of the write. Which report will the new cashier get?
+on both sides of the write. Which report will the new coordinator get?
 
 ## What does the proof erase?
 
 In the [step model][steps], the faulty identities can sign anything
-in their own names. The cashier can try any prepare or permission,
-including two conflicting permissions. The customer must have proposed
-the name. The shop checks the proof that travels with a permission.
+in their own names. The coordinator can try any prepare or permission,
+including two conflicting permissions. An applicant must have proposed
+the name. Each voter checks the proof that travels with a permission.
 One way to meet that assumption is to sign each report separately and
 send the signatures with the reports, as in [§6.1][paper].
 
@@ -272,26 +272,26 @@ leaves it alone. [`Run.move`][refinement] proves this correspondence
 for each step. `Run.projects` builds a legal PCon execution for every
 finite run.
 
-When a customer presents three matching votes, their honest subset
+When an applicant presents three matching votes, their honest subset
 settles the PCon drawing. `Learned.chosen` proves this direction. A
-PCon decision alone tells the customer too little. B might withhold
+PCon decision alone tells the applicant too little. B might withhold
 its signature. `Run.agreement` and `Run.validity` show that any two
-certificates the customers can receive agree and name a proposal.
+certificates the applicants can receive agree and name a proposal.
 `Learned.keep` protects an older receipt after later writes.
 
-### What can Ada announce?
+### What can Alice announce? {#what-can-ada-announce}
 
-Let Ada announce Steve after checking the three votes from ABD. A
-second set of votes arrives from ACD. Bo can use it to learn Steve.
-Ada can check it again. Should she announce a second winner?
+Let Alice announce Steve after checking the three votes from ABD. A
+second set of votes arrives from ACD. Bob can use it to learn Steve.
+Alice can check it again. Should she announce a second winner?
 
 Run `lake build HistoryTests.Consensus HistoryTests.BPCon HistoryTests.Takeover`.
 [The learner rule][one] records one announcement per learner. The
-shop must keep that record across a restart to make the same promise
-after reboot. The voter disk alone has no record of Ada's announcement.
+Registry must keep that record across a restart to make the same promise
+after reboot. The voter disk alone has no record of Alice's announcement.
 
-[`Run.consensus`][learn] checks the announced names against the customer
-proposals and proves they agree. The shop can still receive no answer
+[`Run.consensus`][learn] checks the announced names against the applicant
+proposals and proves they agree. The Registry can still receive no answer
 at all. Compare [an ordinary Paxos drawing](../paxos/agreement.md#who-proposed-steve-first).
 Both proofs use the same contract. Each starts with its own test for a
 valid set of votes.
@@ -299,15 +299,17 @@ valid set of votes.
 [one]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Consensus.lean
 [learn]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/History/Consensus.lean
 
-## Could Bo use the same signatures on Mars?
+## Could Bob use those signatures on a postcard? {#could-bo-use-the-same-signatures-on-mars}
 
-A cashier hands Bo three votes from the Moon shop. Bo checks the two
-signatures on each vote. They pass. What if he asked about the Mars drawing?
+The Registry picks a caption for a postcard. Bob asks for the winning
+name. Mallory sends three votes from the annual report instead. Bob
+knows all three signers. Both signatures on each vote are genuine.
+Which bytes give Mallory away?
 
 Run `lake build HistoryTests.Signed`. [The example][signed] gives A,
 B and D the same bytes to sign, followed by each voter's own number.
 The test uses sample fingerprints and assumes the signatures check
-out. Change `moon` to `mars`, switch two seats or drop the last zero
+out. Change `book` to `card`, switch two seats or drop the last zero
 byte of the name. Each change fails the [learner's check][native].
 
 Here's how to read the shared bytes, in order. Write integers most
@@ -325,8 +327,8 @@ significant byte first.
 
 Use positive configuration, slot and ballot numbers. Each slot is a
 separate drawing. Number the `3f + 1` voters from zero, up to 64 voters.
-Take the group, configuration, keys and slot from Bo's request and the
-shop's trusted records.
+Take the group, configuration, keys and slot from Bob's request and the
+Registry's trusted records.
 
 Which keys go into C's fingerprint if C never voted? Use the two keys C
 registered before the drawing. Check ownership and validity at enrollment.
@@ -340,8 +342,8 @@ signatures authenticate that body plus one byte naming the signer. An
 honest signer saves before signing. `Signatures.learned` uses those
 assumptions to turn a successful check into a BPCon decision.
 The signer numbers must come in increasing order. A second copy of B's
-signature can't help. This proves who won. Charging the customer's
-account still needs an order and a receipt from the till.
+signature can't help. This proves who won. It tells Bob nothing about
+which caption the printer used.
 
 [signed]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Signed.lean
 [native]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/BPCon/Native/Encoding.lean
@@ -349,15 +351,15 @@ account still needs an order and a receipt from the till.
 
 ### Check a receipt offline
 
-Who chose the keys? If Bo trusts a list of keys chosen by the cashier,
-the cashier can sign the whole thing alone. Start with the list
-Bo trusted when he entered. [Run the C verifier](../bpcon/receipt.md#check-a-receipt-offline)
-or [try both shops in Java](../java/verify.md).
+Who chose the keys? If Bob trusts a list of keys chosen by the coordinator,
+the coordinator can sign the whole thing alone. Start with the list
+Bob trusted when he entered. [Run the C verifier](../bpcon/receipt.md#check-a-receipt-offline)
+or [check both drawings in Java](../java/verify.md).
 
-### Which bytes can Ada throw away?
+### Which bytes can Alice throw away? {#which-bytes-can-ada-throw-away}
 
 The proof talks about the name that passed the check. What happens if
-Ada reads it from a buffer the network has already filled again? [Try
+Alice reads it from a buffer the network has already filled again? [Try
 reusing the buffer in C++](../bpcon/receipt.md#which-bytes-can-ada-throw-away).
 
 ## Where does the argument stop?
@@ -370,30 +372,30 @@ against Voting. Here Lean checks finite histories, including the set
 arithmetic. We prove agreement and proposal validity directly in PCon.
 
 This model assumes one fixed roster, at most `f` faulty identities
-throughout the drawing, honest customers and transferable signatures
+throughout the drawing, honest applicants and transferable signatures
 for this drawing. A returning voter needs its latest complete disk and
 one writer for its identity. Key theft and disk rollback break those
 assumptions. The proof covers safety without a clock. It assumes the
 signature checks work.
 
-To finish, give an honest cashier a fresh ballot and a long enough
-turn without a higher prepare. The cashier needs to find a legal set
+To finish, give an honest coordinator a fresh ballot and a long enough
+turn without a higher prepare. The coordinator needs to find a legal set
 of reports and get that same proof to the voters. Allow enough honest
 voters to process the messages, save their answers and deliver the
 approvals and votes. A system using timeouts for this needs eventual
-limits on delay and processing time. A faulty cashier that can keep
-opening higher ballots can keep the shop waiting. See §6, BL1 and BL2.
+limits on delay and processing time. A faulty coordinator that can keep
+opening higher ballots can keep everyone waiting. See §6, BL1 and BL2.
 
 ### What if A forgets a promise?
 
 A signs a blank page, reboots and votes in a ballot it promised to
 skip. Which part of `View.permits` fails now? [Search for the first
-double sale](../bpcon/replay.md) with one old disk.
+pair of conflicting receipts](../bpcon/replay.md) with one old disk.
 
-### What would the signatures tell Ada?
+### What would the signatures tell Alice? {#what-would-the-signatures-tell-ada}
 
 The old disk still belongs to A. Its key still works. [Replay the
-sale with signed votes](../bpcon/replay.md#what-would-the-signatures-tell-ada)
+two ballots with signed votes](../bpcon/replay.md#what-would-the-signatures-tell-ada)
 and predict how many receipts will pass.
 
 [drawing]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/BPCon.lean
