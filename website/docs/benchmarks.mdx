@@ -32,6 +32,10 @@ so compare times across rows using the numbers.
 - **FollowerCatchUp** gives one voter an empty log and the leader a pile
   of 64-byte commands. Both drivers run in memory, with a virtual clock.
   These times exclude disk syncs and network delays.
+- **RingLookupC** and **RingLookupCpp** find the group for each of 65,536
+  file numbers. The number after the slash counts rows in the map. Each
+  time includes one lookup and a check of the group ID. [Try the same keys
+  in Java, Python and Rust](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#which-group-has-the-file).
 - **AbdRead** and **AbdWrite** give the last of five [doors](./abd/index.md)
   a turn alone or behind four writers. **AbdSingleWrite** gives one door
   the only paintbrush. **AbdTimeout** loses all three attempts. Time the
@@ -77,7 +81,7 @@ so compare times across rows using the numbers.
   [Try adding one byte](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-did-the-checkpoint-save)
   to a full page. How much more does a takeover cost?
 
-The number after the slash counts callers, contacts, log entries or replies. To get one
+The numbers after the slash give the input sizes for each case. To get one
 point on a chart, Linux CI runs that case five times and takes the
 middle time. The charts keep up to 100 measured commits on `master`.
 A rerun replaces the earlier measurement for that commit.
