@@ -57,6 +57,12 @@ checks journal entries, reservations and copy changes in Python. It
 [walks the ring](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/assignments.py)
 one key at a time. Each intent names the source rows, target rows and
 participants. Check both neighbors and every retirement and activation.
+
+The entry that grants a range also names its active segment. At tick
+134 group 13 saves `segment 3 0 0 1 1,2,4`. Read that as generation 3,
+segment zero, starting offset zero, writer 1 and disks 1, 2 and 4. The
+shop restores that assignment from the snapshot. Replace disk 4 with 3
+in the journal and replay reports the mismatch at tick 146.
 The Lean checks cover lists, receipts, issue, grants and inherited paths.
 The host must justify the starting state, identities, decoding and order.
 
@@ -108,8 +114,9 @@ No result here establishes the correctness of a host implementation.
    Check three good copies again before deletion at tick 101.
 5. Seal the empty child tails. Merge the siblings into group 13 with
    operation 52. Reopen from its snapshot, heal the links and resume
-   reader 2. Append *Luna* at offset zero of log 13. Confirm a quorum
-   before reading the active tail. Compare the original seal on A and D.
+   reader 2. Append *Luna* at offset zero of log 13. Read the journal
+   at a quorum and match the snapshot and new sale before reading the
+   active tail. Compare the original seal on A and D.
 
 The virtual clock advances once per recorded event. Replies take 10,
 2 and 10 ticks from their matching calls, counting Bo's retry separately.

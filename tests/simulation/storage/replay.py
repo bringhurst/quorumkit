@@ -58,15 +58,33 @@ class Orders:
 
     def __init__(self):
         self.saved = {}
+        self.headers = {}
         self.active = {}
         self.admissions = {}
         self.issued = {}
+
+    def open_segment(self, tick, group, header):
+        # Each range in this run opens one new log with three disks.
+        generation, number, start, writer, copies = header
+        stores = copies.split(",")
+        if number != "0" or start != "0" or group in self.headers:
+            raise Conflict(f"tick {tick} wrong origin for log {group}")
+        if writer not in stores or len(stores) != 3 or len(set(stores)) != 3:
+            raise Conflict(f"tick {tick} invalid assignment for log {group}")
+
+        self.headers[group] = header
+        return generation
 
     def observe(self, event):
         match event.kind, event.fields:
             case "accept", [order, key, group, generation, _]:
                 self.admissions[order] = (key, group, generation)
-            case "segment", [log, generation, _, copies]:
+            case "segment", [log, *header]:
+                if log not in self.headers:
+                    raise Missing(f"tick {event.tick} journal header for log {log}")
+                if header != self.headers[log]:
+                    raise Conflict(f"tick {event.tick} changed segment {log}")
+                generation, _, _, _, copies = header
                 self.active[log] = (generation, copies.split(","))
             case "save", [copy, order, key, name, log, offset]:
                 disk = self.saved.setdefault((log, copy), [])
@@ -121,8 +139,12 @@ def journal(events):
                 lengths[group] = lengths.get(group, 0) + 1
                 commits.add((group, *record))
                 match record:
-                    case ["row", start, stop, generation]:
+                    case ["row", start, stop, "segment", *header]:
+                        generation = orders.open_segment(event.tick, group, header)
                         directory.row(event.tick, start, stop, group, generation)
+                    case ["activate", operation, "segment", *header]:
+                        generation = orders.open_segment(event.tick, group, header)
+                        commits.add((group, "activate", operation, generation))
                     case ["intent", operation, expected, roster, sources, targets]:
                         directory.intent(
                             event.tick,
@@ -143,11 +165,7 @@ def journal(events):
                         images.add(group)
                     case ["issue", *sale]:
                         orders.issue(event.tick, group, tuple(sale))
-                    case (
-                        ["stop"]
-                        | ["seal", _]
-                        | ["freeze" | "activate" | "reserve", _, _]
-                    ):
+                    case ["stop"] | ["seal", _] | ["freeze" | "reserve", _, _]:
                         pass
                     case ["publish" | "retire", _, _, _]:
                         pass
@@ -231,7 +249,7 @@ def copies(events):
 
     for event in events:
         match event.kind, event.fields:
-            case "segment", [log, _, _, stores]:
+            case "segment", [log, _, _, _, _, stores]:
                 active[log] = set(stores.split(","))
                 required[log] = len(active[log])
                 revisions[log] = 0

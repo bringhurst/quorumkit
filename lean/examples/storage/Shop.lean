@@ -96,18 +96,46 @@ private def restore (journal : List String) : IO (List Order) := do
   let fields := (saved.drop 6).toString.splitOn ","
   requireSome (fields.mapM decode) "bad snapshot"
 
-private def group (number generation : Nat) (copies : List Nat) : Segment :=
-  ⟨number, 0, generation, 0, 1, copies⟩
-
-private def original := group 7 1 [1, 2, 3]
-private def finalSegment := group 13 3 [1, 2, 4]
-
 private def parent : Row 16 := ⟨⟨12, 4⟩, 7, 1⟩
 private def west : Row 16 := ⟨⟨12, 0⟩, 11, 2⟩
 private def east : Row 16 := ⟨⟨0, 4⟩, 12, 2⟩
 private def joined : Row 16 := ⟨⟨12, 4⟩, 13, 3⟩
 private def rows : List (Row 16) :=
   [parent, ⟨⟨4, 6⟩, 8, 1⟩, ⟨⟨6, 8⟩, 9, 1⟩, ⟨⟨8, 12⟩, 10, 1⟩]
+
+/-- Each range starts a new log at zero. The merged range opens on D
+once D has replaced C. Save the assignment with the grant to serve. -/
+private def firstSegment (row : Row 16) : Segment :=
+  let copies := if row == joined then [1, 2, 4] else [1, 2, 3]
+  ⟨row.group, 0, row.generation, 0, 1, copies⟩
+
+private def original := firstSegment parent
+
+private def header (segment : Segment) : String :=
+  let copies := String.intercalate "," (segment.copies.map toString)
+  s!"{segment.generation} {segment.number} {segment.start} {segment.writer} {copies}"
+
+private def rowEntry (row : Row 16) :=
+  s!"row {row.arc.start.val} {row.arc.stop.val} segment {header (firstSegment row)}"
+
+private def activation (operation : Nat) (segment : Segment) :=
+  s!"activate {operation} segment {header segment}"
+
+private def Tape.observe (tape : Tape) (segment : Segment) : IO Unit :=
+  tape.note s!"segment {segment.lineage} {header segment}"
+
+/-- Reopen the writer from the snapshot of the range's own journal. -/
+private def restoreSegment (row : Row 16) (operation : Nat) (journal : List String) :
+    Option Segment := do
+  let entry ← journal.getLast?
+  let ["activate", change, "segment", generation, number, start, writer, copies] :=
+    entry.splitOn " " | none
+
+  let segment : Segment := ⟨row.group, ← number.toNat?, ← generation.toNat?, ← start.toNat?,
+    ← writer.toNat?, ← (copies.splitOn ",").mapM String.toNat?⟩
+  guard (change.toNat? == some operation && segment.generation == row.generation)
+  guard (segment.valid && segment.number == 0 && segment.start == 0)
+  return segment
 
 private def authority (book : Directory 16) (key : Fin 16) : IO (Gate 16) := do
   let gates := book.gates (fun group => if group == 7 then 90 else 1)
@@ -219,6 +247,8 @@ private def reopen (tape : Tape) (table : RangeMap 16) (disk : List Order) :
   let (next, journal) ← tape.request "crash" 7
   unless journal == before do throw (IO.userError "journal changed during election")
   if prior == next then throw (IO.userError "old leader")
+
+  unless journal.head? == some (rowEntry parent) do throw (IO.userError "lost segment header")
   let some last := journal.getLast? | throw (IO.userError "empty log")
   let ["seal", count] := last.splitOn " " | throw (IO.userError "unsealed")
   let length ← requireSome count.toNat? "bad length"
@@ -284,7 +314,7 @@ private def handoff (tape : Tape) (book : Directory 16) (edit : Edit 16)
   let published ← requireSome (verified.apply operation (.publish decision)) "map"
   tape.note s!"map {operation} {published.version}"
   for target in edit.targets do
-    tape.commit target.group s!"activate {operation} {target.generation}"
+    tape.commit target.group (activation operation (firstSegment target))
 
   let active ← requireSome (published.apply operation .activate) "activate"
   for key in affected edit do
@@ -369,12 +399,13 @@ private def run (tape : Tape) : IO Unit := do
   let table ← requireSome (RangeMap.check rows) "ring"
   let book : Directory 16 := { table }
   for row in rows do
-    tape.commit row.group s!"row {row.arc.start.val} {row.arc.stop.val} {row.generation}"
+    tape.commit row.group (rowEntry row)
+
   for key in List.finRange 16 do
     let gate ← authority book key
     tape.note s!"grant {key.val} {route gate.route}"
 
-  tape.note "segment 7 1 1 1,2,3"
+  tape.observe original
   let ada ← append tape book original {} 41 14 "Steve"
   let both ← append tape book original ada 42 1 "Shirley" true
 
@@ -418,22 +449,32 @@ private def run (tape : Tape) : IO Unit := do
   let merge : Edit 16 := ⟨52, 1, [west, east], [joined]⟩
   let waiting ← freeze tape children merge
   for child in [west, east] do
-    let segment := group child.group child.generation [1, 2, 3]
-    tape.note s!"segment {child.group} 2 1 1,2,3"
+    let segment := firstSegment child
+    tape.observe segment
     discard <| closeTail tape segment {} [1, 2]
 
   let merged ← requireSome (left.merge right 13) "merge"
   let active ← handoff tape waiting merge [merged] orders
+
   let (_, snapshot) ← tape.request "snapshot" 13
   let recovered ← restore snapshot
-  unless recovered == orders do throw (IO.userError "incomplete snapshot")
+  let reopened := restoreSegment joined merge.operation snapshot
+  let finalSegment ← requireSome reopened "missing segment header"
+  unless recovered == orders && finalSegment == firstSegment joined do
+    throw (IO.userError "incomplete snapshot")
+
   discard <| tape.request "heal" 8
   unless paused.isPrefixOf recovered do throw (IO.userError "observer diverged")
   tape.note "resume 2"
 
-  tape.note "segment 13 3 1 1,2,4"
+  tape.observe finalSegment
   let current ← append tape active finalSegment {} 43 14 "Luna" false recovered
-  discard <| tape.request "read" 13
+
+  let (_, confirmed) ← tape.request "read" 13
+  let issues := current.writer.issued.map (fun sale => s!"issue {encode sale}")
+  unless confirmed == snapshot ++ issues do
+    throw (IO.userError "stale tail")
+
   let latest : Disk finalSegment 4 Order := { saved := current.saved 4 }
   let fresh ← requireSome (latest.freshTail finalSegment .active current.writer) "stale"
   readList tape 1 7 (← requireSome (entry.readSeal (both.saved 1)) "old log")
