@@ -49,6 +49,10 @@ def consistent (stores : List Store) : Bool :=
 def Store.available (store : Store) (bytes : Nat) : Bool :=
   !store.host.maintenance && bytes ≤ store.free && 0 < store.weight
 
+def Policy.valid (policy : Policy) : Bool :=
+  decide (0 < policy.copies ∧ 0 < policy.bytes ∧ policy.racks ≤ policy.copies ∧
+    policy.zones ≤ policy.copies)
+
 /-- Rack names are local to a zone. -/
 def Policy.legal (policy : Policy) (chosen : List Store) : Bool :=
   chosen.length == policy.copies && chosen.all (·.available policy.bytes) &&
@@ -72,8 +76,7 @@ def choices : Nat → List Store → List (List Store)
 
 def select (policy : Policy) (stores : List Store) (score : Store → Nat) :
     Except Reason (List Store) :=
-  if policy.copies = 0 ∨ policy.bytes = 0 ∨ policy.copies < policy.racks ∨
-      policy.copies < policy.zones then .error .policy
+  if !policy.valid then .error .policy
   else if !consistent stores then .error .inventory
   else
     let pool := stores.filter (·.available policy.bytes)

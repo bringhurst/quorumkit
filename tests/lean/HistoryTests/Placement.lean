@@ -1,3 +1,4 @@
+import QuorumKit.Placement.History.Check
 import QuorumKit.Placement.History.Selection
 
 /-!
@@ -33,6 +34,30 @@ example : pick policy [first, second, { spare with free := 7 }] = .inl .space :=
 example : pick policy [first, second, { spare with host.maintenance := true }] = .inl .space := by decide
 example : pick policy (first :: disks) = .inl .inventory := by decide
 example : pick { policy with copies := 0 } disks = .inl .policy := by decide
+
+private def audit (request : Policy) (pool : List Store) (ids : List Nat) :
+    Violation ⊕ List Nat :=
+  match check request pool ids with
+  | .ok stores => .inr (stores.map Store.id)
+  | .error cause => .inl cause
+
+-- The north office owns both top-ranked disks. The writer uses just
+-- one of them, so losing that office leaves two copies for Bob.
+private def preferred := select policy (spare :: disks) fun store =>
+  if store.host.id = first.host.id then 10 else 1
+
+example : preferred = .ok [first, second, spare] := by cbv
+
+-- The allocator can pick the spare as writer and the second disk on A.
+example : audit policy (spare :: disks) [13, 11, 12] = .inr [13, 11, 12] := by decide
+example : audit policy disks [10, 12, 11] = .inl (.sharedHost 10 11 1) := by decide
+example : audit policy disks [10, 10, 12] = .inl (.sharedHost 10 10 1) := by decide
+example : audit policy disks [10, 12, 13] = .inl (.unknown 13) := by decide
+example : audit policy (spare :: disks) [10, 12] = .inl .assignment := by decide
+example : audit policy (first :: disks) [10, 12, 13] = .inl .inventory := by decide
+example : audit policy ({ first with id := 14, host.rack := 3 } :: disks) [10, 12, 14] =
+    .inl .inventory := by decide
+example : audit { policy with bytes := 0 } (spare :: disks) [10, 12, 13] = .inl .policy := by decide
 
 -- Keep the space, rack and zone checks. Count disks in place of hosts.
 example : (disks.map Store.id).Nodup ∧ disks.length = policy.copies ∧
