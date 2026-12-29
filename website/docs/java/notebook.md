@@ -95,14 +95,14 @@ void main(String[] args) throws Exception {
 ```
 
 Use JDK 25 and OpenSSL 3.5 or later with its development headers. Run
-from `api/java/`. Give the shop a new directory each time. `MoonVotes`
-uses public test keys. Anyone can sign with them.
+from `api/java/`. Give the shop a new directory each time. The examples
+JAR includes `MoonVotes` and its public test keys. Anyone can sign with them.
 
 ```sh
 ./gradlew build -Pbpcon=true
 shop="$(mktemp -d)/shop"
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/classes/java/test:build/resources/test Notebook.java "$shop"
+    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Notebook.java "$shop"
 ```
 
 ```text

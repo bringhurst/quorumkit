@@ -13,12 +13,12 @@ its voters with a quorum. Try to predict the three answers from the
 [map of the shop](./groups.md). A's printer is still out for repairs.
 
 Save `Survey.java` in `api/java/`. Build with [JDK 25](./first-order.md#open-for-business).
-The [fleet helper][fleet] belongs to the shop examples in the test classes.
+The second JAR contains the [fleet planner][fleet].
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test Survey.java
+  -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Survey.java
 ```
 
 ```java

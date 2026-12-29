@@ -13,13 +13,12 @@ The second run starts from scratch. This time the host finishes
 starting D with one millisecond left on Ada's clock.
 
 Save `Move.java` in `api/java/`. Follow the [Java setup](./first-order.md#open-for-business).
-The [move][move] and the [reservation book](./fleet.md) belong to the
-shop examples in the test classes.
+The second JAR contains the [move][move] and the [reservation book](./fleet.md).
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test Move.java
+  -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Move.java
 ```
 
 ```java

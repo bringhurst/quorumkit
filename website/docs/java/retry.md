@@ -14,12 +14,12 @@ Ask Ada to keep her order number. She gives the next cashier the same
 three things: her name, number 7 and *Steve*. Bo has a number 7 too.
 
 Save this as `Copy.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
-as before. The build puts the shop's [Till][till] with its tests.
+as before. The second JAR contains the shop's [Till][till].
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/classes/java/test Copy.java
+    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Copy.java
 ```
 
 ```java

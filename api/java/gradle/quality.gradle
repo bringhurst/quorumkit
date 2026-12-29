@@ -16,12 +16,15 @@ dependencies {
     compileOnly libs.annotations
     compileOnly libs.jspecify
     compileOnly libs.checker.qual
+    examplesCompileOnly libs.jspecify
+    examplesCompileOnly libs.checker.qual
     testCompileOnly libs.jspecify
     testCompileOnly libs.checker.qual
     zookeeperCompileOnly libs.jspecify
     zookeeperCompileOnly libs.checker.qual
 
     annotationProcessor libs.checker.processor
+    examplesAnnotationProcessor libs.checker.processor
     testAnnotationProcessor libs.checker.processor
     zookeeperAnnotationProcessor libs.checker.processor
 }

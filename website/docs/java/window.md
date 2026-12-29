@@ -12,13 +12,13 @@ Which disks will she use?
 
 Run the three groups in one JVM on a shared virtual clock. Save
 `Window.java` in `api/java/` and follow the [Java setup](./first-order.md#open-for-business).
-The shop builds [FleetRun][run] with the other examples in the test classes.
+The second JAR contains [FleetRun][run].
 Give Ada a fresh directory for the plan and [move journals][journal].
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test Window.java "$(mktemp -d)"
+  -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Window.java "$(mktemp -d)"
 ```
 
 ```java

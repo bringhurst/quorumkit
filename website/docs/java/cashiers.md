@@ -13,13 +13,12 @@ while a customer waits. Send orders to one cashier at a time. The first
 order there starts a ballot. Further orders can use the same ballot.
 
 Save this as `Cashiers.java` in `api/java/`. Use the [same tools](./first-order.md#open-for-business)
-as before. The build puts the [till] and [shop network][network] with
-their tests.
+as before. The second JAR contains the [till] and [shop network][network].
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-    -cp build/libs/quorumkit-all.jar:build/classes/java/test Cashiers.java
+    -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Cashiers.java
 ```
 
 ```java

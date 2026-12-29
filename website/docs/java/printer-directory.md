@@ -17,13 +17,13 @@ printer and 88 to Bo's. Both sessions can reach the coordination
 service. Drop A's ping to 47.
 
 Save this as `Printers.java` in `api/java/`. Follow the
-[Java setup](./first-order.md#open-for-business). Gradle builds the
-shop's [PrinterDirectory][directory] with the test classes.
+[Java setup](./first-order.md#open-for-business). The second JAR contains
+the shop's [PrinterDirectory][directory].
 
 ```sh
 ./gradlew build -Pswim=true
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test Printers.java
+  -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Printers.java
 ```
 
 ```java
@@ -88,7 +88,7 @@ Ada holds the lock: true
 ```
 
 `Members.list()` gives Bo two paths in creation order. Each read gives
-him an address and its version. The launcher pairs `Registration.version()`
+him an address and its version. The example pairs `Registration.version()`
 with a node ID from the shop's inventory. Use tickets from one tree.
 Two trees can issue the same path and revision numbers.
 

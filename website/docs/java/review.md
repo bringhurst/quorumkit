@@ -11,13 +11,13 @@ receipt for adding D. Did C leave the group?
 
 Run four simulated peers in one JVM. Give the operator a real directory
 for the plan and journal. Save `Review.java` in `api/java/` and follow
-the [Java setup](./first-order.md#open-for-business). The shop builds
-[MoveReview][review] with the examples in the test classes.
+the [Java setup](./first-order.md#open-for-business). The second JAR
+contains [MoveReview][review].
 
 ```sh
 ./gradlew build
 java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
-  -cp build/libs/quorumkit-all.jar:build/classes/java/test Review.java "$(mktemp -d)"
+  -cp build/libs/quorumkit-all.jar:build/libs/quorumkit-examples.jar Review.java "$(mktemp -d)"
 ```
 
 ```java
