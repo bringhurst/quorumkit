@@ -41,7 +41,7 @@ static void ballots(void) {
   assert(quorumkit_paxos_ballot_owner(3, 0) == UINT64_MAX);
 }
 
-// A and B accept Ada. B is the only witness at the second prepare.
+// A and B give Alice the berth. B is the only witness at the second prepare.
 // See lean/examples/paxos/Drawing.lean for the same drawing in Lean.
 static void takeover(void) {
   const quorumkit_paxos_configuration group = {5, 4, 2};
@@ -57,6 +57,7 @@ static void takeover(void) {
   assert(!quorumkit_paxos_select(group, 2, replies, 3, &source));
   assert(source == UINT64_MAX);
   assert(quorumkit_paxos_select(group, 2, replies, 4, &source));
+  // The front desk is peer 1 in C and peer 2 in the Lean example.
   assert(source == 1);
 
   // The same prepare covers a second drawing with no prior winner.

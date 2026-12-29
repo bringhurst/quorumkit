@@ -6,33 +6,30 @@ description: Use Paxos to choose one value or Multi-Paxos to order a log of comm
 
 # Paxos
 
-Paxos lets a group of voters choose one value. Use it to settle a
-question once, such as who gets the last telescope. Multi-Paxos uses
-one decision per slot to build a log of orders.
+The ferry has one inspection berth. Alice and Bob each have an
+appointment for it. Both appointments say Monday at nine.
 
-Each attempt has a number, called a *ballot*. In Classic Paxos, a
-proposer asks a majority of voters about past votes. If they report
-any, it copies the value from the vote with the highest ballot number.
-A majority of votes for the same proposal settles the question. Voters
-save their promises and votes on disk so the decision survives a restart.
+Use Paxos to pick one name. If the desk that took the votes loses
+power, another desk can finish the drawing. The first result must
+stand even if nobody got a receipt.
 
 ## Who won the drawing?
 
-The Moon shop has one telescope left. Ada and Bo each want it. Five
-cashiers, A through E, agree to hold a drawing. Each keeps a notebook.
+Five desks keep a notebook each. Give each attempt a number called a
+*ballot*. Classic Paxos asks a majority of desks to make a promise
+before the first vote. A majority voting for the same proposal settles
+the result. Each set of desks that can complete a step is a *quorum*.
 
-Try [Flexible Paxos](./grid.md) for this drawing. The cashier running
-it needs four promises to start a ballot. Two votes settle the result.
-Each cashier can count their own notebook.
+Try [Flexible Paxos](./grid.md). Ask for **four promises** to start a
+ballot. Let **two votes** settle it. A desk can count its own notebook.
 
-A draws Ada. A and B both write down her name. Then the power goes out
-at A, taking the only copy of the receipt with it. C wants to run the
-drawing again. This time Bo's name comes out of the hat.
+The north office draws Alice. The north office A and the front desk B
+both save her name. The lights go out at A before B's reply arrives.
 
-Can C give Bo the telescope?
+The ferry office C tries again. It draws Bob.
 
-The number of replies a step needs is its *quorum size*. Can you find
-four cashiers who have no record of Ada's win?
+Can C give Bob the berth? Cover A's notebook. Pick four desks that
+can still answer. How many remember Alice?
 
 ## Try it in Lean
 
@@ -44,14 +41,15 @@ lake env lean lean/examples/paxos/Drawing.lean
 ```
 
 ```text
-some { ballot := 2, value := "Ada" }
+some { ballot := 2, value := "Alice" }
 ```
 
-Open [the drawing][drawing]. C asked B, C, D and E. Only B remembers
-Ada. Why does that one answer carry so much weight?
+Open [the drawing][drawing]. The ferry office asks desks 2 through 5.
+Only the front desk reports Alice. The other three have blank pages.
 
-B can't tell C how many other cashiers voted for Ada. Maybe B was the
-only one. Maybe Ada won. C has to pick a name that works in both cases.
+B has no way to tell C whether its vote was the only one. C has to
+pick a name that works even if A voted too. So it proposes Alice in
+ballot 2. The output shows that proposal. C still needs two votes.
 
 Now change the prepare count from four to three. C could ask C, D and E
 and miss both votes. The [quorum check][quorum] rejects that rule.
@@ -59,16 +57,16 @@ and miss both votes. The [quorum check][quorum] rejects that rule.
 
 ## Which notebook do we trust?
 
-A cashier can use a ballot for one name in the drawing. Nobody else
-may use that number.
+Each ballot belongs to one proposer. That proposer can use the number
+for only one name in this drawing.
 
 1. **Prepare.** Ask for a promise to refuse smaller ballots. Each
    [acceptor] saves its promise before replying. The reply includes its
    most recent vote, if it has one.
 2. **Accept.** The [proposer] collects enough promises for this ballot.
-   It copies the name from the highest vote in those replies. If nobody
-   voted, it can use the name it drew. Each acceptor checks its promise
-   and saves its vote before replying.
+   It copies the name from the highest vote in those replies. If all the
+   replies are blank, it can use the name it drew. Each acceptor checks
+   its promise and saves its vote before replying.
 
 What if B answers twice? Keep one reply from each authenticated sender.
 [The proposer][proposer] checks the whole table in `Promise.validBatch`.
@@ -79,23 +77,22 @@ for why B's original reply still passes.
 
 A quorum of saved votes for the same proposal *chooses* the winner.
 A [learner] can announce the result once it sees enough matching replies.
-The power can fail between those two events. That's how Ada can win
-without a receipt.
+Alice won as soon as B saved its vote. Nobody had to see the reply.
 
 This is [Classic Paxos, §2][simple]. We used [Flexible Paxos, §3][flex]
-to pick the two quorum sizes. For five cashiers, try three promises and
-three votes. Which rule would you use if the cashier running the drawing
+to pick the two quorum sizes. For five desks, try three promises and
+three votes. Which rule would you use if the proposer
 lost power every few minutes?
 
 ## Run a log
 
-Give each sale a numbered slot. The shop can reuse one prepare across
-many slots. Each slot needs its own votes. What should the printer do
-if the answer for slot 2 arrives first?
+Multi-Paxos gives each request a numbered slot in a log. A leader can
+reuse one prepare across many slots. Each slot needs its own votes.
+What should the printer do if the answer for slot 2 arrives first?
 
 - [C and C++: Lose a reply](./shop.md), then [cut the power](./power.md).
-- [Java: Open two cashiers](../java/cashiers.md), [check the balance](../java/balance.md),
-  [retry a sale](../java/retry.md) and [save the till](../java/checkpoint.md).
+- [Java: Open two desks](../java/cashiers.md), [check the balance](../java/balance.md),
+  [retry a charge](../java/retry.md) and [save the till](../java/checkpoint.md).
 
 ## Change one rule
 
@@ -104,14 +101,14 @@ if the answer for slot 2 arrives first?
   <span id="what-if-e-has-already-erased-the-vote" />[erase a vote](./grid.md#what-if-e-has-already-erased-the-vote)
   or <span id="can-we-check-the-masks-another-way" />[check the voting sets in C](./grid.md#can-we-check-the-masks-another-way).
   [Lose a column in Java](../java/grid.md).
-- [Fast Paxos](./fast.md) lets customers propose directly to voters.
+- [Fast Paxos](./fast.md) lets applicants propose directly to voters.
   [Race two proposals in Java](../java/fast.md).
 - [Ring Paxos](./ring.md) sends the name from voter to voter.
   [Follow the ring in Java](../java/ring.md).
 
 ## Follow the proof
 
-- <span id="what-if-somebody-reports-a-higher-vote" />[Can a later ballot pick Bo?](./agreement.md)
+- <span id="what-if-somebody-reports-a-higher-vote" />[Can a later ballot pick Bob?](./agreement.md)
   <span id="who-proposed-steve-first" />[Find the first proposal](./agreement.md#who-proposed-steve-first)
   and <span id="what-if-c-forgets-a-vote" />[restart C with a missing vote](./agreement.md#what-if-c-forgets-a-vote).
   <span id="what-did-we-prove" />[Check the assumptions](./agreement.md#what-did-we-prove).

@@ -1,7 +1,7 @@
 /-!
 # What identifies a proposal?
 
-The shop assigns each attempt a unique positive ballot. Within one slot
+Each proposer gives each attempt a unique positive ballot. Within one slot
 that ballot names exactly one value. Two slots can share a ballot and sell
 different names. See Lamport, *Paxos Made Simple*, §§2.2 and 3.
 -/

@@ -6,44 +6,42 @@ description: A taxonomy of quorum protocols, consensus, replication, failure det
 
 # What do we need to agree on?
 
-Three computers run the Moon shop. A and B say *Steve*. That's the
-name Ada picked. C hasn't answered. Can we go home?
+Three computers run the National Goose Registry. The north office and
+the front desk both report *Steve*. The ferry office hasn't answered.
 
-It depends what we asked them.
+Can we go home?
 
-- **Did Ada win the drawing?** If A and B both accepted her entry in
-  the same classic Paxos ballot, a majority has chosen it.
-- **Is Steve still on the sign?** A and B might be repeating yesterday's
-  answer. We'd like to know when we asked and how they read the sign.
-- **Is C dead?** It might be taking orders on the other side of a
-  broken link.
-- **Have we printed every receipt?** C might have sent B a print job
+- **Did Steve win the cover drawing?** Check the ballot numbers. Two
+  votes for the same proposal settle it in classic Paxos with three voters.
+- **Is Steve still on the board?** A and B might be repeating yesterday's
+  answer. When did we ask? How did they read the board?
+- **Has C stopped?** The ferry office might be filing applications on
+  the other side of a broken link.
+- **Has every page reached the press?** C might have sent B a print job
   that's still on the wire.
 
-Counting to two only gets us so far.
-
-This is a field guide to the papers. For code you can run in QuorumKit,
-start with the [protocol guides](../guides.md).
+Use this page to compare the papers. For code you can run, start with
+the [protocol guides](../guides.md).
 
 ## Pick a promise
 
-| What must the shop get right? | What to look up |
+| What must the Registry get right? | What to look up |
 | --- | --- |
 | Pick one winner from the entries in a drawing. | **Single-decree consensus.** [Classic and Flexible Paxos](./quorums.md#one-drawing) |
 | Let people read and change the sign as if there were one copy. | **Atomic registers.** [ABD, RAMBO and CASPaxos](./quorums.md#one-sign) |
-| Preserve every sale in order when a new cashier takes over. | **Replicated logs.** [Raft, Multi-Paxos and Viewstamped Replication](./logs.md) |
+| Keep every correction in order when a new leader takes over. | **Replicated logs.** [Raft, Multi-Paxos and Viewstamped Replication](./logs.md) |
 | Deliver each page before the corrections that depend on it. | **Primary-order atomic broadcast.** [Zab](./logs.md#the-printer) |
-| Charge Ada only if the warehouse can complete the sale. | **Atomic commit.** [Two-phase commit and Paxos Commit](./logs.md#two-tills) |
-| Let unrelated sales proceed in different orders. | **Commutativity and dependencies.** [Generalized Paxos, EPaxos and relatives](./paxos.md#which-orders-conflict) |
+| Charge the fee and reserve the berth together. | **Atomic commit.** [Two-phase commit and Paxos Commit](./logs.md#two-tills) |
+| Let unrelated edits proceed in different orders. | **Commutativity and dependencies.** [Generalized Paxos, EPaxos and relatives](./paxos.md#which-orders-conflict) |
 | Collect corrections. Do we need comparable answers now or convergence later? | **Partial orders.** [Lattice agreement and CRDTs](./quorums.md#corrections) |
-| Agree even if a cashier signs two winning tickets. | **Byzantine agreement.** [BPCon](../bpcon/index.md), [PBFT, HotStuff and other trust models](./faults.md) |
+| Agree even if a desk signs two winning tickets. | **Byzantine agreement.** [BPCon](../bpcon/index.md), [PBFT, HotStuff and other trust models](./faults.md) |
 | Notice when C stops answering. Decide who belongs. | **Failure detection and membership.** [SWIM, Lifeguard and Rapid](./membership.md) |
 | Account for every last print job before closing. | **Termination detection.** [Dijkstra's ring, Safra's counters and other approaches](./termination.md) |
 
 ## Read a paper in five questions
 
 A **quorum** is a set of participants whose replies suffice for a
-particular step. The step matters. A set that can accept an order might
+particular step. The step matters. A set that can accept a proposal might
 be too small to recover one. Some of the protocols in this guide don't
 use quorums at all.
 
@@ -54,20 +52,22 @@ Try filling out this card for a paper you like. Here's ours for
 | --- | --- |
 | **What must agree?** | The command at every committed log index. Followers can be behind. |
 | **What can fail?** | Peers can crash and restart with durable state. Packets can go missing, arrive late or arrive twice. Peers follow the rules. |
-| **Whose evidence counts?** | A majority elects a leader. A majority matching an entry from the leader's term lets it commit through that entry. |
+| **Whose votes count?** | A majority elects a leader. A majority matching an entry from the leader's term lets it commit through that entry. |
 | **What carries the decision forward?** | A voter remembers its term, vote and log. The election rule and log repair protect the committed prefix. |
 | **What lets work resume?** | A majority needs to stay up and communicate well enough, long enough, to elect and keep a leader. |
 
+We make no assumptions about the behavior of geese.
+
 The first four questions help us argue about **safety**. Could two
-customers ever get conflicting receipts? The last asks about **progress**.
+applicants ever get conflicting receipts? The last asks about **progress**.
 Could we spend the rest of our lives waiting for a receipt? A proof of
 one leaves the other question open.
 
 When a paper says *consensus*, look for three claims. **Agreement** rules
-out conflicting decisions. **Validity** restricts what can win. A protocol
-that always returns *Steve* needs disqualifying somehow. **Termination**
+out conflicting decisions. **Validity** restricts what can win. If nobody
+proposed *Steve*, the drawing cannot choose him. **Termination**
 says who eventually decides and under what conditions. That last word
-will mean something else when we [close the print shop](./termination.md).
+will mean something else when we [close the submissions desk](./termination.md).
 
 ## Compare one rule at a time
 
@@ -78,7 +78,7 @@ A and B can still learn.
 | --- | --- | --- |
 | [An ABD read](./quorums.md#one-sign) | A version to write back. | A majority can finish both steps without C. |
 | [A SWIM probe](./membership.md) | A way to reach C, perhaps through B. | A can suspect C. A and B may disagree about it. |
-| [A tour of Safra's ring](./termination.md#put-the-drawing-in-the-mail) | Evidence about every worker and the mail between them. | The tour stalls. Skipping C could hide a print job. |
+| [A tour of Safra's ring](./termination.md#put-the-drawing-in-the-mail) | Every worker and every letter in transit. | The tour stalls. Skipping C could hide a print job. |
 
 Start with [five computers and a drawing](./quorums.md). To see how
 one rule changes a protocol, try the [Raft variants](../raft/reading-list.md)
@@ -89,4 +89,4 @@ For a longer comparison, van Renesse, Schiper and Schneider's
 [*Vive la différence!*](https://arxiv.org/abs/1309.5671) follows Paxos,
 Viewstamped Replication and Zab from a common specification down to
 concrete steps. To see where our Raft proofs start and stop, follow
-[one sale through the Lean model](../raft/raft-proof-guide.md).
+[one correction through the Lean model](../raft/raft-proof-guide.md).
