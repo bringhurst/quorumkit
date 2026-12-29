@@ -25,89 +25,89 @@ class SimulationTest {
   }
 
   private static List<String> recover(long seed) throws IOException {
-    try (var shop = new Simulation<>(Paxos.majority("shop", 3), seed, TOTAL)) {
+    try (var desks = new Simulation<>(Paxos.majority("fees", 3), seed, TOTAL)) {
       try {
-        shop.prepare(0);
-        shop.drain();
-        assertEquals(1, shop.submit(0, 7L));
-        assertTrue(shop.deliverNext());
-        assertTrue(shop.applied(0).isEmpty());
-        shop.crash(0);
+        desks.prepare(0);
+        desks.drain();
+        assertEquals(1, desks.submit(0, 7L));
+        assertTrue(desks.deliverNext());
+        assertTrue(desks.applied(0).isEmpty());
+        desks.crash(0);
 
         // Either peer could have the other vote. The takeover needs both.
-        shop.prepare(2);
-        shop.duplicateNext();
-        shop.drain();
-        assertEquals(7L, shop.readLocal(2));
-        assertEquals(2, shop.submit(2, 5L));
-        shop.drain();
+        desks.prepare(2);
+        desks.duplicateNext();
+        desks.drain();
+        assertEquals(7L, desks.readLocal(2));
+        assertEquals(2, desks.submit(2, 5L));
+        desks.drain();
 
-        shop.restart(0);
-        shop.retry(2);
-        shop.drain();
+        desks.restart(0);
+        desks.retry(2);
+        desks.drain();
         for (int peer = 0; peer < 3; peer++) {
-          assertEquals(12L, shop.readLocal(peer));
-          assertEquals(shop.applied(2), shop.applied(peer));
+          assertEquals(12L, desks.readLocal(peer));
+          assertEquals(desks.applied(2), desks.applied(peer));
         }
-        return shop.trace();
+        return desks.trace();
       } catch (AssertionError | IOException | RuntimeException failure) {
-        throw new AssertionError(String.join("\n", shop.trace()), failure);
+        throw new AssertionError(String.join("\n", desks.trace()), failure);
       }
     }
   }
 
   @Test
   void aLearnerCanChangeSourcesWithoutTakingOver() throws IOException {
-    try (var shop = new Simulation<>(Paxos.majority("shop", 3), 42, TOTAL)) {
-      shop.prepare(0);
-      assertThrows(IllegalStateException.class, () -> shop.catchUp(0, 1));
-      shop.drain();
-      shop.isolate(2);
-      shop.submit(0, 7L);
-      shop.drain();
-      shop.healNetwork();
+    try (var desks = new Simulation<>(Paxos.majority("fees", 3), 42, TOTAL)) {
+      desks.prepare(0);
+      assertThrows(IllegalStateException.class, () -> desks.catchUp(0, 1));
+      desks.drain();
+      desks.isolate(2);
+      desks.submit(0, 7L);
+      desks.drain();
+      desks.healNetwork();
 
-      assertThrows(IllegalStateException.class, () -> shop.catchUp(0, 1));
+      assertThrows(IllegalStateException.class, () -> desks.catchUp(0, 1));
       for (int invalid : List.of(-1, 2, 3)) {
-        assertThrows(IllegalArgumentException.class, () -> shop.catchUp(2, invalid));
+        assertThrows(IllegalArgumentException.class, () -> desks.catchUp(2, invalid));
       }
-      shop.catchUp(2, 1);
-      shop.drain();
-      assertEquals(0L, shop.readLocal(2));
-      shop.catchUp(2, 0);
-      shop.drain();
-      assertEquals(7L, shop.readLocal(2));
-      assertEquals(Status.Phase.FOLLOWER, shop.status(2).phase());
-      assertEquals(Status.Phase.LEADER, shop.status(0).phase());
+      desks.catchUp(2, 1);
+      desks.drain();
+      assertEquals(0L, desks.readLocal(2));
+      desks.catchUp(2, 0);
+      desks.drain();
+      assertEquals(7L, desks.readLocal(2));
+      assertEquals(Status.Phase.FOLLOWER, desks.status(2).phase());
+      assertEquals(Status.Phase.LEADER, desks.status(0).phase());
     }
   }
 
   @Test
   void fivePeersCanChooseWithTwoOnlineAfterFourPrepare() throws IOException {
-    var group = new Paxos("shop", 5, 4, 2);
-    try (var shop = new Simulation<>(group, 23, TOTAL)) {
-      shop.prepare(0);
-      shop.dropNext();
-      shop.drain();
-      assertEquals(Status.Phase.LEADER, shop.status(0).phase());
+    var group = new Paxos("fees", 5, 4, 2);
+    try (var desks = new Simulation<>(group, 23, TOTAL)) {
+      desks.prepare(0);
+      desks.dropNext();
+      desks.drain();
+      assertEquals(Status.Phase.LEADER, desks.status(0).phase());
 
-      shop.isolate(2);
-      shop.isolate(3);
-      shop.isolate(4);
-      shop.submit(0, 5L);
-      shop.drain();
-      assertEquals(5L, shop.readLocal(1));
-      assertEquals(0L, shop.readLocal(4));
-      shop.crash(0);
-      shop.prepare(1);
-      shop.drain();
-      assertEquals(Status.Phase.PREPARING, shop.status(1).phase());
+      desks.isolate(2);
+      desks.isolate(3);
+      desks.isolate(4);
+      desks.submit(0, 5L);
+      desks.drain();
+      assertEquals(5L, desks.readLocal(1));
+      assertEquals(0L, desks.readLocal(4));
+      desks.crash(0);
+      desks.prepare(1);
+      desks.drain();
+      assertEquals(Status.Phase.PREPARING, desks.status(1).phase());
 
-      shop.healNetwork();
-      shop.retry(1);
-      shop.drain();
-      assertEquals(Status.Phase.LEADER, shop.status(1).phase());
-      assertEquals(5L, shop.readLocal(4));
+      desks.healNetwork();
+      desks.retry(1);
+      desks.drain();
+      assertEquals(Status.Phase.LEADER, desks.status(1).phase());
+      assertEquals(5L, desks.readLocal(4));
     }
   }
 }

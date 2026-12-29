@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
-/// Can C ask B for a promise while A fills B's inbox with orders? The peer leaves room for a
+/// Can C ask B for a promise while A fills B's inbox with commands? The peer leaves room for a
 /// takeover. Each queue counts bytes and packets since this client opened. The observation has no
 /// bearing on who can lead or how fresh a read might be.
 ///

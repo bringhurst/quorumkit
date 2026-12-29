@@ -17,7 +17,7 @@ import org.quorumkit.paxos.StoppedException;
 import org.quorumkit.paxos.Store;
 import org.quorumkit.paxos.StoreLease;
 
-/// Can we tell Ada she won before Java saves Steve? Each native call stages a complete image.
+/// Can we tell Alice she won before Java saves Steve? Each native call stages a complete image.
 /// Publish it before applying the winner or releasing a packet. A failed step closes the handle.
 ///
 /// @param <S> application state
@@ -116,7 +116,7 @@ public final class DrawingHost<S, C, R, T> implements AutoCloseable {
 
   /// Encode a command inside the event's reentry guard.
   ///
-  /// @param command customer's order
+  /// @param command applicant's proposal
   /// @return the command bytes
   public byte[] encode(C command) {
     var bytes = machine.commands().encode(command);
@@ -186,7 +186,7 @@ public final class DrawingHost<S, C, R, T> implements AutoCloseable {
   /// Apply a decision and collect the packets after the save. See `WriteDrawing` in the bridge.
   ///
   /// @param reply remaining bytes after any protocol fields
-  /// @return outgoing packets and applied orders, with no slot assignment
+  /// @return outgoing packets and applied commands, with no slot assignment
   public Step<C, R> finish(ByteBuffer reply) {
     var applied = new ArrayList<Step.Applied<C, R>>();
     for (int left = reply.getInt(); left > 0; --left) {

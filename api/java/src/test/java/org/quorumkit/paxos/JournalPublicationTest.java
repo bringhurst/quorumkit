@@ -21,9 +21,9 @@ import org.quorumkit.paxos.Journal.Cursor;
 
 @NullMarked
 class JournalPublicationTest {
-  private static final Paxos SHOP = Paxos.majority("moon", 1);
+  private static final Paxos GROUP = Paxos.majority("file", 1);
   private static final StateMachine<String, String, String> NAMES =
-      StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name)
+      StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name)
           .snapshotsWith(Codec.utf8());
 
   private static final class Notebook implements Journal.Storage {
@@ -50,14 +50,14 @@ class JournalPublicationTest {
     }
   }
 
-  // A restart with one old order spends two saves in prepare(). Interrupt either save. No
+  // A restart with one old command spends two saves in prepare(). Interrupt either save. No
   // application call may escape. The next ballot must cover every promise that reached disk.
   @Test
   void losePowerDuringTakeover() throws IOException {
     for (long failAt : List.of(4L, 5L)) {
       for (boolean after : List.of(false, true)) {
         var book = new Notebook();
-        try (var peer = SHOP.create(0, book, NAMES)) {
+        try (var peer = GROUP.create(0, book, NAMES)) {
           peer.prepare();
           peer.submit("Steve");
         }
@@ -65,7 +65,7 @@ class JournalPublicationTest {
         var applied = new ArrayList<String>();
         var till =
             StateMachine.returningNewState(
-                "Moon",
+                "Gale",
                 Codec.utf8(),
                 (before, name) -> {
                   applied.add(name);
@@ -74,7 +74,7 @@ class JournalPublicationTest {
         book.interrupt = failAt;
         book.after = after;
 
-        try (var peer = SHOP.reopen(0, book, till)) {
+        try (var peer = GROUP.reopen(0, book, till)) {
           assertThrows(IOException.class, peer::prepare);
           assertThrows(StoppedException.class, peer::readLocal);
           assertTrue(applied.isEmpty());
@@ -88,7 +88,7 @@ class JournalPublicationTest {
           assertEquals(117, book.writes.get(4));
         }
 
-        try (var back = SHOP.reopen(0, book.disk, till)) {
+        try (var back = GROUP.reopen(0, book.disk, till)) {
           assertEquals(sequence >= 4 ? 2 : 1, back.status().promised());
           back.prepare();
           assertEquals(List.of("Steve"), applied);
@@ -99,16 +99,16 @@ class JournalPublicationTest {
 
   @Test
   void onlyTheNewBatchesCrossTheBridge() throws IOException {
-    var named = new VotingSets("moon", 1, List.of(1L), List.of(1L));
-    for (PaxosGroup policy : List.of(SHOP, named)) {
+    var named = new VotingSets("file", 1, List.of(1L), List.of(1L));
+    for (PaxosGroup policy : List.of(GROUP, named)) {
       var group = policy.withCheckpoints("till/1");
       int header = policy instanceof VotingSets ? 116 : 105;
       for (int size : List.of(0, Paxos.MAX_STATE_BYTES)) {
         var book = new Notebook();
-        var till = NAMES.snapshotsWith(Codec.of(name -> new byte[size], bytes -> "Ada"));
+        var till = NAMES.snapshotsWith(Codec.of(name -> new byte[size], bytes -> "Alice"));
         try (var peer = group.create(0, book, till)) {
           peer.prepare();
-          peer.submit("Ada");
+          peer.submit("Alice");
           peer.saveCheckpoint();
           book.writes.clear();
 
@@ -135,21 +135,21 @@ class JournalPublicationTest {
 
   @Test
   void bothOwnersPublishTheSameBytes(@TempDir Path home) throws IOException {
-    var group = SHOP.withCheckpoints("till/1");
+    var group = GROUP.withCheckpoints("till/1");
     var book = Journal.memory();
     for (var disk : List.of(book, Journal.directory(home))) {
       try (var peer = group.create(0, disk, NAMES)) {
         peer.prepare();
-        peer.submit("Ada");
+        peer.submit("Alice");
         peer.saveCheckpoint();
-        peer.submit("星\0");
+        peer.submit("羽\0");
         peer.beginReadBarrier();
       }
 
       try (var peer = group.reopen(0, disk, NAMES)) {
-        assertEquals("Ada", peer.readLocal());
+        assertEquals("Alice", peer.readLocal());
         assertEquals(1, peer.prepare().applied().size());
-        assertEquals("星\0", peer.readLocal());
+        assertEquals("羽\0", peer.readLocal());
       }
     }
 

@@ -20,11 +20,11 @@ import org.quorumkit.transport.Transport;
 @NullMarked
 @Timeout(15)
 class PageTimerTest {
-  private static final Paxos GROUP = Paxos.majority("moon", 2).withCheckpoints("names/1");
+  private static final Paxos GROUP = Paxos.majority("file", 2).withCheckpoints("names/1");
   private static final int PAGES = 8;
   private static final int LENGTH = PAGES * 65536 + 1;
   private static final StateMachine<String, String, String> NAMES =
-      StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name.repeat(LENGTH))
+      StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name.repeat(LENGTH))
           .snapshotsWith(Codec.utf8());
 
   // A sends eight full pages and one last byte. Only a full page takes over 64 KiB on the wire.

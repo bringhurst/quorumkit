@@ -9,7 +9,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 
-/// Which shop sent the vote? Pass the whole policy to the driver at open. The driver puts it on
+/// Which group sent the vote? Pass the whole policy to the driver at open. The driver puts it on
 /// disk and in every packet. See api/cpp/src/paxos/group.cpp and api/java/native/paxos/bridge.cpp.
 @NullMarked
 final class Header {

@@ -7,14 +7,14 @@ import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
 
-/// When can Ada take her receipt home? A slot can still go to Bo. Wait until the local till has
-/// applied Ada's order in that slot. Keep the customer and order number in the command so another
-/// cashier can recognize a retry. See [PaxosGroup#createClient].
+/// When can Alice take her receipt home? Bob can still win the slot she was given. Wait until the
+/// local peer applies Alice's command there. Include her identity and request number so another
+/// desk can recognize a retry. See [PaxosGroup#createClient].
 ///
 /// Each peer serves one local call at a time. A second caller gets a
 /// [java.util.concurrent.RejectedExecutionException]. Use one proposer at a time for progress.
 /// Calling another peer can start a competing ballot. The codec must support concurrent use by the
-/// caller encoding orders and the peer applying them. A caller can use a virtual thread.
+/// caller encoding commands and the peer applying them. A caller can use a virtual thread.
 ///
 /// @param <S> immutable state
 /// @param <C> command type
@@ -41,9 +41,9 @@ public final class Client<S, C, R> implements AutoCloseable {
     return service.inbox();
   }
 
-  /// Submit one order with a five-second timeout.
+  /// Submit one command with a five-second timeout.
   ///
-  /// @param command order to replicate
+  /// @param command value to replicate
   /// @return the applied result
   /// @throws IOException on failure, including [OutcomeUnknownException] after admission
   /// @throws TimeoutException if time ran out before admission
@@ -54,11 +54,12 @@ public final class Client<S, C, R> implements AutoCloseable {
   }
 
   /// Prepare a ballot if needed and submit the command once. A timeout or interruption before
-  /// admission withdraws the order. A lost receipt leaves the order free to take effect. Recover
-  /// with the same order number and command on a machine that remembers prior receipts.
+  /// admission withdraws the request. After admission a command can take effect even if its reply
+  /// never arrives. Retry with the same request number and bytes on a machine that remembers prior
+  /// receipts.
   ///
-  /// @param command order to replicate
-  /// @param timeout time available for encoding, preparation and the sale
+  /// @param command value to replicate
+  /// @param timeout time available for encoding, preparation and replication
   /// @return the applied result
   /// @throws LimitException if the peer has run out of ballots or slots
   /// @throws IOException on failure, including [OutcomeUnknownException] after admission
@@ -73,6 +74,7 @@ public final class Client<S, C, R> implements AutoCloseable {
       throw new IllegalArgumentException("Paxos command exceeds 1024 bytes");
     }
 
+    // A codec may reuse its buffer as soon as the caller stops waiting.
     return service.call(Optional.of(bytes.clone()), deadline).result().orElseThrow();
   }
 
@@ -89,7 +91,7 @@ public final class Client<S, C, R> implements AutoCloseable {
   /// the leader admits it. A timeout can leave the marker in the log.
   ///
   /// @param timeout time available for preparation and the read
-  /// @return the state through the marker, possibly including later orders
+  /// @return the state through the marker, possibly including later commands
   /// @throws LimitException if the peer has run out of ballots or slots
   /// @throws IOException if the peer fails or loses its ballot
   /// @throws TimeoutException if time ran out
@@ -107,7 +109,7 @@ public final class Client<S, C, R> implements AutoCloseable {
   }
 
   /// Stop the local peer and release its route. Wake the caller and wait for any active disk call.
-  /// The host keeps the store and transport. An admitted order can still take effect.
+  /// The host keeps the store and transport. An admitted command can still take effect.
   @Override
   public void close() {
     service.close();

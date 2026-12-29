@@ -13,7 +13,7 @@ import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 
-// B holds an 8 MiB till. How many of those bytes does Java copy to accept one more order? Count
+// B holds an 8 MiB till. How many of those bytes does Java copy to accept one more command? Count
 // both buffers in NativeHandle.call, including status, cursor and packet lengths. The directory
 // owner writes its own journal. A Java store needs the update in the reply.
 @NullMarked
@@ -22,12 +22,12 @@ class JournalBridgeTest {
   private static final int RECEIVE = 3;
   private static final int REOPEN = 5;
   private static final int REOPEN_SETS = 10;
-  private static final String ORDER = "x".repeat(64);
+  private static final String COMMAND = "x".repeat(64);
 
   @Test
   void countEveryByteOfTheRequestAndReply(@TempDir Path home) throws IOException {
-    var named = new VotingSets("moon", 3, List.of(3L, 5L, 6L), List.of(3L, 5L, 6L));
-    for (PaxosGroup group : List.of(Paxos.majority("moon", 3), named)) {
+    var named = new VotingSets("file", 3, List.of(3L, 5L, 6L), List.of(3L, 5L, 6L));
+    for (PaxosGroup group : List.of(Paxos.majority("file", 3), named)) {
       for (var policy : List.of(group, group.withCheckpoints("name/1"))) {
         var sizes =
             policy.checkpointFormat().isPresent() ? List.of(0, Paxos.MAX_STATE_BYTES) : List.of(0);
@@ -41,8 +41,8 @@ class JournalBridgeTest {
 
   private static void count(PaxosGroup group, Journal disk, int size) throws IOException {
     var names =
-        StateMachine.returningNewState("Moon", Codec.utf8(), (before, name) -> name)
-            .snapshotsWith(Codec.of(name -> new byte[size], bytes -> "Ada"));
+        StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name)
+            .snapshotsWith(Codec.of(name -> new byte[size], bytes -> "Alice"));
     boolean checkpoint = group.checkpointFormat().isPresent();
     boolean named = group instanceof VotingSets;
 
@@ -50,18 +50,18 @@ class JournalBridgeTest {
       try (var b = group.create(1, disk, names)) {
         a.receive(1, to(b.receive(0, to(a.prepare(), 1)), 0));
         if (checkpoint) {
-          var ack = b.receive(0, to(a.submit("Ada"), 1));
+          var ack = b.receive(0, to(a.submit("Alice"), 1));
           b.receive(0, to(a.receive(1, to(ack, 0)), 1));
           assertEquals(1, b.saveCheckpoint());
         }
 
         for (int i = 0; i < 8; i++) {
-          b.receive(0, to(a.submit(ORDER), 1));
+          b.receive(0, to(a.submit(COMMAND), 1));
         }
       }
 
       // A asks for a ninth vote, repeats it, then starts a read. The next promise reports nine
-      // orders at 85 bytes each and a 25-byte marker.
+      // commands at 85 bytes each and a 25-byte marker.
       try (var b = NativeHandle.paxos()) {
         var open = b.call(named ? REOPEN_SETS : REOPEN, 1, Header.open(group, disk));
         assertEquals(0, open.get());
@@ -71,7 +71,7 @@ class JournalBridgeTest {
         int packet = 59 + extra + (checkpoint ? 10 : 0);
         int frame = 55 + (checkpoint ? 9 : 0);
 
-        var vote = to(a.submit(ORDER), 1);
+        var vote = to(a.submit(COMMAND), 1);
         assertEquals(packet + 77, vote.length);
         receive(b, disk, vote, batch + 77, frame + 12 + packet + 8);
         receive(b, disk, vote, 0, frame + 12 + packet + 8);

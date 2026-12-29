@@ -18,7 +18,7 @@ java {
     withJavadocJar()
 }
 
-// Readers can run a lesson with just the SDK and the shop JAR. Compiling
+// Readers can run a lesson with just the SDK and the examples JAR. Compiling
 // examples separately also catches an accidental dependency on a test.
 sourceSets.create('examples') {
     java.srcDir 'examples'
@@ -33,7 +33,7 @@ assemble.dependsOn examplesJar
 // Keep the Apache server classes off the client and test classpaths.
 sourceSets.create('zookeeper')
 
-// Compare both shop readers against one prediction.
+// Compare the Java and C++ metric readers against one prediction.
 processTestResources {
     from('../cpp/examples/observability') {
         include 'calls.txt', 'io.txt', 'stalled.txt', 'backlog.txt', 'drained.txt', 'slow.txt'

@@ -23,7 +23,7 @@ import org.quorumkit.machine.Transition;
 class ReplicaTest {
   private static final StateMachine<String, String, String> NAMES =
       StateMachine.returningCustomResult(
-          "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before));
+          "Gale", Codec.utf8(), (before, name) -> new Transition<>(name, before));
 
   private static byte[] to(Step<String, String> step, int destination) {
     return step.outgoing().stream()
@@ -34,7 +34,7 @@ class ReplicaTest {
   }
 
   @Test
-  void recoverAChoiceBeforeTheCustomerGetsAReceipt() throws IOException {
+  void recoverAChoiceBeforeTheCallerGetsAReceipt() throws IOException {
     var group = Paxos.majority("drawing", 3);
     var disk = Journal.memory();
     try (var second = group.create(1, Journal.memory(), NAMES);
@@ -44,22 +44,22 @@ class ReplicaTest {
         assertThrows(IllegalStateException.class, () -> first.submit("Steve"));
         var promise = second.receive(0, to(first.prepare(), 1));
         first.receive(1, to(promise, 0));
-        var order = first.submit("Steve");
-        assertEquals(1, order.submittedSlot());
-        assertTrue(order.applied().isEmpty());
-        delayed = to(second.receive(0, to(order, 1)), 0);
+        var command = first.submit("Steve");
+        assertEquals(1, command.submittedSlot());
+        assertTrue(command.applied().isEmpty());
+        delayed = to(second.receive(0, to(command, 1)), 0);
       }
 
       var promise = second.receive(2, to(third.prepare(), 1));
       var recovered = third.receive(1, to(promise, 2));
       var votes = second.receive(2, to(recovered, 1));
       var result = third.receive(1, to(votes, 2));
-      assertEquals(List.of(new Step.Applied<>(1, "Steve", "Moon")), result.applied());
+      assertEquals(List.of(new Step.Applied<>(1, "Steve", "Gale")), result.applied());
       assertEquals("Steve", third.readLocal());
 
       try (var back = group.reopen(0, disk, NAMES)) {
         assertTrue(back.receive(1, delayed).applied().isEmpty());
-        assertEquals("Moon", back.readLocal());
+        assertEquals("Gale", back.readLocal());
         assertEquals(result.applied(), back.receive(2, to(third.retry(), 0)).applied());
         assertTrue(back.receive(2, to(result, 0)).applied().isEmpty());
         assertEquals("Steve", back.readLocal());
@@ -68,9 +68,9 @@ class ReplicaTest {
   }
 
   @Test
-  void rejectLongNamesAndOrdersBeforeAssigningASlot() throws IOException {
-    assertThrows(IllegalArgumentException.class, () -> Paxos.majority("星".repeat(86), 1));
-    var group = Paxos.majority("星".repeat(85), 1);
+  void rejectLongNamesAndCommandsBeforeAssigningASlot() throws IOException {
+    assertThrows(IllegalArgumentException.class, () -> Paxos.majority("羽".repeat(86), 1));
+    var group = Paxos.majority("羽".repeat(85), 1);
     try (var peer = group.create(0, Journal.memory(), NAMES)) {
       peer.prepare();
       var limit = "s".repeat(Paxos.MAX_COMMAND_BYTES);
@@ -81,7 +81,7 @@ class ReplicaTest {
   }
 
   @Test
-  void oneMoreOrderNeedsAnotherBatch() throws IOException {
+  void oneMoreCommandNeedsAnotherBatch() throws IOException {
     var group = Paxos.majority("long", 3);
     try (var first = group.create(0, Journal.memory(), NAMES);
         var second = group.create(1, Journal.memory(), NAMES);
@@ -102,7 +102,7 @@ class ReplicaTest {
       assertEquals(2, last.outgoing().size());
       assertFalse(last.more());
 
-      // The first 256 slots are holes. Choose the final order first.
+      // The first 256 slots are holes. Choose the final command first.
       var ack = second.receive(2, to(last, 1));
       assertTrue(third.receive(1, to(ack, 2)).applied().isEmpty());
       for (var packet : page.outgoing()) {
@@ -132,15 +132,15 @@ class ReplicaTest {
         var c = group.create(2, Journal.memory(), names)) {
       var promise = b.receive(0, to(a.prepare(), 1));
       a.receive(1, to(promise, 0));
-      var vote = b.receive(0, to(a.submit("Moon"), 1));
+      var vote = b.receive(0, to(a.submit("Gale"), 1));
       b.receive(0, to(a.receive(1, to(vote, 0)), 1));
       assertEquals(1, b.saveCheckpoint());
 
-      var order = "x".repeat(Paxos.MAX_COMMAND_BYTES);
+      var command = "x".repeat(Paxos.MAX_COMMAND_BYTES);
       for (int i = 0; i < 256; ++i) {
-        b.receive(0, to(a.submit(order), 1));
+        b.receive(0, to(a.submit(command), 1));
       }
-      b.receive(0, to(a.submit("Ada"), 1));
+      b.receive(0, to(a.submit("Alice"), 1));
 
       var first = to(b.receive(2, to(c.prepare(), 1)), 2);
       assertEquals(group.packetLimit(), first.length);
@@ -153,14 +153,14 @@ class ReplicaTest {
       var copy = b.receive(2, to(fetch, 1));
       assertTrue(c.receive(1, to(copy, 2)).more());
       assertEquals(1, c.status().cut());
-      assertEquals(259, c.submit("Bo").submittedSlot());
+      assertEquals(259, c.submit("Bob").submittedSlot());
     }
   }
 
   @Test
-  void fourPromisesLetTwoOfFiveKeepSelling() throws IOException {
-    assertThrows(IllegalArgumentException.class, () -> new Paxos("moon", 5, 3, 2));
-    var group = new Paxos("moon", 5, 4, 2);
+  void fourPromisesLetTwoOfFiveChooseMoreCommands() throws IOException {
+    assertThrows(IllegalArgumentException.class, () -> new Paxos("file", 5, 3, 2));
+    var group = new Paxos("file", 5, 4, 2);
     try (var a = group.create(0, Journal.memory(), NAMES);
         var b = group.create(1, Journal.memory(), NAMES);
         var c = group.create(2, Journal.memory(), NAMES);
@@ -180,7 +180,7 @@ class ReplicaTest {
       assertTrue(a.receive(1, to(early, 0)).applied().isEmpty());
       var late = b.receive(0, to(first, 1));
       assertEquals(
-          List.of(new Step.Applied<>(1, "Shirley", "Moon"), new Step.Applied<>(2, "", "Shirley")),
+          List.of(new Step.Applied<>(1, "Shirley", "Gale"), new Step.Applied<>(2, "", "Shirley")),
           a.receive(1, to(late, 0)).applied());
       assertEquals(2, a.status().delivered());
     }
@@ -188,7 +188,7 @@ class ReplicaTest {
 
   @Test
   void onlyOneReplicaCanSpendTheNextBallot() throws IOException {
-    var group = Paxos.majority("moon", 1);
+    var group = Paxos.majority("file", 1);
     var disk = Journal.memory();
     try (var peer = group.create(0, disk, NAMES)) {
       assertThrows(IllegalStateException.class, () -> group.reopen(0, disk, NAMES));
@@ -206,7 +206,7 @@ class ReplicaTest {
   void reopenTheDiskAndCheckItsOwner(@TempDir Path directory) throws IOException {
     var path = directory.resolve("peer");
     var disk = Journal.directory(path);
-    var group = Paxos.majority("moon", 1);
+    var group = Paxos.majority("file", 1);
     assertThrows(IOException.class, () -> group.reopen(0, disk, NAMES));
     assertFalse(Files.exists(path));
 
@@ -224,7 +224,7 @@ class ReplicaTest {
     }
 
     var image = Files.readAllBytes(head);
-    var other = Paxos.majority("sun", 1);
+    var other = Paxos.majority("fees", 1);
     assertThrows(IllegalStateException.class, () -> other.reopen(0, disk, NAMES));
     assertThrows(IllegalStateException.class, () -> group.create(0, disk, NAMES));
     assertArrayEquals(image, Files.readAllBytes(head));
@@ -246,7 +246,7 @@ class ReplicaTest {
 
   @Test
   void failedWriteStopsThePeerOnEitherSideOfPublication() throws IOException {
-    var group = Paxos.majority("moon", 1);
+    var group = Paxos.majority("file", 1);
     for (boolean after : List.of(false, true)) {
       var disk = Journal.memory();
       var failing =
@@ -280,14 +280,14 @@ class ReplicaTest {
       failing.cutPower = false;
       try (var back = group.reopen(0, failing, NAMES)) {
         back.prepare();
-        assertEquals(after ? "Steve" : "Moon", back.readLocal());
+        assertEquals(after ? "Steve" : "Gale", back.readLocal());
       }
     }
   }
 
   @Test
   void aForeignThreadCannotCloseTheHandle() throws Exception {
-    try (var peer = Paxos.majority("moon", 1).create(0, Journal.memory(), NAMES);
+    try (var peer = Paxos.majority("file", 1).create(0, Journal.memory(), NAMES);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       executor.submit(() -> assertThrows(IllegalStateException.class, peer::close)).get();
       peer.prepare();

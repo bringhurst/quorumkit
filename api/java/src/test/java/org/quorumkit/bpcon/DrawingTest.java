@@ -35,7 +35,7 @@ class DrawingTest {
     var key = CaptionVotes.drawing().voters().getFirst();
     var one = List.of(key);
     assertThrows(IllegalArgumentException.class, () -> new Drawing("\ud800", 1, one, 1));
-    assertThrows(IllegalArgumentException.class, () -> new Drawing("月".repeat(86), 1, one, 1));
+    assertThrows(IllegalArgumentException.class, () -> new Drawing("鵝".repeat(86), 1, one, 1));
     assertThrows(IllegalArgumentException.class, () -> new Drawing("m", 0, one, 1));
     assertThrows(IllegalArgumentException.class, () -> new Drawing("m", 1, one, 0));
     assertThrows(IllegalArgumentException.class, () -> new Drawing("m", 1, List.of(), 1));
