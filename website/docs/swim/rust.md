@@ -1,11 +1,11 @@
 ---
 sidebar_label: Rust
-description: Ask B to reach the Moon printer. Run three SWIM detectors in Rust and deliver a reply just as the probe expires.
+description: Ask B to reach the upstairs printer. Run three SWIM detectors in Rust and deliver a reply just as the probe expires.
 ---
 
 # Rust: Can B beat the deadline?
 
-Desk A pings the Moon printer C at 0 ms. The ping gets lost. A can
+The front desk A pings the upstairs printer C at 0 ms. The ping gets lost. A can
 ask desk B for help after 3 ms. The trip from A to B to C and back
 takes 4 ms. The probe ends at 10 ms.
 
@@ -36,7 +36,7 @@ program moves packets by hand. Each hop takes one millisecond. If
 A still has a timer after reading the reply, run it at the same time.
 
 ```rust
-//! Can B still help if A sleeps through the probe deadline?
+//! The front desk missed the printer. Can a reply at exactly 10 ms save the probe?
 
 use quorumkit::swim::{Error, Health, Report, Settings};
 
@@ -49,7 +49,7 @@ fn desk(subject: u64) -> Report {
 }
 
 fn check(woke: u64) -> Result<(), Error> {
-    let shop = Settings {
+    let settings = Settings {
         wait: 3,
         period: 10,
         grace: 20,
@@ -57,10 +57,11 @@ fn check(woke: u64) -> Result<(), Error> {
         room: 2,
     };
 
-    let mut a = shop.open(1, 7, 0, &[desk(2), desk(3)])?;
-    let mut b = shop.open(2, 8, 0, &[desk(1), desk(3)])?;
-    let mut c = shop.open(3, 9, 0, &[desk(1), desk(2)])?;
+    let mut a = settings.open(1, 7, 0, &[desk(2), desk(3)])?;
+    let mut b = settings.open(2, 8, 0, &[desk(1), desk(3)])?;
+    let mut c = settings.open(3, 9, 0, &[desk(1), desk(2)])?;
 
+    // Drop the direct ping. A can still ask B if it wakes before the deadline.
     let lost = a.probe(0, 3, &[2])?;
     let mut step = a.timeout(woke, lost.timers[0])?;
     println!("A woke at {woke} ms. Requests: {}", step.outgoing.len());
@@ -72,6 +73,7 @@ fn check(woke: u64) -> Result<(), Error> {
 
         let now = woke + 4;
         step = a.receive(now, 2, &reply.outgoing[0].data)?;
+        // A late reply leaves the timer armed. Let it record the miss.
         if step.result.is_none() {
             step = a.timeout(now, step.timers[0])?;
         }

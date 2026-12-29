@@ -1,11 +1,11 @@
 ---
 sidebar_label: Python
-description: Lose a ping to the Moon printer. Run two SWIM detectors in Python and compare their suspicion timers.
+description: Lose a ping to the upstairs printer. Run two SWIM detectors in Python and compare their suspicion timers.
 ---
 
 # Python: When does B start waiting?
 
-The Moon's front desk A suspects printer C at 10 ms. The back desk B
+The front desk A suspects the upstairs printer C at 10 ms. Desk B
 hears about it at 16 ms. Each desk gives C 20 ms to refute the
 suspicion. When does B's timer run out?
 
@@ -52,11 +52,13 @@ with (
         2, boot=5, now=0, others=[front, printer], settings=settings
     ) as b,
 ):
+    # Drop the ping. Only the front desk has seen a miss at 10 ms.
     lost = a.probe(0, 3)
     waiting = a.timeout(3, lost.timers[0])
     miss = a.timeout(10, waiting.timers[0])
     print("A suspects C at", miss.changes[0].observed_at)
 
+    # B starts its own 20 ms wait when the news reaches it on this ping.
     ping = a.probe(10, 2)
     reply = b.receive(16, 1, ping.outgoing[0].data)
     answer = a.receive(17, 2, reply.outgoing[0].data)

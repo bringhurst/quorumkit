@@ -5,7 +5,7 @@ description: Give a printer room to answer a suspicion. Run two SWIM detectors a
 
 # Java: Why does A still suspect the printer?
 
-The Moon's front desk A misses a reply from printer C. On the next
+The front desk A misses a reply from the upstairs printer C. On the next
 probe C answers right away. Is that enough to stop A's suspicion timer?
 
 Run two detectors in one JVM. The program sets the clock in milliseconds.
@@ -28,11 +28,13 @@ void check(int room) {
 
   try (var a = swim.open(1, 7, 0, List.of(printer));
       var c = swim.open(3, 8, 0, List.of(desk))) {
+    // Drop the first ping. Save the alarm so we can try it after the next reply.
     var lost = a.probe(0, 3);
     var waiting = a.timeout(3, lost.timers().getFirst());
     var miss = a.timeout(10, waiting.timers().getFirst());
     var alarm = miss.timers().getFirst();
 
+    // The suspicion can travel on this ping only if the packet has room.
     var ping = a.probe(10, 3);
     var reply = c.receive(11, 1, ping.outgoing().getFirst().bytes());
     var back = a.receive(12, 3, reply.outgoing().getFirst().bytes());
@@ -89,7 +91,7 @@ old alarm at 30 ms. A has no change to report.
 
 With zero slots, C hears only the ping. The ACK finishes the probe.
 A still has a suspicion at incarnation 0. At 30 ms A marks C dead.
-Bo can watch C print a receipt at that very moment. A's view gives
+Bob can watch page seven come out at that very moment. A's view gives
 it no right to [remove a voter](./membership.md) or release a lock.
 
 ## Run the detector on your event loop

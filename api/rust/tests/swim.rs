@@ -7,7 +7,7 @@ use quorumkit::swim::{
     Error, Health, Observation, Outcome, Report, Settings, Step, Timer, TimerKind, View,
 };
 
-const SHOP: Settings = Settings {
+const SETTINGS: Settings = Settings {
     wait: 3,
     period: 10,
     grace: 20,
@@ -31,8 +31,8 @@ fn packet(step: &Step, to: u64) -> &[u8] {
 
 #[test]
 fn helper_zero_closes_before_a_reads_the_reply() -> Result<(), Error> {
-    let mut a = SHOP.open(1, 7, 0, &[alive(0), alive(3)])?;
-    let mut c = SHOP.open(3, 8, 0, &[alive(1), alive(0)])?;
+    let mut a = SETTINGS.open(1, 7, 0, &[alive(0), alive(3)])?;
+    let mut c = SETTINGS.open(3, 8, 0, &[alive(1), alive(0)])?;
     let mut helpers = vec![0];
     let ping = a.probe(10, 3, &helpers)?;
     helpers.clear();
@@ -58,7 +58,7 @@ fn helper_zero_closes_before_a_reads_the_reply() -> Result<(), Error> {
     assert_eq!(request.timers, [deadline]);
 
     let relay = {
-        let mut b = SHOP.open(0, 9, 0, &[alive(1), alive(3)])?;
+        let mut b = SETTINGS.open(0, 9, 0, &[alive(1), alive(3)])?;
         let retry = b.receive(14, 1, packet(&request, 0))?;
         let ack = c.receive(15, 0, packet(&retry, 3))?;
 
@@ -121,12 +121,12 @@ fn helper_zero_closes_before_a_reads_the_reply() -> Result<(), Error> {
 #[test]
 fn a_worker_can_deliver_a_packet_after_the_sender_drops() -> Result<(), Error> {
     let ping = {
-        let mut a = SHOP.open(1, 7, 0, &[alive(3)])?;
+        let mut a = SETTINGS.open(1, 7, 0, &[alive(3)])?;
         a.probe(0, 3, &[])?
     };
 
     let ack = std::thread::spawn(move || {
-        let mut c = SHOP.open(3, 8, 0, &[alive(1)])?;
+        let mut c = SETTINGS.open(3, 8, 0, &[alive(1)])?;
         c.receive(1, 1, packet(&ping, 3))
     })
     .join()
@@ -138,8 +138,8 @@ fn a_worker_can_deliver_a_packet_after_the_sender_drops() -> Result<(), Error> {
 
 #[test]
 fn old_ack_brings_a_new_incarnation() -> Result<(), Error> {
-    let mut a = SHOP.open(1, 7, 0, &[alive(3)])?;
-    let mut c = SHOP.open(3, 8, 0, &[alive(1)])?;
+    let mut a = SETTINGS.open(1, 7, 0, &[alive(3)])?;
+    let mut c = SETTINGS.open(3, 8, 0, &[alive(1)])?;
     let suspect = Report {
         state: Health::Suspect,
         ..alive(3)
@@ -188,8 +188,11 @@ fn old_ack_brings_a_new_incarnation() -> Result<(), Error> {
 
 #[test]
 fn only_a_complete_ack_from_c_finishes_the_probe() -> Result<(), Error> {
-    let shop = Settings { room: 0, ..SHOP };
-    let mut a = shop.open(1, u64::MAX, 0, &[alive(3), alive(0)])?;
+    let settings = Settings {
+        room: 0,
+        ..SETTINGS
+    };
+    let mut a = settings.open(1, u64::MAX, 0, &[alive(3), alive(0)])?;
     let suspect = Report {
         state: Health::Suspect,
         ..alive(3)
@@ -232,7 +235,10 @@ fn only_a_complete_ack_from_c_finishes_the_probe() -> Result<(), Error> {
 
 #[test]
 fn full_inventory_and_packet() -> Result<(), Error> {
-    let shop = Settings { room: 64, ..SHOP };
+    let settings = Settings {
+        room: 64,
+        ..SETTINGS
+    };
     let mut rows: Vec<_> = (0..513)
         .map(|subject| Report {
             subject,
@@ -241,12 +247,12 @@ fn full_inventory_and_packet() -> Result<(), Error> {
         })
         .collect();
     assert!(matches!(
-        shop.open(u64::MAX, 5, 0, &rows),
+        settings.open(u64::MAX, 5, 0, &rows),
         Err(Error::Invalid)
     ));
 
     rows.pop();
-    let mut a = shop.open(u64::MAX, 5, 5, &rows)?;
+    let mut a = settings.open(u64::MAX, 5, 5, &rows)?;
     let initial = a.last_step()?;
     assert_eq!(initial.changes.len(), 512);
     assert_eq!(initial.changes[511].report, rows[511]);
@@ -281,7 +287,7 @@ fn full_inventory_and_packet() -> Result<(), Error> {
     assert_eq!(data.len(), 1143);
     let peers: Vec<_> = (0..64).chain([u64::MAX]).map(alive).collect();
 
-    let mut b = shop.open(64, 6, 0, &peers)?;
+    let mut b = settings.open(64, 6, 0, &peers)?;
     let seen = b.receive(27, u64::MAX, data)?;
     assert_eq!(seen.changes.len(), 64);
     let last = Report {
@@ -302,25 +308,37 @@ fn full_inventory_and_packet() -> Result<(), Error> {
 
 #[test]
 fn opening_errors_and_the_last_tick() -> Result<(), Error> {
-    let mut alone = SHOP.open(1, 7, 0, &[])?;
+    let mut alone = SETTINGS.open(1, 7, 0, &[])?;
     assert!(alone.last_step()?.changes.is_empty());
     assert_eq!(alone.probe(0, 3, &[]), Err(Error::Invalid));
 
-    for shop in [
-        Settings { wait: 0, ..SHOP },
-        Settings { period: 8, ..SHOP },
-        Settings { grace: 0, ..SHOP },
-        Settings { room: 65, ..SHOP },
+    for settings in [
+        Settings {
+            wait: 0,
+            ..SETTINGS
+        },
+        Settings {
+            period: 8,
+            ..SETTINGS
+        },
+        Settings {
+            grace: 0,
+            ..SETTINGS
+        },
+        Settings {
+            room: 65,
+            ..SETTINGS
+        },
     ] {
-        assert!(matches!(shop.open(1, 7, 0, &[]), Err(Error::Invalid)));
+        assert!(matches!(settings.open(1, 7, 0, &[]), Err(Error::Invalid)));
     }
 
     assert!(matches!(
-        SHOP.open(1, 7, 0, &[alive(1)]),
+        SETTINGS.open(1, 7, 0, &[alive(1)]),
         Err(Error::Invalid)
     ));
     assert!(matches!(
-        SHOP.open(1, 7, 0, &[alive(3); 2]),
+        SETTINGS.open(1, 7, 0, &[alive(3); 2]),
         Err(Error::Invalid)
     ));
 
@@ -329,11 +347,11 @@ fn opening_errors_and_the_last_tick() -> Result<(), Error> {
         ..alive(3)
     }];
     assert!(matches!(
-        SHOP.open(1, 7, u64::MAX - 19, &rows),
+        SETTINGS.open(1, 7, u64::MAX - 19, &rows),
         Err(Error::Exhausted)
     ));
 
-    let mut a = SHOP.open(1, 7, u64::MAX - 20, &rows)?;
+    let mut a = SETTINGS.open(1, 7, u64::MAX - 20, &rows)?;
     let alarm = a.last_step()?.timers[0];
     assert_eq!(alarm.due, u64::MAX);
     assert_eq!(

@@ -24,7 +24,7 @@ import org.quorumkit.swim.Step.View;
 
 @NullMarked
 class DetectorTest {
-  private static final Swim SHOP = new Swim(3, 10, 20, 3, 2);
+  private static final Swim SETTINGS = new Swim(3, 10, 20, 3, 2);
   private static final Report A = new Report(1, 0, Health.ALIVE);
   private static final Report B = new Report(0, 0, Health.ALIVE);
   private static final Report C = new Report(3, 0, Health.ALIVE);
@@ -33,7 +33,8 @@ class DetectorTest {
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "false")
   void theDefaultSdkHasNoDetector() {
     for (int i = 0; i < 2; i++) {
-      var error = assertThrows(IllegalStateException.class, () -> SHOP.open(1, 7, 0, List.of(C)));
+      var error =
+          assertThrows(IllegalStateException.class, () -> SETTINGS.open(1, 7, 0, List.of(C)));
       assertEquals("Build with -Pswim=true", error.getMessage());
     }
   }
@@ -42,8 +43,8 @@ class DetectorTest {
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
   void helperZeroAnswersTheFirstProbe() {
-    try (var a = SHOP.open(1, 7, 0, List.of(B, C));
-        var c = SHOP.open(3, 8, 0, List.of(A, B))) {
+    try (var a = SETTINGS.open(1, 7, 0, List.of(B, C));
+        var c = SETTINGS.open(3, 8, 0, List.of(A, B))) {
       long[] helpers = {0};
       var ping = a.probe(10, 3, helpers);
       helpers[0] = 3;
@@ -53,7 +54,7 @@ class DetectorTest {
       var direct = c.receive(11, 1, packet(ping, 3));
 
       Step relay;
-      try (var b = SHOP.open(0, 9, 0, List.of(A, C))) {
+      try (var b = SETTINGS.open(0, 9, 0, List.of(A, C))) {
         var ask = a.timeout(13, timer);
         assertEquals(List.of(new Timer(Kind.DEADLINE, 1, 3, 7, 1, 0, 20)), ask.timers());
 
@@ -94,8 +95,8 @@ class DetectorTest {
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
   void onlyTheNewIncarnationStopsTheAlarm() {
-    try (var a = SHOP.open(1, 7, 0, List.of(B, C));
-        var c = SHOP.open(3, 8, 0, List.of(A, B))) {
+    try (var a = SETTINGS.open(1, 7, 0, List.of(B, C));
+        var c = SETTINGS.open(3, 8, 0, List.of(A, B))) {
       var suspect = new Report(3, 0, Health.SUSPECT);
       var alarm = a.notice(9, suspect).timers().getFirst();
       var ping = a.probe(10, 3);
@@ -135,8 +136,8 @@ class DetectorTest {
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
   void anOldAnswerCanBringANewReport() {
-    try (var a = SHOP.open(1, 7, 0, List.of(C));
-        var c = SHOP.open(3, 8, 0, List.of(A))) {
+    try (var a = SETTINGS.open(1, 7, 0, List.of(C));
+        var c = SETTINGS.open(3, 8, 0, List.of(A))) {
       a.notice(0, new Report(3, 0, Health.SUSPECT));
       var ping = a.probe(0, 3);
       var held = c.receive(1, 1, packet(ping, 3));
@@ -245,13 +246,13 @@ class DetectorTest {
   @Test
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
   void invalidSettingsAndClockExhaustion() {
-    try (var alone = SHOP.open(1, 7, 0, List.of())) {
+    try (var alone = SETTINGS.open(1, 7, 0, List.of())) {
       assertTrue(alone.lastStep().changes().isEmpty());
       assertThrows(IllegalArgumentException.class, () -> alone.probe(0, 3));
     }
 
-    assertThrows(IllegalArgumentException.class, () -> SHOP.open(1, 7, 0, List.of(A)));
-    assertThrows(IllegalArgumentException.class, () -> SHOP.open(1, 7, 0, List.of(C, C)));
+    assertThrows(IllegalArgumentException.class, () -> SETTINGS.open(1, 7, 0, List.of(A)));
+    assertThrows(IllegalArgumentException.class, () -> SETTINGS.open(1, 7, 0, List.of(C, C)));
     assertThrows(
         IllegalArgumentException.class, () -> new Swim(3, 8, 20, 3, 2).open(1, 7, 0, List.of(C)));
     assertThrows(
@@ -260,9 +261,9 @@ class DetectorTest {
         IllegalArgumentException.class, () -> new Swim(3, 10, 20, 3, 65).open(1, 7, 0, List.of(C)));
 
     var suspect = new Report(3, 9, Health.SUSPECT);
-    assertThrows(ArithmeticException.class, () -> SHOP.open(1, 7, -20, List.of(suspect)));
+    assertThrows(ArithmeticException.class, () -> SETTINGS.open(1, 7, -20, List.of(suspect)));
 
-    try (var a = SHOP.open(1, 7, -21, List.of(suspect))) {
+    try (var a = SETTINGS.open(1, 7, -21, List.of(suspect))) {
       var alarm = a.lastStep().timers().getFirst();
       assertEquals(-1, alarm.due());
       assertThrows(
@@ -276,12 +277,12 @@ class DetectorTest {
   @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
   void onlyTheOpeningPlatformThreadCanUseOrCloseTheDetector() throws Exception {
     Detector closed;
-    try (var a = SHOP.open(1, 7, 0, List.of(C));
+    try (var a = SETTINGS.open(1, 7, 0, List.of(C));
         var workers = Executors.newSingleThreadExecutor();
         var virtual = Executors.newVirtualThreadPerTaskExecutor()) {
       virtual
-          .submit(
-              () -> assertThrows(IllegalStateException.class, () -> SHOP.open(1, 7, 0, List.of(C))))
+          .submit(() ->
+              assertThrows(IllegalStateException.class, () -> SETTINGS.open(1, 7, 0, List.of(C))))
           .get();
 
       workers

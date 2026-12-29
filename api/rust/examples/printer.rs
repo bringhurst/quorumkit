@@ -1,4 +1,4 @@
-//! Can B still help if A sleeps through the probe deadline?
+//! The front desk missed the printer. Can a reply at exactly 10 ms save the probe?
 
 use quorumkit::swim::{Error, Health, Report, Settings};
 
@@ -11,7 +11,7 @@ fn desk(subject: u64) -> Report {
 }
 
 fn check(woke: u64) -> Result<(), Error> {
-    let shop = Settings {
+    let settings = Settings {
         wait: 3,
         period: 10,
         grace: 20,
@@ -19,10 +19,11 @@ fn check(woke: u64) -> Result<(), Error> {
         room: 2,
     };
 
-    let mut a = shop.open(1, 7, 0, &[desk(2), desk(3)])?;
-    let mut b = shop.open(2, 8, 0, &[desk(1), desk(3)])?;
-    let mut c = shop.open(3, 9, 0, &[desk(1), desk(2)])?;
+    let mut a = settings.open(1, 7, 0, &[desk(2), desk(3)])?;
+    let mut b = settings.open(2, 8, 0, &[desk(1), desk(3)])?;
+    let mut c = settings.open(3, 9, 0, &[desk(1), desk(2)])?;
 
+    // Drop the direct ping. A can still ask B if it wakes before the deadline.
     let lost = a.probe(0, 3, &[2])?;
     let mut step = a.timeout(woke, lost.timers[0])?;
     println!("A woke at {woke} ms. Requests: {}", step.outgoing.len());
@@ -34,6 +35,7 @@ fn check(woke: u64) -> Result<(), Error> {
 
         let now = woke + 4;
         step = a.receive(now, 2, &reply.outgoing[0].data)?;
+        // A late reply leaves the timer armed. Let it record the miss.
         if step.result.is_none() {
             step = a.timeout(now, step.timers[0])?;
         }

@@ -1,3 +1,4 @@
+// The upstairs printer answers twice. How many probes can those replies finish?
 #include <iostream>
 #include <vector>
 
@@ -34,7 +35,8 @@ int main() {
   const auto first = a.Receive(7, 2, relay.outgoing.at(0).bytes).result.value();
   std::cout << "Probe " << first.sequence << " answered through " << first.via.value() << '\n';
 
-  // Drop the second ping and deliver the saved reply.
+  // Drop the second ping. The first step still owns the direct reply
+  // after C has handled B's ping. Its sequence number still says one.
   const auto next = a.Probe(10, 3);
   const auto late = a.Receive(11, 3, direct.outgoing.at(0).bytes);
   std::cout << "Did the late reply finish probe " << next.timers.at(0).sequence() << "? "
