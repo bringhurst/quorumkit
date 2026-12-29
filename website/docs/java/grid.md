@@ -1,17 +1,18 @@
 ---
 sidebar_label: 'Java: Flexible quorums'
-description: Try the same outage before and after a ballot opens in a six-cashier Paxos shop.
+description: Unplug two of the three power cords before and after opening a ballot on six desks.
 ---
 
-# Which cashiers have to answer?
+# Which desks have to answer?
 
-Put A, B and C upstairs. Put D, E and F downstairs. A and D share a
-power cord. So do B and E, and C and F.
+Alice needs to correct file 1042. The ledger still lists Dave as a
+goose. Put A, B and C upstairs. Put D, E and F downstairs. A and D
+share a power cord. So do B and E, and C and F.
 
-The shop asks one whole floor for promises before opening a ballot.
-Once it's open, a pair on the same cord can choose an order. B opens
-the shop. Now pull the plug on AD. Can B still take Ada's dollar?
-What happens if B has to leave and C wants to open a new ballot?
+B opens a ballot with promises from one whole floor. A pair on the
+same cord can choose a correction. Leave only BE plugged in. Can B
+record Steve? When B closes and CF comes back, can C start a ballot
+for Bob's next correction?
 
 [Build the Java library](./first-order.md#open-for-business) and save
 this as `Grid.java` in `api/java/`.
@@ -30,40 +31,44 @@ import org.quorumkit.paxos.VotingSets;
 void main() throws IOException {
   var floors = List.of(voters(0, 1, 2), voters(3, 4, 5));
   var cords = List.of(voters(0, 3), voters(1, 4), voters(2, 5));
-  var group = new VotingSets("moon", 6, floors, cords).withCheckpoints("names/1");
+  var group = new VotingSets("ledger", 6, floors, cords).withCheckpoints("names/1");
   var names =
       StateMachine.returningCustomResult(
-              "Moon", Codec.utf8(), (before, name) -> new Transition<>(name, before))
+              "Dave", Codec.utf8(), (before, name) -> new Transition<>(name, before))
           .snapshotsWith(Codec.utf8());
 
-  try (var shop = new Simulation<>(group, 42, names)) {
-    shop.prepare(1);
-    shop.drain();
+  try (var ledger = new Simulation<>(group, 42, names)) {
+    ledger.prepare(1);
+    ledger.drain();
 
-    shop.isolate(0);
-    shop.isolate(3);
-    shop.isolate(2);
-    shop.isolate(5);
-    shop.submit(1, "Steve");
-    shop.drain();
-    IO.println("B sold: " + shop.applied(1).getFirst().command());
-    shop.saveCheckpoint(4);
-    shop.crash(1);
+    // Cut two cords after prepare. B and E can still finish the first slot.
+    ledger.isolate(0);
+    ledger.isolate(3);
+    ledger.isolate(2);
+    ledger.isolate(5);
 
-    shop.healNetwork();
-    shop.isolate(0);
-    shop.isolate(3);
-    shop.prepare(2);
-    shop.drain();
-    IO.println("C waits: " + shop.status(2).phase());
+    ledger.submit(1, "Steve");
+    ledger.drain();
+    IO.println("B recorded: " + ledger.applied(1).getFirst().command());
+    ledger.saveCheckpoint(4);
+    ledger.crash(1);
 
-    shop.healNetwork();
-    shop.retry(2);
-    shop.drain();
-    IO.println("C restored through slot " + shop.status(2).cut());
-    shop.submit(2, "Shirley");
-    shop.drain();
-    IO.println("Bo replaced: " + shop.applied(2).getFirst().result());
+    // Restore CF. With B down and AD disconnected, neither floor can promise.
+    ledger.healNetwork();
+    ledger.isolate(0);
+    ledger.isolate(3);
+    ledger.prepare(2);
+    ledger.drain();
+    IO.println("C waits: " + ledger.status(2).phase());
+
+    // D completes the lower floor. Only E has a checkpoint with Steve.
+    ledger.healNetwork();
+    ledger.retry(2);
+    ledger.drain();
+    IO.println("C restored through slot " + ledger.status(2).cut());
+    ledger.submit(2, "Shirley");
+    ledger.drain();
+    IO.println("Bob replaced: " + ledger.applied(2).getFirst().result());
   }
 }
 ```
@@ -74,27 +79,28 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path=build/native \
 ```
 
 ```text
-B sold: Steve
+B recorded: Steve
 C waits: PREPARING
 C restored through slot 1
-Bo replaced: Steve
+Bob replaced: Steve
 ```
 
-We unplugged CF during the sale too. Only B and E could answer. When
-CF comes back, C has a working pair and three cashiers online. Neither
-floor can answer. Plug AD back in. Now DEF can promise. E has erased
+Alice has her correction. C has three replies and a whole column.
+Why is C still waiting? Count the missing desks on each floor.
+
+Plug AD back in. Now DEF can promise. E has erased
 the vote for Steve. Its [checkpoint](./checkpoint.md) tells C what
 happened in slot one.
 
 Try replacing AD with AB in `cords`. The constructor rejects it. DEF
-could take over without hearing from anyone who chose the order.
+could take over without hearing from anyone who chose Steve.
 [Check all 64 outages](../paxos/grid.md)
 or [run the drawing in C++](../paxos/shop.md#can-d-run-the-drawing).
 
-## Give each peer the same shop
+## Give each desk the same voting sets {#give-each-peer-the-same-shop}
 
 `VotingSets` and `Paxos.majority` both give you a `PaxosGroup`. Pass
-either to the simulator or open [a live cashier](./cashiers.md). Give
+either to the simulator or open [a live client](./cashiers.md). Give
 each policy its own new group and disks. Reopen with the same policy.
 Every disk, vote and checkpoint page names the sets. A voter checks
 both lists before using the message.
@@ -103,5 +109,5 @@ both lists before using the message.
 `long`. Name 1 to 64 minimal sets for each phase. Java sorts them in
 unsigned order for the [native driver](../paxos/shop.md#can-d-run-the-drawing).
 The driver saves the proposer's vote even when another pair chooses
-the order. Keep its disk online. Progress also needs a stable proposer,
+the correction. Keep its disk online. Progress also needs a stable proposer,
 packet delivery and access to any checkpoint it needs to copy.

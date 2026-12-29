@@ -18,13 +18,13 @@ import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.shop.ShopNetwork;
 
-/// AD loses power. Can B and E still sell a name? Try the outage on either side of prepare.
+/// AD loses power. Can B and E record a fee? Try the outage on either side of prepare.
 @NullMarked
 @Timeout(20)
 class VotingSetsTest {
   private static final VotingSets GRID =
       new VotingSets(
-          "moon",
+          "fees",
           6,
           List.of(voters(0, 1, 2), voters(3, 4, 5)),
           List.of(voters(0, 3), voters(1, 4), voters(2, 5)));
@@ -35,7 +35,7 @@ class VotingSetsTest {
   void theCallerCanReorderAndThenForgetBothLists() throws IOException {
     var rows = new ArrayList<>(GRID.prepares().reversed());
     var columns = new ArrayList<>(GRID.accepts().reversed());
-    var group = new VotingSets("moon", 6, rows, columns);
+    var group = new VotingSets("fees", 6, rows, columns);
     rows.clear();
     columns.clear();
     assertEquals(GRID, group);
@@ -43,7 +43,7 @@ class VotingSetsTest {
     assertThrows(UnsupportedOperationException.class, group.accepts()::clear);
 
     var disk = Journal.memory();
-    var other = new VotingSets("moon", 6, GRID.prepares(), List.of(10L, 17L, 36L));
+    var other = new VotingSets("fees", 6, GRID.prepares(), List.of(10L, 17L, 36L));
     try (var a = group.create(0, disk, TILL);
         var b = other.create(1, Journal.memory(), TILL)) {
       assertTrue(b.receive(0, a.prepare().outgoing().getFirst().bytes()).outgoing().isEmpty());
@@ -51,7 +51,7 @@ class VotingSetsTest {
     }
     assertThrows(IllegalStateException.class, () -> other.reopen(0, disk, TILL));
     assertThrows(
-        IllegalStateException.class, () -> Paxos.majority("moon", 6).reopen(0, disk, TILL));
+        IllegalStateException.class, () -> Paxos.majority("fees", 6).reopen(0, disk, TILL));
     try (var a = GRID.reopen(0, disk, TILL)) {
       assertEquals(1, a.status().promised());
     }
@@ -65,7 +65,7 @@ class VotingSetsTest {
     assertThrows(IllegalArgumentException.class, () -> voters(64));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new VotingSets("moon", 6, GRID.prepares(), List.of(voters(0, 1))));
+        () -> new VotingSets("fees", 6, GRID.prepares(), List.of(voters(0, 1))));
 
     for (var sets :
         List.of(
@@ -76,9 +76,9 @@ class VotingSetsTest {
             List.of(7L, 15L),
             Collections.nCopies(65, 7L))) {
       assertThrows(
-          IllegalArgumentException.class, () -> new VotingSets("moon", 6, sets, GRID.accepts()));
+          IllegalArgumentException.class, () -> new VotingSets("fees", 6, sets, GRID.accepts()));
       assertThrows(
-          IllegalArgumentException.class, () -> new VotingSets("moon", 6, GRID.accepts(), sets));
+          IllegalArgumentException.class, () -> new VotingSets("fees", 6, GRID.accepts(), sets));
     }
   }
 
@@ -86,53 +86,53 @@ class VotingSetsTest {
   void theLastPeerCanVoteOnItsOwn() throws IOException {
     long last = voters(63);
     assertEquals(Long.MIN_VALUE, last);
-    var group = new VotingSets("moon", 64, List.of(last), List.of(last));
+    var group = new VotingSets("fees", 64, List.of(last), List.of(last));
     try (var leader = group.create(63, Journal.memory(), TILL)) {
       leader.prepare();
       assertEquals(64, leader.status().ballot());
       assertEquals(3L, leader.submit(3L).applied().getFirst().result());
     }
-    var sorted = new VotingSets("moon", 64, List.of(last, 1L), List.of(last | 1));
+    var sorted = new VotingSets("fees", 64, List.of(last, 1L), List.of(last | 1));
     assertEquals(List.of(1L, last), sorted.prepares());
   }
 
   @Test
-  void twoVotesCanFinishAnOrderAfterTheFloorCloses() throws IOException {
+  void twoVotesCanRecordAFeeAfterTheFloorCloses() throws IOException {
     for (long seed : List.of(1L, 2L, 7L, 21L, 42L, 100L, 1729L, 65537L)) {
       assertEquals(takeover(seed), takeover(seed));
     }
   }
 
   private static List<String> takeover(long seed) throws IOException {
-    try (var shop = new Simulation<>(GRID.withCheckpoints("till/1"), seed, TILL)) {
-      shop.prepare(1);
-      shop.drain();
+    try (var group = new Simulation<>(GRID.withCheckpoints("till/1"), seed, TILL)) {
+      group.prepare(1);
+      group.drain();
 
       for (int peer : List.of(0, 2, 3, 5)) {
-        shop.isolate(peer);
+        group.isolate(peer);
       }
-      shop.submit(1, 3L);
-      shop.drain();
-      assertEquals(3L, shop.readLocal(1));
-      assertEquals(1, shop.saveCheckpoint(4));
+      group.submit(1, 3L);
+      group.drain();
+      assertEquals(3L, group.readLocal(1));
+      assertEquals(1, group.saveCheckpoint(4));
 
-      shop.crash(1);
-      shop.crash(4);
-      shop.restart(4);
-      shop.healNetwork();
+      group.crash(1);
+      group.crash(4);
+      group.restart(4);
+      group.healNetwork();
 
-      // D needs E's checkpoint. Neither C nor F has seen the order.
-      shop.prepare(3);
-      shop.drain();
-      assertEquals(1, shop.status(3).cut());
-      assertEquals(3L, shop.readLocal(3));
+      // D needs E's checkpoint. Neither C nor F has seen the charge.
+      group.prepare(3);
+      group.drain();
+      assertEquals(1, group.status(3).cut());
+      assertEquals(3L, group.readLocal(3));
 
-      shop.isolate(0);
-      shop.isolate(4);
-      var ticket = shop.beginReadBarrier(3);
-      shop.drain();
-      assertEquals(3L, shop.readThrough(3, ticket).orElseThrow().state());
-      return shop.trace();
+      group.isolate(0);
+      group.isolate(4);
+      var ticket = group.beginReadBarrier(3);
+      group.drain();
+      assertEquals(3L, group.readThrough(3, ticket).orElseThrow().state());
+      return group.trace();
     }
   }
 

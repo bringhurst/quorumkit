@@ -68,16 +68,16 @@ static void three_doors(void) {
   printf("three doors: %zu legal pairs of 16384\n", legal);
 }
 
-static quorumkit_paxos_families* open_shop(void) {
+static quorumkit_paxos_families* open_grid(void) {
   uint64_t floors[] = {7, 56};
   uint64_t pairs[] = {9, 18, 36};
-  quorumkit_paxos_families* shop = quorumkit_paxos_families_create(6, floors, 2, pairs, 3);
-  assert(shop);
-  return shop;
+  quorumkit_paxos_families* grid = quorumkit_paxos_families_create(6, floors, 2, pairs, 3);
+  assert(grid);
+  return grid;
 }
 
 static void drawing(void) {
-  quorumkit_paxos_families* shop = open_shop();
+  quorumkit_paxos_families* grid = open_grid();
   size_t prepare = 0;
   size_t accept = 0;
   size_t both = 0;
@@ -86,8 +86,8 @@ static void drawing(void) {
     const bool d = up & 8, e = up & 16, f = up & 32;
     const bool floor = (a && b && c) || (d && e && f);
     const bool pair = (a && d) || (b && e) || (c && f);
-    assert(quorumkit_paxos_families_prepared(shop, up) == floor);
-    assert(quorumkit_paxos_families_learned(shop, up) == pair);
+    assert(quorumkit_paxos_families_prepared(grid, up) == floor);
+    assert(quorumkit_paxos_families_learned(grid, up) == pair);
     prepare += floor;
     accept += pair;
     both += floor && pair;
@@ -95,31 +95,31 @@ static void drawing(void) {
   assert(prepare == 15 && accept == 37 && both == 13);
   printf("six doors: prepare=%zu accept=%zu both=%zu\n", prepare, accept, both);
 
-  // BE chose Ada. E is the only peer on the lower floor with the vote.
+  // B and E chose Alice. Only E can report that vote on the lower floor.
   quorumkit_paxos_promise replies[] = {{3, 5, 0}, {4, 5, 1}, {5, 5, 0}, {0, 5, 3}};
   uint64_t source = 42;
-  assert(!quorumkit_paxos_families_select(shop, 5, replies, 2, &source));
+  assert(!quorumkit_paxos_families_select(grid, 5, replies, 2, &source));
   assert(source == 42);
-  assert(quorumkit_paxos_families_select(shop, 5, replies, 3, &source) && source == 4);
-  assert(quorumkit_paxos_families_select(shop, 5, replies, 4, &source) && source == 0);
+  assert(quorumkit_paxos_families_select(grid, 5, replies, 3, &source) && source == 4);
+  assert(quorumkit_paxos_families_select(grid, 5, replies, 4, &source) && source == 0);
   replies[1].accepted_ballot = 0;
-  assert(quorumkit_paxos_families_select(shop, 5, replies, 3, &source) && source == 6);
+  assert(quorumkit_paxos_families_select(grid, 5, replies, 3, &source) && source == 6);
 
   replies[3].peer = 4;
-  assert(!quorumkit_paxos_families_select(shop, 5, replies, 4, &source));
+  assert(!quorumkit_paxos_families_select(grid, 5, replies, 4, &source));
   replies[3].peer = 6;
-  assert(!quorumkit_paxos_families_select(shop, 5, replies, 4, &source));
+  assert(!quorumkit_paxos_families_select(grid, 5, replies, 4, &source));
   replies[3].peer = 0;
   replies[3].ballot = 4;
-  assert(!quorumkit_paxos_families_select(shop, 5, replies, 4, &source));
+  assert(!quorumkit_paxos_families_select(grid, 5, replies, 4, &source));
   replies[3].ballot = 5;
   replies[3].accepted_ballot = 5;
-  assert(!quorumkit_paxos_families_select(shop, 5, replies, 4, &source));
-  assert(!quorumkit_paxos_families_select(shop, 5, replies, SIZE_MAX, &source));
-  assert(!quorumkit_paxos_families_select(shop, 5, NULL, 3, &source));
-  assert(!quorumkit_paxos_families_select(shop, 5, replies, 3, NULL));
+  assert(!quorumkit_paxos_families_select(grid, 5, replies, 4, &source));
+  assert(!quorumkit_paxos_families_select(grid, 5, replies, SIZE_MAX, &source));
+  assert(!quorumkit_paxos_families_select(grid, 5, NULL, 3, &source));
+  assert(!quorumkit_paxos_families_select(grid, 5, replies, 3, NULL));
   assert(source == 6);
-  quorumkit_paxos_families_destroy(shop);
+  quorumkit_paxos_families_destroy(grid);
 }
 
 static void limits(void) {
@@ -141,16 +141,16 @@ static void limits(void) {
   for (size_t i = 0; i < 64; ++i) {
     peers[i] = UINT64_C(1) << i;
   }
-  quorumkit_paxos_families* shop = quorumkit_paxos_families_create(64, peers, 64, &all, 1);
-  assert(shop);
-  assert(quorumkit_paxos_families_prepared(shop, last));
-  assert(!quorumkit_paxos_families_learned(shop, all ^ last));
-  assert(quorumkit_paxos_families_learned(shop, all));
+  quorumkit_paxos_families* grid = quorumkit_paxos_families_create(64, peers, 64, &all, 1);
+  assert(grid);
+  assert(quorumkit_paxos_families_prepared(grid, last));
+  assert(!quorumkit_paxos_families_learned(grid, all ^ last));
+  assert(quorumkit_paxos_families_learned(grid, all));
 
   const quorumkit_paxos_promise reply = {63, UINT64_MAX, UINT64_MAX - 1};
   uint64_t source;
-  assert(quorumkit_paxos_families_select(shop, UINT64_MAX, &reply, 1, &source) && source == 63);
-  quorumkit_paxos_families_destroy(shop);
+  assert(quorumkit_paxos_families_select(grid, UINT64_MAX, &reply, 1, &source) && source == 63);
+  quorumkit_paxos_families_destroy(grid);
 }
 
 int main(void) {
