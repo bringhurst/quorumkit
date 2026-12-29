@@ -6,6 +6,7 @@
 pub mod abd;
 mod bytes;
 pub mod raft;
+pub mod sharding;
 
 #[cfg(feature = "swim")]
 pub mod swim;
