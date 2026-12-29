@@ -22,8 +22,7 @@ From the [checkout root](../how-to/build-and-test.md), with Python 3.11
 or newer, run:
 
 ```sh
-lake build QuorumKit.SWIM QuorumKit.SWIM.Lifeguard.Probe \
-  QuorumKit.SWIM.Lifeguard.Suspicion QuorumKit.SWIM.Lifeguard.Buddy
+lake build SwimDesk
 python3 -B tests/simulation/swim/measure.py --record .lake/swim.replay
 python3 -B tests/simulation/swim/measure.py --replay .lake/swim.replay
 ```

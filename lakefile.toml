@@ -61,6 +61,11 @@ globs = [
 ]
 defaultFacets = ["static"]
 
+# The delay experiments share a detector step with the native test host.
+[[lean_lib]]
+name = "SwimDesk"
+srcDir = "tests/simulation/swim"
+
 [[lean_lib]]
 name = "HistoryTests"
 srcDir = "tests/lean"
