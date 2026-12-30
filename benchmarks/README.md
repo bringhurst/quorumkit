@@ -176,8 +176,8 @@ Use a temporary directory on the disk you want to measure.
 cmake -S . -B build-perf -DCMAKE_BUILD_TYPE=Release \
   -DQUORUMKIT_BUILD_BENCHMARKS=ON -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
 cmake --build build-perf --target raft_disk --parallel 4
-./build-perf/benchmarks/raft_disk --benchmark_repetitions=7 \
-  --benchmark_enable_random_interleaving=true
+./build-perf/benchmarks/raft_disk --benchmark_filter=CorrectFiles \
+  --benchmark_repetitions=7 --benchmark_enable_random_interleaving=true
 ```
 
 The front desk is the only voter. It writes the opening barrier before
@@ -216,6 +216,32 @@ batch to reach disk. Send a lone correction right away. A segment roll
 can require more syncs. [Cut power during a roll](../compat/braft/tests/sync_recovery.cpp)
 to see how much of the batch comes back. A failed save can leave a
 prefix on disk. Check each request ID before retrying.
+
+### When can Alice write again after a restart?
+
+Run the same disk program with a log full of corrections. The two
+arguments give the number of saved commands and the bytes per command.
+
+```sh
+./build-perf/benchmarks/raft_disk --benchmark_filter='IndexLog|FirstCorrection' \
+  --benchmark_repetitions=7 --benchmark_min_time=0.15s \
+  --benchmark_enable_random_interleaving=true
+```
+
+`IndexLog` opens and closes the same log with a warm page cache. Each
+open checks every header and payload, indexes the terms and syncs the
+open segment and its directory. `scan_bytes` counts the encoded bytes
+in the segment. Each record has a 24-byte header. The count excludes
+metadata files and filesystem read-ahead.
+
+`FirstCorrection` starts each repetition with a fresh copy of the same
+history. The clock starts when the front desk opens its store. `open_us`
+includes the scan and voter recovery. Advance virtual time by 1,000 ms
+to elect the only voter. `elect_replay_us` covers saving the vote and
+opening barrier and applying the old commands. `replay_bytes` counts
+the encoded records read again for application. Both durations are in
+microseconds. Elapsed time ends when the driver returns the position of
+Alice's new correction after applying it.
 
 ### Which readers can share a quorum round?
 
