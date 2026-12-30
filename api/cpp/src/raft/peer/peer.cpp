@@ -321,6 +321,36 @@ Result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now, uint6
   return result;
 }
 
+Result quorumkit_raft_peer_check_applied(quorumkit_raft_peer* peer, quorumkit_raft_commit_position commit) {
+  // The driver can be ahead of the host until the last APPLY or RESTORE
+  // returns. Require the same drain as a fresh quorum read.
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!Name(commit.group)) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  try {
+    const raft::LogPosition position{commit.position.term, commit.position.index};
+    const auto error = peer->endpoint.driver().CheckApplied(commit.group, position);
+    if (!error) {
+      return QUORUMKIT_RAFT_PEER_OK;
+    }
+    if (error == std::errc::resource_unavailable_try_again) {
+      return QUORUMKIT_RAFT_PEER_PENDING;
+    }
+    if (error == std::errc::invalid_argument) {
+      return QUORUMKIT_RAFT_PEER_INVALID;
+    }
+  } catch (...) {
+    // No exception may leave the C interface.
+  }
+
+  peer->stopped = true;
+  return QUORUMKIT_RAFT_PEER_STOPPED;
+}
+
 Result quorumkit_raft_peer_begin_read(quorumkit_raft_peer* peer, uint64_t now, uint64_t term,
                                       quorumkit_raft_quorum_read* out) {
   if (!out) {
@@ -431,7 +461,7 @@ Result quorumkit_raft_peer_remove_voter(quorumkit_raft_peer* peer, uint64_t now,
 }
 
 Result quorumkit_raft_peer_check_change(quorumkit_raft_peer* peer, quorumkit_raft_voter_change change,
-                                        quorumkit_raft_voter_receipt* out) {
+                                        quorumkit_raft_commit_position* out) {
   if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
     return result;
   }

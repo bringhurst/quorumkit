@@ -26,7 +26,7 @@ typedef quorumkit_raft_log_position Position;
 typedef quorumkit_raft_membership Membership;
 typedef quorumkit_raft_membership_read Read;
 typedef quorumkit_raft_voter_change Change;
-typedef quorumkit_raft_voter_receipt Receipt;
+typedef quorumkit_raft_commit_position Commit;
 
 static const Bytes empty = {0};
 static const uint8_t payload[] = {'A', 0, 255};
@@ -71,11 +71,12 @@ static void* OtherThread(void* peer) {
   Read read = {0};
   Change change = {0};
   Membership view_of_group = {0};
-  Receipt receipt;
+  Commit commit = {"registry", {1, 2}};
+  assert(quorumkit_raft_peer_check_applied(peer, commit) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_read_membership(peer, 5000, 1, &read) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_check_membership(peer, read, &view_of_group) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_add_voter(peer, 5000, &view_of_group, "b", &change) == QUORUMKIT_RAFT_PEER_INVALID);
-  assert(quorumkit_raft_peer_check_change(peer, change, &receipt) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_check_change(peer, change, &commit) == QUORUMKIT_RAFT_PEER_INVALID);
   return NULL;
 }
 
@@ -135,11 +136,16 @@ static void One(void) {
   assert(quorumkit_raft_peer_snapshot(a, now, command) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Effect applied = Take(a, QUORUMKIT_RAFT_APPLY);
   assert(applied.bytes.size == 0 && applied.position.index == 2);
+  const Commit edit = {"registry", applied.position};
+  assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(a);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_check_applied(a, (Commit){NULL, position}) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_check_applied(a, (Commit){"fees", position}) == QUORUMKIT_RAFT_PEER_INVALID);
 
   assert(quorumkit_raft_peer_snapshot(a, now, command) == QUORUMKIT_RAFT_PEER_OK);
   quorumkit_raft_peer_close(a);
@@ -151,7 +157,9 @@ static void One(void) {
   assert(quorumkit_raft_peer_reopen("registry", "a", "one", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   Effect loaded = Take(a, QUORUMKIT_RAFT_RESTORE);
   assert(quorumkit_raft_peer_connect(a, "missing", 1000) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(a);
+  assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_OK);
   assert(loaded.position.index == 2 && loaded.bytes.size == sizeof(payload));
   assert(memcmp(loaded.bytes.data, payload, sizeof(payload)) == 0);
   assert(Inspect(a).applied == 2);
@@ -270,6 +278,10 @@ static void Three(void) {
   assert(applied.bytes.size == sizeof(payload) && memcmp(applied.bytes.data, payload, sizeof(payload)) == 0);
   assert(Inspect(b).applied < position.index);
 
+  const Commit edit = {"registry", applied.position};
+  assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_check_applied(b, edit) == QUORUMKIT_RAFT_PEER_PENDING);
+
   // The next heartbeat tells B which entries to apply, even after a crash.
   quorumkit_raft_peer_close(b);
   assert(quorumkit_raft_peer_reopen("registry", "b", "b", now, &b) == QUORUMKIT_RAFT_PEER_OK);
@@ -278,7 +290,9 @@ static void Three(void) {
   call = ToB(a, now);
   Bytes reply = Deliver(b, now, call);
   applied = Take(b, QUORUMKIT_RAFT_APPLY);
+  assert(quorumkit_raft_peer_check_applied(b, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(b);
+  assert(quorumkit_raft_peer_check_applied(b, edit) == QUORUMKIT_RAFT_PEER_OK);
   assert(applied.position.index == position.index && applied.position.term == position.term);
   assert(applied.bytes.size == sizeof(payload) && memcmp(applied.bytes.data, payload, sizeof(payload)) == 0);
   assert(quorumkit_raft_peer_complete(a, now, "b", call.ticket, reply) == QUORUMKIT_RAFT_PEER_OK);
@@ -329,7 +343,7 @@ static void FreshRead(Peer* a, Peer* b, uint64_t* now, uint64_t term) {
 }
 
 // Alice and Bob each ask to add B. Bob reaches the owner just as Alice's
-// catch-up expires. Only Bob can get a receipt for the final entry.
+// catch-up expires. Only Bob can get the position of the final entry.
 static void Resize(void) {
   Peer *a, *b;
   assert(quorumkit_raft_peer_create("book", "a", "leader", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
@@ -373,34 +387,36 @@ static void Resize(void) {
   assert(!alice.number);
   Drained(a);
 
-  Receipt receipt = {0};
+  Commit commit = {0};
   assert(quorumkit_raft_peer_add_voter(a, now, &start, "b", &alice) == QUORUMKIT_RAFT_PEER_OK);
-  assert(quorumkit_raft_peer_check_change(a, alice, &receipt) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(quorumkit_raft_peer_check_change(a, alice, &commit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Effect lost = Take(a, QUORUMKIT_RAFT_SEND);
   Drained(a);
-  assert(quorumkit_raft_peer_check_change(a, alice, &receipt) == QUORUMKIT_RAFT_PEER_PENDING);
+  assert(quorumkit_raft_peer_check_change(a, alice, &commit) == QUORUMKIT_RAFT_PEER_PENDING);
   assert(quorumkit_raft_peer_add_voter(a, now, &start, "b", &bob) == QUORUMKIT_RAFT_PEER_BUSY);
-  assert(!bob.number && !receipt.group);
+  assert(!bob.number && !commit.group);
 
   now += 10000;
   assert(quorumkit_raft_peer_add_voter(a, now, &start, "b", &bob) == QUORUMKIT_RAFT_PEER_OK);
   Round(a, b, now);
   assert(quorumkit_raft_peer_complete(a, now, "b", lost.ticket, empty) == QUORUMKIT_RAFT_PEER_OK);
-  assert(quorumkit_raft_peer_check_change(a, alice, &receipt) == QUORUMKIT_RAFT_PEER_UNKNOWN);
-  assert(quorumkit_raft_peer_check_change(b, bob, &receipt) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_check_change(a, alice, &commit) == QUORUMKIT_RAFT_PEER_UNKNOWN);
+  assert(quorumkit_raft_peer_check_change(b, bob, &commit) == QUORUMKIT_RAFT_PEER_INVALID);
 
   // B learns the opening entry, the joint list and then the final list.
   for (int i = 0; i < 3; ++i) {
-    assert(quorumkit_raft_peer_check_change(a, bob, &receipt) == QUORUMKIT_RAFT_PEER_PENDING);
+    assert(quorumkit_raft_peer_check_change(a, bob, &commit) == QUORUMKIT_RAFT_PEER_PENDING);
     now += 100;
     assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
     Round(a, b, now);
   }
 
-  assert(quorumkit_raft_peer_check_change(a, alice, &receipt) == QUORUMKIT_RAFT_PEER_UNKNOWN);
-  assert(!receipt.group);
-  assert(quorumkit_raft_peer_check_change(a, bob, &receipt) == QUORUMKIT_RAFT_PEER_OK);
-  assert(strcmp(receipt.group, "book") == 0 && receipt.position.index == 3 && receipt.position.term == term);
+  assert(quorumkit_raft_peer_check_change(a, alice, &commit) == QUORUMKIT_RAFT_PEER_UNKNOWN);
+  assert(!commit.group);
+  assert(quorumkit_raft_peer_check_change(a, bob, &commit) == QUORUMKIT_RAFT_PEER_OK);
+  assert(strcmp(commit.group, "book") == 0 && commit.position.index == 3 && commit.position.term == term);
+  assert(quorumkit_raft_peer_check_applied(a, commit) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_check_applied(b, commit) == QUORUMKIT_RAFT_PEER_PENDING);
 
   Read next;
   Membership pair;
@@ -410,6 +426,7 @@ static void Resize(void) {
   assert(quorumkit_raft_peer_check_membership(a, read, &pair) == QUORUMKIT_RAFT_PEER_STALE);
   assert(quorumkit_raft_peer_check_membership(a, next, &pair) == QUORUMKIT_RAFT_PEER_OK);
   assert(pair.voters.count == 2 && strcmp(pair.voters.names[1], "b") == 0 && pair.configuration_index == 3);
+  assert(quorumkit_raft_peer_check_applied(b, commit) == QUORUMKIT_RAFT_PEER_OK);
 
   FreshRead(a, b, &now, term);
 
@@ -421,14 +438,14 @@ static void Resize(void) {
   assert(quorumkit_raft_peer_remove_voter(a, now, &pair, "b", &shrink) == QUORUMKIT_RAFT_PEER_OK);
   Round(a, b, now);
   assert(quorumkit_raft_peer_check_read(a, read_before_removal) == QUORUMKIT_RAFT_PEER_NOT_LEADER);
-  assert(quorumkit_raft_peer_check_change(a, shrink, &receipt) == QUORUMKIT_RAFT_PEER_OK);
-  assert(receipt.position.index == 5 && receipt.position.term == term);
+  assert(quorumkit_raft_peer_check_change(a, shrink, &commit) == QUORUMKIT_RAFT_PEER_OK);
+  assert(commit.position.index == 5 && commit.position.term == term);
   assert(quorumkit_raft_peer_remove_voter(a, now, &pair, "b", &bob) == QUORUMKIT_RAFT_PEER_STALE);
   quorumkit_raft_peer_close(b);
   quorumkit_raft_peer_close(a);
 
   assert(quorumkit_raft_peer_reopen("book", "a", "leader", now, &a) == QUORUMKIT_RAFT_PEER_OK);
-  assert(quorumkit_raft_peer_check_change(a, shrink, &receipt) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_check_change(a, shrink, &commit) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_check_membership(a, next, &pair) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
   assert(Inspect(a).leader_ready && Inspect(a).applied == 6);

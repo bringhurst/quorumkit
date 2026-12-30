@@ -1,5 +1,6 @@
 quorumkit_raft_peer_add_voter
 quorumkit_raft_peer_begin_read
+quorumkit_raft_peer_check_applied
 quorumkit_raft_peer_check_change
 quorumkit_raft_peer_check_membership
 quorumkit_raft_peer_check_read
