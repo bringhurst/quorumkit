@@ -64,7 +64,12 @@ class TestPeer:
             with pytest.raises(TypeError):
                 copy.copy(a)
             with ThreadPoolExecutor(1) as other:
-                for call in (a.close, a.tick, a.take_requests):
+                for call in (
+                    a.close,
+                    a.tick,
+                    a.take_requests,
+                    lambda: a.progress,
+                ):
                     with pytest.raises(RuntimeError):
                         other.submit(call).result()
 
@@ -93,6 +98,9 @@ class TestPeer:
         with self.peer(restore=images.append) as reopened:
             assert images == [raft.Entry(edit, b"\x00image")]
             assert reopened.status.applied == edit.index
+            assert reopened.progress == raft.ApplicationProgress(
+                "registry", edit
+            )
 
             # The snapshot covers the first correction as well as the
             # last one. Only the last entry's term survives on disk.
@@ -185,8 +193,11 @@ class TestPeer:
 
         with self.peer(bootstrap=["a"], apply=failed) as a:
             self.advance(a)
-            with pytest.raises(raft.ApplicationError) as failure:
+            with pytest.raises(
+                raft.ApplicationError, match="registry"
+            ) as failure:
                 a.propose(a.status.term, b"3")
+            assert a.progress == raft.ApplicationProgress("registry", None)
             assert isinstance(failure.value.__cause__, ValueError)
             with pytest.raises(RuntimeError):
                 a.take_requests()
@@ -194,6 +205,26 @@ class TestPeer:
         with self.peer() as a:
             self.advance(a)
             assert [edit.data for edit in self.entries["a"]] == [b"3"]
+
+    def test_replay_stops_at_second_callback(self) -> None:
+        with self.peer(bootstrap=["a"]) as a:
+            self.advance(a)
+            first = a.propose(a.status.term, b"Steve")
+            a.propose(a.status.term, b"Shirley")
+
+        def apply(entry: raft.Entry) -> None:
+            if entry.data == b"Shirley":
+                raise ValueError("bad name")
+            assert entry.position == first
+
+        # Reopening starts a new application. Both entries come back in
+        # one event. Only the first update succeeds before shutdown.
+        with self.peer(apply=apply) as recovered:
+            assert recovered.progress.last_update is None
+            with pytest.raises(raft.ApplicationError):
+                self.advance(recovered)
+
+        assert recovered.progress == raft.ApplicationProgress("registry", first)
 
     def test_interrupt_closes_only_one_voter(self) -> None:
         def interrupted(entry: raft.Entry) -> None:
@@ -219,11 +250,12 @@ class TestPeer:
             bootstrap=["a"], restore=lambda _: pytest.fail("Unexpected restore")
         ) as a:
             self.advance(a)
-            a.propose(a.status.term, b"Steve")
+            edit = a.propose(a.status.term, b"Steve")
             (self.root / "a/quorumkit/image").mkdir()
 
             with pytest.raises(RuntimeError):
                 a.snapshot(b"Steve")
+            assert a.progress == raft.ApplicationProgress("registry", edit)
             with pytest.raises(RuntimeError):
                 a.tick()
 

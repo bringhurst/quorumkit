@@ -20,6 +20,7 @@ from quorumkit import _raft
 from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._live import (
     ApplicationError,
+    ApplicationProgress,
     BusyError,
     CommitPosition,
     Entry,
@@ -45,6 +46,7 @@ __all__ = [
     "INT64",
     "UTF8",
     "ApplicationError",
+    "ApplicationProgress",
     "BusyError",
     "Codec",
     "CommitPosition",
