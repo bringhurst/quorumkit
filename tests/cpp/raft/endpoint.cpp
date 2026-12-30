@@ -3,6 +3,9 @@
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+
+#include "quorumkit/braft/message.hpp"
 
 // The front desk (B) saved the edit. Can the ferry (C) answer for it?
 // Check the sender before counting the reply. With the ferry offline,
@@ -120,6 +123,161 @@ void Corrections(const fs::path& root) {
   assert(!b.SaveSnapshot(now, "paid"));
 }
 
+// A joint cut can have the same name on both lists. A name repeated
+// within either list would give two seats to the same voter.
+void SnapshotVoters(const fs::path& path) {
+  const std::string group(256, 'g');
+  const std::string local(256, 'a');
+  const std::string remote(256, 'b');
+  std::vector<std::string> voters{local, remote};
+  for (int i = 2; i < 512; ++i) {
+    auto id = std::to_string(i);
+    id.resize(256, 'x');
+    voters.push_back(std::move(id));
+  }
+
+  // Build the fields without the roster encoder so it cannot fix or
+  // reject the bad lists before the receiver sees them.
+  const auto offer = [&](const std::vector<std::string>& current, const std::vector<std::string>& old) {
+    raft::peer::Writer out;
+    out.Byte(static_cast<uint8_t>(quorumkit::braft::RpcMethod::kInstallSnapshot));
+    out.Bytes(group);
+    out.Bytes(remote);
+    out.Bytes(local);
+    out.Long(3);
+    out.Long(3);
+    out.Long(2);
+    for (const auto* rows : {&current, &old}) {
+      out.Count(rows->size());
+      for (const auto& name : *rows) {
+        out.Bytes(name);
+      }
+    }
+    out.Bytes("7");
+    return out.data;
+  };
+
+  // Invalid bootstrap names cannot leave a half-created voter.
+  try {
+    Endpoint bad({group, local, {{local, local}, {}}}, {}, path, true, true, 0);
+    assert(false);
+  } catch (const raft::peer::InvalidPacket&) {
+    assert(!fs::exists(path));
+  }
+
+  Endpoint a({group, local, {}}, {}, path, true, true, 0);
+  const auto before = View(a);
+  const auto reject = [&](const std::string& packet) {
+    try {
+      a.Receive(1, remote, packet);
+      assert(false);
+    } catch (const raft::peer::InvalidPacket&) {
+      assert(View(a).term == before.term && View(a).snapshot.index == 0);
+      assert(a.TakeUpdates().empty());
+    }
+  };
+  reject(offer({}, {local}));
+  auto tooMany = voters;
+  tooMany.push_back("extra");
+  for (const auto& invalid : std::vector<std::vector<std::string>>{
+           {local, local}, {""}, {std::string("a\0b", 3)}, {local + "x"}, {"\xc3"}, tooMany}) {
+    reject(offer(invalid, {remote}));
+    reject(offer({remote}, invalid));
+  }
+
+  const auto packet = offer(voters, voters);
+  assert(packet.size() == 267057 + 1);
+  assert(!a.Receive(1, remote, packet).empty());
+  assert(a.TakeUpdates().at(0).data == "7");
+  a.Restart(2);
+  assert(View(a).voters.peers == voters && View(a).voters.old_peers == voters);
+  assert(a.TakeUpdates().at(0).data == "7");
+}
+
+// Both bridges reach this endpoint. A rejected image must leave the
+// previous cut and every later fee available for a learner.
+void SnapshotSize(const fs::path& path) {
+  constexpr size_t kLimit = 64 * 1024 * 1024;
+  const raft::VoterConfiguration voters{{"a"}, {}};
+  Endpoint a({"fees", "a", voters}, {}, path, true, true, 0);
+  const auto now = Tick(a);
+  const auto term = View(a).term;
+  raft::LogPosition fee{};
+
+  for (size_t size : {size_t{0}, size_t{1}, kLimit - 1, kLimit}) {
+    assert(!a.driver().Submit(now, term, "7", fee));
+    assert(a.TakeUpdates().size() == 1);
+    assert(!a.SaveSnapshot(now, std::string(size, '7')));
+    assert(Same(View(a).snapshot, fee));
+  }
+
+  const auto cut = fee;
+  assert(!a.driver().Submit(now, term, "2", fee));
+  assert(a.TakeUpdates().size() == 1);
+  for (size_t size : {kLimit + 1, size_t{68 * 1024 * 1024}}) {
+    assert(a.SaveSnapshot(now, std::string(size, '9')) == std::errc::message_size);
+    assert(Same(View(a).snapshot, cut) && View(a).applied == fee.index);
+  }
+
+  assert(!a.driver().Submit(now, term, "1", fee));
+  assert(fee.index == cut.index + 2 && a.TakeUpdates().size() == 1);
+  a.Restart(now);
+  const auto restored = a.TakeUpdates();
+  assert(restored.size() == 1 && Same(restored.front().position, cut));
+  assert(restored.front().data == std::string(kLimit, '7'));
+  Tick(a);
+  const auto tail = a.TakeUpdates();
+  assert(tail.size() == 2 && tail[0].data == "2" && tail[1].data == "1");
+}
+
+// An extra byte of state still fits in the transport packet. Check it
+// before taking the sender's term or switching the log on the learner.
+void OversizedState(const fs::path& path) {
+  constexpr size_t kSize = 64 * 1024 * 1024 + 1;
+  raft::peer::Writer packet;
+  packet.Byte(static_cast<uint8_t>(quorumkit::braft::RpcMethod::kInstallSnapshot));
+  packet.Bytes("fees");
+  packet.Bytes("a");
+  packet.Bytes("b");
+  packet.Long(3);
+  const auto start = packet.data.size();
+  packet.Snapshot({.position = {3, 2}, .voters = {{"a"}, {}}});
+  packet.Count(kSize);
+  packet.data.append(kSize, '7');
+  assert(packet.data.size() < 68 * 1024 * 1024);
+
+  const auto root = path / "quorumkit";
+  {
+    Endpoint b({"fees", "b", {}}, {}, path, true, true, 0);
+    const auto before = View(b);
+    try {
+      b.Receive(1, "a", packet.data);
+      assert(false);
+    } catch (const raft::peer::InvalidPacket&) {
+      assert(View(b).term == before.term && View(b).snapshot.index == 0);
+      assert(b.TakeUpdates().empty() && !fs::exists(root / "image"));
+    }
+  }
+
+  // The same state could come from an older writer. Preserve it on a
+  // failed open. The outer file length and all inner lengths agree.
+  const auto image = std::string_view(packet.data).substr(start);
+  raft::peer::Writer prefix;
+  prefix.Count(image.size());
+  {
+    std::ofstream file(root / "image", std::ios::binary);
+    file << prefix.data << image;
+    file.close();
+    assert(file);
+  }
+  try {
+    Endpoint b({"fees", "b", {}}, {}, path, false, true, 0);
+    assert(false);
+  } catch (const raft::peer::InvalidPacket&) {
+    assert(fs::file_size(root / "image") == image.size() + 4);
+  }
+}
+
 void Reopen(const fs::path& path) {
   Endpoint b({"registry", "b", {}}, {}, path, false, true, 0);
   const auto recovered = b.TakeUpdates();
@@ -137,5 +295,8 @@ int main() {
 
   Corrections(path);
   Reopen(fs::path(path) / "b");
+  SnapshotVoters(fs::path(path) / "roster");
+  SnapshotSize(fs::path(path) / "size");
+  OversizedState(fs::path(path) / "large");
   fs::remove_all(path);
 }

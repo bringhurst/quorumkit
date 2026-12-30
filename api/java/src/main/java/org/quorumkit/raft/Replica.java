@@ -106,7 +106,8 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   }
 
   /// Save the current state and compact the log through its applied index. Choose the snapshot
-  /// format with [org.quorumkit.machine.StateMachine#snapshotsWith] before opening the replica.
+  /// format with [org.quorumkit.machine.StateMachine#snapshotsWith] before opening the replica. The
+  /// encoded state can use up to 64 MiB. A refusal leaves the previous image and log intact.
   ///
   /// @throws IllegalStateException if the state machine has no snapshot codec
   /// @throws RejectedException if the driver refuses the snapshot

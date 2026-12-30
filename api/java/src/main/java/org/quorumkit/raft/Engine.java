@@ -467,7 +467,19 @@ final class Engine<S, C, R> {
               machine
                   .snapshots()
                   .orElseThrow(() -> new IllegalStateException("Configure a snapshot codec"));
-          requireSuccess(event(Op.SNAPSHOT, new Request().payload(codec.encode(local()))));
+
+          // Check the encoded state before copying it into a bridge request. A learner
+          // may need this whole image after the leader compacts the log.
+          var state = codec.encode(local());
+          if (state.length > NativeDriver.MAX_SNAPSHOT_BYTES) {
+            throw new RejectedException(
+                "Snapshot state: "
+                    + state.length
+                    + " bytes, limit "
+                    + NativeDriver.MAX_SNAPSHOT_BYTES);
+          }
+
+          requireSuccess(event(Op.SNAPSHOT, new Request().payload(state)));
           return () -> Optional.of(true);
         });
   }

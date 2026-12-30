@@ -117,7 +117,8 @@ typedef struct {
 // Open one voter on the calling thread. Use and close it on that thread.
 // Use a private directory per voter. Create once with 1 to 512 distinct
 // voters including local. Reopen reads the saved identity and voters.
-// Use names of 1 to 256 bytes. Pass a monotonic clock in milliseconds.
+// Use names of 1 to 256 UTF-8 bytes. A C string ends at the first NUL.
+// Pass a monotonic clock in milliseconds.
 // Only OK sets an output. A failed open leaves the store for inspection.
 quorumkit_raft_peer_result quorumkit_raft_peer_create(const char* group, const char* local, const char* directory,
                                                       const char* const* voters, size_t count, uint64_t now_ms,

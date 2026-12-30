@@ -1,5 +1,5 @@
 # Use the same packet and log code in each language that hosts a Raft voter.
-add_library(quorumkit_raft_host STATIC EXCLUDE_FROM_ALL endpoint.cpp packets.cpp store.cpp)
+add_library(quorumkit_raft_host STATIC EXCLUDE_FROM_ALL endpoint.cpp packets.cpp profile.cpp store.cpp)
 target_include_directories(quorumkit_raft_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(quorumkit_raft_host PUBLIC
   QuorumKit::Raft quorumkit_record_io

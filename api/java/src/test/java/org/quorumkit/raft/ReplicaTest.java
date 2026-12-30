@@ -1,5 +1,6 @@
 package org.quorumkit.raft;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import java.util.HashSet;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.NullMarked;
@@ -87,6 +89,55 @@ class ReplicaTest {
       assertEquals(12L, recovered.readAtLeast(position, WAIT));
       assertEquals(position, recovered.lastUpdate().orElseThrow());
       assertEquals(13L, recovered.submit(1L));
+    }
+  }
+
+  @Test
+  void rejectSnapshotTooLargeForALearner(@TempDir Path data)
+      throws IOException, InterruptedException {
+    var local = Raft.group("fees").localPeer("a").directory(data);
+    var image = data.resolve("quorumkit/image");
+    var first = data.resolve("quorumkit/log/log_meta");
+    CommitPosition last;
+
+    // Leave one small snapshot and a newer fee. A later encoding can
+    // grow beyond the size a learner can receive in a single packet.
+    var bytes = new AtomicInteger(1);
+    var codec =
+        Codec.<Long>of(
+            total -> {
+              var state = new byte[bytes.get()];
+              state[0] = total.byteValue();
+              return state;
+            },
+            state -> (long) state[0]);
+    var book = SUMS.snapshotsWith(codec);
+    try (var replica = local.bootstrap("a").open(book)) {
+      var cut = replica.awaitLeadership(WAIT).submitWithPosition(7L).position();
+      replica.saveSnapshot();
+      var saved = Files.readAllBytes(image);
+      var marker = Files.readAllBytes(first);
+      var next = replica.submitWithPosition(2L).position();
+
+      for (int size : new int[] {64 * 1024 * 1024 + 1, 68 * 1024 * 1024}) {
+        bytes.set(size);
+        var failure = assertThrows(RejectedException.class, replica::saveSnapshot);
+        assertEquals("Snapshot state: " + size + " bytes, limit 67108864", failure.getMessage());
+        assertEquals(cut.index(), replica.status().snapshotIndex());
+        assertEquals(next, replica.lastUpdate().orElseThrow());
+        assertEquals(9L, replica.readLocal());
+        assertArrayEquals(saved, Files.readAllBytes(image));
+        assertArrayEquals(marker, Files.readAllBytes(first));
+      }
+
+      last = replica.submitWithPosition(1L).position();
+      assertEquals(next.index() + 1, last.index());
+    }
+
+    try (var reopened = local.open(book)) {
+      assertEquals(7L, reopened.readLocal());
+      assertEquals(10L, reopened.readAtLeast(last, WAIT));
+      assertEquals(last, reopened.lastUpdate().orElseThrow());
     }
   }
 

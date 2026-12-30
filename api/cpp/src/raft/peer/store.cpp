@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "profile.hpp"
 #include "proto_file.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
@@ -20,9 +21,9 @@ namespace files = braft::detail;
 constexpr auto kActive = "identity.v1";
 constexpr auto kRetired = "retired.v1";
 
-std::string Load(const std::filesystem::path& directory, const char* name) {
+std::string Load(const std::filesystem::path& directory, const char* name, std::size_t limit) {
   std::optional<std::string> bytes;
-  CheckDriver(files::ReadProtoFile(directory, name, std::numeric_limits<int32_t>::max(), bytes));
+  CheckDriver(files::ReadProtoFile(directory, name, limit, bytes));
   return std::move(bytes).value_or("");
 }
 
@@ -33,9 +34,9 @@ bool Present(const std::filesystem::path& path) {
 
 std::vector<std::string> Identity(const std::filesystem::path& root, const char* file, const std::string& group,
                                   const std::string& local) {
-  const auto bytes = Load(root, file);
+  const auto bytes = Load(root, file, kIdentity);
   Reader identity{bytes};
-  if (identity.Bytes() != group || identity.Bytes() != local) {
+  if (identity.Name() != group || identity.Name() != local) {
     throw std::runtime_error("Replica identity does not match the store");
   }
 
@@ -71,6 +72,12 @@ void Store::Lock(const std::string& path, bool create) {
 }
 
 Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
+  // Reject an unusable identity before creating the peer's directory.
+  if (!ValidName(config.group_id) || !ValidName(config.local_peer) || !ValidRoster(config.initial_voters.peers) ||
+      !config.initial_voters.old_peers.empty()) {
+    throw InvalidPacket();
+  }
+
   if (path.empty()) {
     return;
   }
@@ -163,7 +170,7 @@ std::error_code Store::Publish(std::string_view image) {
 }
 
 std::string Store::Image() const {
-  return options_.data_directory.empty() ? image_ : Load(options_.data_directory, "image");
+  return options_.data_directory.empty() ? image_ : Load(options_.data_directory, "image", kImage);
 }
 
 }  // namespace quorumkit::raft::peer

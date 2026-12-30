@@ -88,8 +88,7 @@ public final class Raft {
 
   /// Name one history. Use a fresh name when replacing a whole group.
   ///
-  /// A group or peer ID must be nonblank, encodable as UTF-8 and at most 256 Java characters long.
-  /// It cannot contain a zero character.
+  /// A group or peer ID must use 1 to 256 UTF-8 bytes and contain no NUL.
   ///
   /// @param groupId name shared by all peers in the group
   /// @return a durable configuration ready for [#localPeer] and [#directory]
@@ -283,11 +282,19 @@ public final class Raft {
 
   @CanIgnoreReturnValue
   static String id(String value) {
-    if (value.isBlank()
+    // Every UTF-16 code unit needs at least one byte. Check the length before
+    // allocating and reject unpaired surrogates before getBytes replaces them.
+    if (value.isEmpty()
         || value.length() > 256
         || value.indexOf('\0') >= 0
         || !StandardCharsets.UTF_8.newEncoder().canEncode(value)) {
-      throw new IllegalArgumentException("Invalid group or peer name");
+      throw new IllegalArgumentException(
+          "Use 1 to 256 UTF-8 bytes without NUL for a group or peer name");
+    }
+
+    int size = value.getBytes(StandardCharsets.UTF_8).length;
+    if (size > 256) {
+      throw new IllegalArgumentException("Group or peer name: " + size + " bytes, limit 256");
     }
 
     return value;

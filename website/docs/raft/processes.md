@@ -242,6 +242,13 @@ the original leader. That gives us 25 writer and reader pairs.
 
 ## Where does replay start after a snapshot?
 
+A new learner may need the whole snapshot in one packet. Keep the
+encoded application state at or below 64 MiB. The native peer leaves
+space in its 68 MiB packet for the route and both voter lists. This
+limit applies even when A is the only voter. If the state is too large,
+A refuses the save and keeps the previous image and log. Check the
+encoded size before trying again.
+
 A saves a snapshot at index 20, then adds Gus. The snapshot holds
 `SteveShirley` and the voter list with A alone. A can now drop the log
 through index 20. The first entry left on disk is Gus at 21.
