@@ -211,6 +211,23 @@ Result quorumkit_raft_peer_reopen(const char* group, const char* local, const ch
 
 void quorumkit_raft_peer_close(quorumkit_raft_peer* peer) { delete peer; }
 
+Result quorumkit_raft_peer_retire(const char* local, const char* directory, const quorumkit_raft_membership* current) {
+  if (!Name(local) || !directory || !*directory || !current) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  try {
+    raft::MembershipView view;
+    if (auto ec = raft::peer::CopyGuard(*current, view)) {
+      return ec == std::errc::operation_not_permitted ? QUORUMKIT_RAFT_PEER_STALE : QUORUMKIT_RAFT_PEER_INVALID;
+    }
+
+    return raft::peer::Store::Retire(directory, local, view) ? QUORUMKIT_RAFT_PEER_OK : QUORUMKIT_RAFT_PEER_STALE;
+  } catch (...) {
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+}
+
 Result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect* out) {
   if (!out) {
     return QUORUMKIT_RAFT_PEER_INVALID;

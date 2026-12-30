@@ -16,6 +16,7 @@ quorumkit_raft_peer_read_membership
 quorumkit_raft_peer_receive
 quorumkit_raft_peer_remove_voter
 quorumkit_raft_peer_reopen
+quorumkit_raft_peer_retire
 quorumkit_raft_peer_snapshot
 quorumkit_raft_peer_step
 quorumkit_raft_peer_submit

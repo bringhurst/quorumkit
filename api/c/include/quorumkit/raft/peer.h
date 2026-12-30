@@ -123,6 +123,16 @@ quorumkit_raft_peer_result quorumkit_raft_peer_reopen(const char* group, const c
                                                       uint64_t now_ms, quorumkit_raft_peer** out);
 void quorumkit_raft_peer_close(quorumkit_raft_peer* peer);
 
+// Permanently retire a closed store after removing local. Serialize this
+// operation with membership changes. Pass a fresh, stable membership read
+// from the leader after removal. The disk cannot detect an unseen rejoin.
+// Never reuse the peer name. Keep the log, vote and snapshot for inspection.
+// STALE asks for another membership read. STOPPED includes a locked store
+// or a failed sync. Retry after checking the store. OK survives restart and
+// can be repeated. The strings and membership are borrowed for this call.
+quorumkit_raft_peer_result quorumkit_raft_peer_retire(const char* local, const char* directory,
+                                                      const quorumkit_raft_membership* current);
+
 // After opening and after each event call next through EMPTY. Restore a
 // snapshot or apply each command in order before sending requests or the
 // reply. Close on application failure. Output bytes and names last until
