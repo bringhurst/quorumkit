@@ -1,6 +1,7 @@
 package org.quorumkit.raft;
 
 import java.time.Duration;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
 /// One peer in a Raft group. Live replicas accept concurrent calls from platform and virtual
@@ -34,6 +35,15 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   /// {@return the ID of this peer, available even after a crash}
   public String localPeer() {
     return engine.config.peer;
+  }
+
+  /// Report the last command or snapshot this application finished since opening. Pair this with
+  /// [#group()] when reporting a disk or application failure. Later commands may have committed. A
+  /// batch can still be in progress. Use [#readAtLeast] to wait for publication.
+  ///
+  /// @return the last successful update, empty before the first, available after shutdown
+  public Optional<CommitPosition> lastUpdate() {
+    return engine.lastUpdate();
   }
 
   /// Inspect the last local observation without contacting other peers. A metrics callback can read

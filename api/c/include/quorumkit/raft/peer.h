@@ -62,6 +62,14 @@ typedef struct {
   bool leader_ready;
 } quorumkit_raft_peer_view;
 
+// The last command or snapshot the host finished on this open. Both
+// numbers are zero until the host finishes its first update. A no-op or
+// voter change can advance peer_view.applied without an application call.
+typedef struct {
+  const char* group;
+  quorumkit_raft_log_position last_update;
+} quorumkit_raft_application_progress;
+
 typedef struct {
   const char* const* names;
   size_t count;
@@ -139,6 +147,13 @@ quorumkit_raft_peer_result quorumkit_raft_peer_retire(const char* local, const c
 // the next event or close. Copy anything needed for asynchronous I/O.
 quorumkit_raft_peer_result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect* out);
 quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_peer_view* out);
+
+// For failure reports. Copy the group before close. This call works after
+// STOPPED and during a drain. Asking for the next effect confirms the
+// previous APPLY or RESTORE. If application fails, read progress and close
+// without asking for another effect. Later commands may have committed.
+quorumkit_raft_peer_result quorumkit_raft_peer_progress(quorumkit_raft_peer* peer,
+                                                        quorumkit_raft_application_progress* out);
 
 // Inspect the handoff on this peer. The last leader seen in the current
 // term is a routing hint. NULL means no leader is known. Copy the name
