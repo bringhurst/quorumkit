@@ -67,6 +67,11 @@ struct DriverOptions {
   // Use the initial voter list as the first leader's barrier. A host that
   // stores its voters in the log can then reopen with an empty list.
   bool record_initial_voters = false;
+
+  // Optional limit on outstanding InstallSnapshot calls across all
+  // followers of this leader. Omit for one slot per follower. A positive
+  // limit rotates offers among peers waiting behind the snapshot base.
+  std::optional<std::size_t> max_snapshot_flights = std::nullopt;
 };
 
 struct ReplicaConfig {
@@ -370,6 +375,8 @@ class Driver final {
                                                const Appended& appended);
   [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
   [[nodiscard]] std::error_code QueueAppends();
+  [[nodiscard]] std::error_code QueueSnapshot(std::string_view peer);
+  [[nodiscard]] std::error_code OfferSnapshots(std::span<std::string_view> waiting);
   [[nodiscard]] std::error_code QueueTransfer(uint64_t term);
   [[nodiscard]] std::error_code CheckQuorum();
   [[nodiscard]] std::error_code ApplyCommitted();
@@ -397,6 +404,7 @@ class Driver final {
   std::vector<OutboundRequest> outgoing_;
   std::map<std::string, std::shared_ptr<const detail::VoteTicket>, std::less<>> pending_votes_;
   std::map<std::string, TimeMs, std::less<>> last_contact_;
+  std::string last_snapshot_peer_;
   TimeMs now_;
   TimeMs vote_wait_started_;
   TimeMs election_deadline_;
