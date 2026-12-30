@@ -464,8 +464,25 @@ fn a_learner_needs_both_voter_entries() -> Result<(), PeerError> {
     let state = a.check_read(query)?.unwrap();
     assert_eq!(state.edits, [edit]);
     assert_eq!(state.name, b"Steve");
-    drop(a);
+
+    // B still owns its store. Only a stable read after removal can
+    // authorize retirement once the process has let go of its lock.
+    let disk = registry.0.join("b");
+    let latest = a.read_membership(now, term)?;
+    let single = a.check_membership(latest)?.unwrap();
+    assert!(matches!(single.retire("b", &disk), Err(PeerError::Retire)));
     drop(b);
+
+    for stale in [&first, &joint, &pair] {
+        assert!(matches!(
+            stale.retire("b", &disk),
+            Err(PeerError::StaleMembership)
+        ));
+    }
+    single.retire("b", &disk)?;
+    single.retire("b", &disk)?;
+    assert!(matches!(registry.reopen("b", now), Err(PeerError::Open)));
+    drop(a);
 
     let mut a = registry.reopen("a", now)?;
     assert!(matches!(a.check_change(remove), Err(PeerError::Invalid)));

@@ -134,6 +134,14 @@ impl Membership {
     pub fn is_stable(&self) -> bool {
         self.old_voters.is_empty() && self.target.is_none()
     }
+
+    /// Permanently retire a closed store after removing this voter.
+    /// Read this view on the leader after removal. Exclude other voter
+    /// changes from that read through retirement. Keep the disk for
+    /// inspection and never reuse the peer name. A retry is safe.
+    pub fn retire(&self, local: &str, directory: impl AsRef<Path>) -> Result<(), PeerError> {
+        native::Handle::retire(local, directory.as_ref(), self)
+    }
 }
 
 /// One admitted change. Stopping the wait leaves Raft running.
@@ -160,6 +168,8 @@ pub enum PeerError {
     Invalid,
     /// Opening the store failed. Inspect the directory before retrying.
     Open,
+    /// Check the disk and its owner before retrying retirement.
+    Retire,
     /// The SDK was built without TLS support.
     TransportUnavailable,
     /// Check the TLS roster, keys and provider.
@@ -185,6 +195,7 @@ impl fmt::Display for PeerError {
         match self {
             Self::Invalid => f.write_str("invalid Raft argument, route or time"),
             Self::Open => f.write_str("cannot open the Raft voter directory"),
+            Self::Retire => f.write_str("cannot retire the Raft voter directory"),
             Self::TransportUnavailable => f.write_str("build with QUORUMKIT_BUILD_TRANSPORT=ON"),
             Self::Configuration => f.write_str("check the TLS roster, keys and provider"),
             Self::Listen => f.write_str("cannot bind the local Raft address"),
