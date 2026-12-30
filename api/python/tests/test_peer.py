@@ -47,6 +47,7 @@ class TestPeer:
             clock_ms=lambda: self.now,
             apply=apply if apply is not None else self.entries[local].append,
             restore=restore,
+            snapshot_format="sign/1" if restore is not None else None,
             join_as_learner=join_as_learner,
         )
 
@@ -93,8 +94,16 @@ class TestPeer:
             a.tick()
         with pytest.raises(OSError):
             self.peer(bootstrap=["a"]).__enter__()
-        with pytest.raises(raft.ApplicationError):
+        with pytest.raises(OSError, match="Cannot open"):
             self.peer().__enter__()
+
+        def broken(image: raft.Entry) -> None:
+            assert image.position == edit
+            raise ValueError("Invalid application image")
+
+        with pytest.raises(raft.ApplicationError) as failure:
+            self.peer(restore=broken).__enter__()
+        assert isinstance(failure.value.__cause__, ValueError)
         with self.peer(restore=images.append) as reopened:
             assert images == [raft.Entry(edit, b"\x00image")]
             assert reopened.status.applied == edit.index
@@ -118,6 +127,47 @@ class TestPeer:
             self.peer().__enter__()
         with pytest.raises(OSError):
             self.peer(bootstrap=["a"]).__enter__()
+
+    def test_reject_damage_before_log_repair(self) -> None:
+        images: list[raft.Entry] = []
+        with self.peer(bootstrap=["a"], restore=images.append) as a:
+            self.advance(a)
+            cut = a.propose(a.status.term, b"7")
+            a.snapshot(b"7")
+            fee = a.propose(a.status.term, b"2")
+
+        root = self.root / "a/quorumkit"
+        image = root / "image"
+        original = image.read_bytes()
+        (tail,) = (root / "log").glob("log_inprogress_*")
+        saved = tail.read_bytes()
+        tail.write_bytes(saved + b"x")
+
+        # A failed open must leave even a torn suffix alone. The valid
+        # image lets ordinary recovery trim the suffix on the next open.
+        for damaged in (original[:-1], original[:-5] + b"6" + original[-4:]):
+            image.write_bytes(damaged)
+            with pytest.raises(OSError, match="Cannot open"):
+                self.peer(restore=images.append).__enter__()
+            assert not images
+            assert image.read_bytes() == damaged
+            assert tail.read_bytes() == saved + b"x"
+
+        # A missing image leaves a gap below the log's first entry.
+        # No amount of tail repair could recover the earlier fee.
+        image.unlink()
+        with pytest.raises(OSError, match="Cannot open"):
+            self.peer(restore=images.append).__enter__()
+        assert not images and not image.exists()
+        assert tail.read_bytes() == saved + b"x"
+
+        image.write_bytes(original)
+        with self.peer(restore=images.append) as recovered:
+            assert images == [raft.Entry(cut, b"7")]
+            assert tail.read_bytes() == saved
+            self.advance(recovered)
+            assert recovered.progress.last_update == fee
+            assert self.entries["a"][-1] == raft.Entry(fee, b"2")
 
     def test_invalid_arguments(self) -> None:
         for names in ([], "a", ["a", "a"], ["b"], ["a", "a\0b"], ["a"] * 513):

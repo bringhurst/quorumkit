@@ -37,6 +37,8 @@ class Peer final {
     std::filesystem::path directory;
     std::function<void(AppliedData)> apply;
     std::function<void(AppliedData)> restore = {};
+    // Name the saved state and retry rules whenever restore is set.
+    std::string snapshot_format = {};
   };
 
   struct ApplicationProgress {
@@ -171,18 +173,18 @@ class Peer final {
 
   // Bootstrap once with 1 to 512 distinct voters including local.
   static Peer Create(Options options, const std::vector<std::string>& voters, uint64_t now_ms = Now()) {
-    return Peer(std::move(options), Start::kBootstrap, voters, now_ms);
+    return Peer(std::move(options), QUORUMKIT_RAFT_BOOTSTRAP, voters, now_ms);
   }
 
   // Give the learner its own directory. Start serving before promotion.
   static Peer JoinAsLearner(Options options, uint64_t now_ms = Now()) {
-    return Peer(std::move(options), Start::kLearner, {}, now_ms);
+    return Peer(std::move(options), QUORUMKIT_RAFT_JOIN_AS_LEARNER, {}, now_ms);
   }
 
   // Check the saved identity and recover the voters, snapshot and log.
   // Leave the directory for inspection if recovery fails.
   static Peer Reopen(Options options, uint64_t now_ms = Now()) {
-    return Peer(std::move(options), Start::kReopen, {}, now_ms);
+    return Peer(std::move(options), QUORUMKIT_RAFT_REOPEN, {}, now_ms);
   }
 
   // After removing local, close it and read the stable voter list on
@@ -454,28 +456,26 @@ class Peer final {
  private:
   using Owner = std::unique_ptr<quorumkit_raft_peer, decltype(&quorumkit_raft_peer_close)>;
 
-  enum class Start { kBootstrap, kLearner, kReopen };
-
-  Peer(Options options, Start start, const std::vector<std::string>& voters, uint64_t now_ms)
+  Peer(Options options, quorumkit_raft_start start, const std::vector<std::string>& voters, uint64_t now_ms)
       : progress_{options.group, {}}, apply_(std::move(options.apply)), restore_(std::move(options.restore)) {
     const auto path = options.directory.string();
     if (!apply_ || path.empty() || path.find('\0') != std::string::npos) {
       throw std::invalid_argument("Provide a Raft directory and an apply callback");
     }
 
-    const auto* group = Name(options.group);
-    const auto* local = Name(options.local);
-
-    quorumkit_raft_peer* raw = nullptr;
-    quorumkit_raft_peer_result result;
-    if (start == Start::kBootstrap) {
-      const auto names = Names(voters);
-      result = quorumkit_raft_peer_create(group, local, path.c_str(), names.data(), names.size(), now_ms, &raw);
-    } else if (start == Start::kLearner) {
-      result = quorumkit_raft_peer_join_as_learner(group, local, path.c_str(), now_ms, &raw);
-    } else {
-      result = quorumkit_raft_peer_reopen(group, local, path.c_str(), now_ms, &raw);
+    if (static_cast<bool>(restore_) != !options.snapshot_format.empty()) {
+      throw std::invalid_argument("Give the snapshot reader a matching format name");
     }
+
+    const auto names = Names(voters);
+    const quorumkit_raft_peer_options config{Name(options.group),
+                                             Name(options.local),
+                                             path.c_str(),
+                                             start,
+                                             {names.empty() ? nullptr : names.data(), names.size()},
+                                             restore_ ? Name(options.snapshot_format) : nullptr};
+    quorumkit_raft_peer* raw = nullptr;
+    const auto result = quorumkit_raft_peer_open(&config, now_ms, &raw);
 
     if (result == QUORUMKIT_RAFT_PEER_INVALID) {
       throw std::invalid_argument("Invalid Raft group or voter list");

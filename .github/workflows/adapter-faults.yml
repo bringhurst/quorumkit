@@ -49,7 +49,7 @@ jobs:
       - run: .github/install-lean.sh
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libprotobuf-dev protobuf-compiler
+          sudo apt-get install -y libprotobuf-dev protobuf-compiler zlib1g-dev
           cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
           cmake --build build --parallel 4 --target quorumkit_driver_simulation
       - name: Replay fault schedules

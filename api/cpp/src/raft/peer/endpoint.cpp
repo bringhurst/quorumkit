@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "image.hpp"
 #include "profile.hpp"
 #include "transport.hpp"
 
@@ -12,9 +13,9 @@
 
 namespace quorumkit::raft::peer {
 
-Endpoint::Endpoint(ReplicaConfig config, DriverOptions options, const std::string& path, bool create, bool snapshots,
-                   TimeMs now)
-    : config_(std::move(config)), options_(options), store_(path, create, config_), snapshots_(snapshots) {
+Endpoint::Endpoint(ReplicaConfig config, DriverOptions options, const std::string& path, bool create,
+                   std::string format, TimeMs now)
+    : config_(std::move(config)), options_(options), store_(path, create, config_, std::move(format)) {
   Restart(now);
 }
 
@@ -23,20 +24,23 @@ void Endpoint::Restart(TimeMs now) {
   calls_.clear();
   updates_.clear();
 
-  Startup startup;
-  startup.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) {
-    const auto bytes = store_.Image();
-    if (!bytes.empty()) {
-      if (!snapshots_) {
-        throw std::logic_error("Store needs a snapshot codec");
-      }
-
-      Reader image{bytes};
-      snapshot = image.Snapshot();
-      updates_.push_back({Update::Kind::kSnapshot, snapshot->position, image.Bytes(kSnapshotState)});
-      image.End();
+  // Check the file before opening the log. Even ordinary log recovery
+  // can repair a torn tail or remove an obsolete segment.
+  std::optional<SnapshotMetadata> saved;
+  const auto bytes = store_.Image();
+  if (!bytes.empty()) {
+    auto image = ReadImage(bytes);
+    if (image.group != config_.group_id || image.format != store_.Format()) {
+      throw InvalidPacket();
     }
 
+    saved = std::move(image.snapshot);
+    updates_.push_back({Update::Kind::kSnapshot, saved->position, std::string(image.state)});
+  }
+
+  Startup startup;
+  startup.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) {
+    snapshot = std::move(saved);
     return std::error_code{};
   };
   startup.load_snapshot = [](const auto&) { return std::error_code{}; };
@@ -53,13 +57,14 @@ void Endpoint::Restart(TimeMs now) {
     return {};
   };
 
+  auto log = store_.OpenLog(saved ? saved->position : LogPosition{});
   std::error_code error;
-  driver_ = Driver::Open(config_, options_, store_.OpenLog(), startup, now, apply, error);
+  driver_ = Driver::Open(config_, options_, std::move(log), startup, now, apply, error);
   CheckDriver(error);
 }
 
 std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
-  if (!snapshots_) {
+  if (store_.Format().empty()) {
     return std::make_error_code(std::errc::operation_not_supported);
   }
 
@@ -70,14 +75,8 @@ std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
   }
 
   return driver_->SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
-    Writer snapshot;
-    snapshot.Snapshot(metadata);
-    if (snapshot.data.size() > kImage - 4 - data.size()) {
-      return SnapshotPublication{.error = std::make_error_code(std::errc::message_size)};
-    }
-
-    snapshot.Bytes(data);
-    return SnapshotPublication{.error = store_.Publish(snapshot.data), .published = true};
+    const auto image = WriteImage(config_.group_id, store_.Format(), metadata, data);
+    return SnapshotPublication{.error = store_.Publish(image), .published = true};
   });
 }
 
@@ -103,7 +102,7 @@ std::string Endpoint::Receive(TimeMs now, std::string_view sender, std::string_v
   }
 
   const protocol::Route route{config_.group_id, std::string(sender), config_.local_peer};
-  return peer::Receive(*driver_, now, route, Reader{packet}, store_, updates_, snapshots_);
+  return peer::Receive(*driver_, now, route, Reader{packet}, store_, updates_);
 }
 
 std::error_code Endpoint::Complete(TimeMs now, std::string_view sender, uint64_t id, std::string_view reply) {

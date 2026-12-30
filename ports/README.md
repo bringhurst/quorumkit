@@ -83,6 +83,10 @@ or use the [braft packet driver](../compat/braft/docs/index.md), replace
 
 For a live voter, include `quorumkit/raft/peer.h` and link the shared
 library. Give each voter its own directory and connect your transport.
+Call `quorumkit_raft_peer_open` with the same [snapshot format](../website/docs/raft/processes.md#can-b-use-as-image)
+on every voter. The peer uses zlib to check the complete image. Rebuild
+all clients with the matching header before switching the group.
+
 To [read through a committed position](../website/docs/reference/reads.md#has-the-south-office-applied-alices-correction),
 pass the group, term and index to `quorumkit_raft_peer_check_applied`.
 Keep driving the voter while the call returns `PENDING`.

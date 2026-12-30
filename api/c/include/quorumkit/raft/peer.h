@@ -114,24 +114,33 @@ typedef struct {
   quorumkit_raft_log_position position;
 } quorumkit_raft_commit_position;
 
+typedef enum {
+  QUORUMKIT_RAFT_BOOTSTRAP = 1,
+  QUORUMKIT_RAFT_JOIN_AS_LEARNER = 2,
+  QUORUMKIT_RAFT_REOPEN = 3
+} quorumkit_raft_start;
+
+typedef struct {
+  const char* group;
+  const char* local;
+  const char* directory;
+  quorumkit_raft_start start;
+  quorumkit_raft_peer_names voters;  // Only for BOOTSTRAP. Otherwise use {NULL, 0}.
+  // A stable name for the state encoding and retry rules. Use NULL to
+  // disable capture and restore. Every voter must use the same format.
+  const char* snapshot_format;
+} quorumkit_raft_peer_options;
+
 // Open one voter on the calling thread. Use and close it on that thread.
 // Use a private directory per voter. Create once with 1 to 512 distinct
 // voters including local. Reopen reads the saved identity and voters.
 // Use names of 1 to 256 UTF-8 bytes. A C string ends at the first NUL.
 // Pass a monotonic clock in milliseconds.
 // Only OK sets an output. A failed open leaves the store for inspection.
-quorumkit_raft_peer_result quorumkit_raft_peer_create(const char* group, const char* local, const char* directory,
-                                                      const char* const* voters, size_t count, uint64_t now_ms,
-                                                      quorumkit_raft_peer** out);
-
-// Start a new learner with no votes. Give it its own store and route.
-// Reopen the same directory after a restart, including during catch-up.
-quorumkit_raft_peer_result quorumkit_raft_peer_join_as_learner(const char* group, const char* local,
-                                                               const char* directory, uint64_t now_ms,
-                                                               quorumkit_raft_peer** out);
-
-quorumkit_raft_peer_result quorumkit_raft_peer_reopen(const char* group, const char* local, const char* directory,
-                                                      uint64_t now_ms, quorumkit_raft_peer** out);
+// Borrow options for this call. Start a learner with its own store and
+// route. Use REOPEN on every restart, including during catch-up.
+quorumkit_raft_peer_result quorumkit_raft_peer_open(const quorumkit_raft_peer_options* options, uint64_t now_ms,
+                                                    quorumkit_raft_peer** out);
 void quorumkit_raft_peer_close(quorumkit_raft_peer* peer);
 
 // Permanently retire a closed store after removing local. Serialize this

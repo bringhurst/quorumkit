@@ -62,8 +62,9 @@ struct quorumkit_raft_peer {
   size_t cursor = 0;
   bool pending = false;
 
-  quorumkit_raft_peer(raft::ReplicaConfig config, const char* directory, bool create, uint64_t start)
-      : endpoint(std::move(config), {}, directory, create, true, start), now(start) {
+  quorumkit_raft_peer(raft::ReplicaConfig config, const char* directory, bool create, const char* format,
+                      uint64_t start)
+      : endpoint(std::move(config), {}, directory, create, format ? format : "", start), now(start) {
     Collect();
   }
 
@@ -96,30 +97,6 @@ Result Ready(const quorumkit_raft_peer* peer) {
   }
 
   return peer->pending ? QUORUMKIT_RAFT_PEER_NEEDS_DRAIN : QUORUMKIT_RAFT_PEER_OK;
-}
-
-enum class Start { kBootstrap, kLearner, kReopen };
-
-Result Open(const char* group, const char* local, const char* directory, Start start, quorumkit_raft_peer_names voters,
-            uint64_t now, quorumkit_raft_peer** out) {
-  if (!out || !Name(group) || !Name(local) || !directory || !*directory) {
-    return QUORUMKIT_RAFT_PEER_INVALID;
-  }
-
-  try {
-    raft::ReplicaConfig config{group, local, {}};
-    if (start == Start::kBootstrap) {
-      auto& peers = config.initial_voters.peers;
-      if (!raft::peer::CopyVoters(voters, peers) || std::ranges::find(peers, local) == peers.end()) {
-        return QUORUMKIT_RAFT_PEER_INVALID;
-      }
-    }
-
-    *out = new quorumkit_raft_peer(std::move(config), directory, start != Start::kReopen, now);
-    return QUORUMKIT_RAFT_PEER_OK;
-  } catch (...) {
-    return QUORUMKIT_RAFT_PEER_STOPPED;
-  }
 }
 
 template <typename Event>
@@ -196,19 +173,33 @@ Result Change(quorumkit_raft_peer* peer, uint64_t now, const quorumkit_raft_memb
 
 }  // namespace
 
-Result quorumkit_raft_peer_create(const char* group, const char* local, const char* directory,
-                                  const char* const* voters, size_t count, uint64_t now, quorumkit_raft_peer** out) {
-  return Open(group, local, directory, Start::kBootstrap, {voters, count}, now, out);
-}
+Result quorumkit_raft_peer_open(const quorumkit_raft_peer_options* options, uint64_t now, quorumkit_raft_peer** out) {
+  if (!options || !out) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
 
-Result quorumkit_raft_peer_join_as_learner(const char* group, const char* local, const char* directory, uint64_t now,
-                                           quorumkit_raft_peer** out) {
-  return Open(group, local, directory, Start::kLearner, {}, now, out);
-}
+  const auto& [group, local, directory, start, voters, format] = *options;
+  if (!Name(group) || !Name(local) || !directory || !*directory || (format && !Name(format))) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
 
-Result quorumkit_raft_peer_reopen(const char* group, const char* local, const char* directory, uint64_t now,
-                                  quorumkit_raft_peer** out) {
-  return Open(group, local, directory, Start::kReopen, {}, now, out);
+  try {
+    raft::ReplicaConfig config{group, local, {}};
+    if (start == QUORUMKIT_RAFT_BOOTSTRAP) {
+      auto& peers = config.initial_voters.peers;
+      if (!raft::peer::CopyVoters(voters, peers) || std::ranges::find(peers, local) == peers.end()) {
+        return QUORUMKIT_RAFT_PEER_INVALID;
+      }
+    } else if ((start != QUORUMKIT_RAFT_REOPEN && start != QUORUMKIT_RAFT_JOIN_AS_LEARNER) || voters.count ||
+               voters.names) {
+      return QUORUMKIT_RAFT_PEER_INVALID;
+    }
+
+    *out = new quorumkit_raft_peer(std::move(config), directory, start != QUORUMKIT_RAFT_REOPEN, format, now);
+    return QUORUMKIT_RAFT_PEER_OK;
+  } catch (...) {
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
 }
 
 void quorumkit_raft_peer_close(quorumkit_raft_peer* peer) { delete peer; }

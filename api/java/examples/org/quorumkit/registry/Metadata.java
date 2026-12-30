@@ -27,7 +27,7 @@ public final class Metadata implements AutoCloseable {
     var machine =
         StateMachine.returningNewState(
                 "", Codec.utf8(), (prior, entry) -> prior.isEmpty() ? entry : prior + "|" + entry)
-            .snapshotsWith(Codec.utf8());
+            .snapshotsWith("metadata/1", Codec.utf8());
 
     // The coordinator can elect another leader during the outage on C.
     for (var name : List.of("7", "8", "9", "10", "11", "12", "13")) {

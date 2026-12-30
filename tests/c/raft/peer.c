@@ -34,6 +34,24 @@ static const uint8_t payload[] = {'A', 0, 255};
 static const Bytes command = {payload, sizeof(payload)};
 static const char* const voters[] = {"a", "b", "c"};
 
+static quorumkit_raft_peer_result Create(const char* group, const char* local, const char* directory,
+                                         const char* const* names, size_t count, uint64_t now, Peer** peer) {
+  const quorumkit_raft_peer_options options = {group,          local,   directory, QUORUMKIT_RAFT_BOOTSTRAP,
+                                               {names, count}, "sign/1"};
+  return quorumkit_raft_peer_open(&options, now, peer);
+}
+
+static quorumkit_raft_peer_result Reopen(const char* group, const char* local, const char* directory, uint64_t now,
+                                         Peer** peer) {
+  const quorumkit_raft_peer_options options = {group, local, directory, QUORUMKIT_RAFT_REOPEN, {0}, "sign/1"};
+  return quorumkit_raft_peer_open(&options, now, peer);
+}
+
+static quorumkit_raft_peer_result Join(uint64_t now, Peer** peer) {
+  const quorumkit_raft_peer_options options = {"book", "b", "learner", QUORUMKIT_RAFT_JOIN_AS_LEARNER, {0}, "sign/1"};
+  return quorumkit_raft_peer_open(&options, now, peer);
+}
+
 static View Inspect(Peer* peer) {
   View view;
   assert(quorumkit_raft_peer_inspect(peer, &view) == QUORUMKIT_RAFT_PEER_OK);
@@ -100,7 +118,7 @@ static void Names(void) {
   const char* invalid[] = {"\x80", "\xc0\x80", "\xc3", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80"};
   for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
     const char* group[] = {"a", invalid[i]};
-    assert(quorumkit_raft_peer_create("g", "a", "names", group, 2, 0, &peer) == QUORUMKIT_RAFT_PEER_INVALID);
+    assert(Create("g", "a", "names", group, 2, 0, &peer) == QUORUMKIT_RAFT_PEER_INVALID);
   }
 
   char full[259];
@@ -108,27 +126,27 @@ static void Names(void) {
     memcpy(full + i, "\xc3\xa9", 2);
   }
   full[258] = 0;
-  assert(quorumkit_raft_peer_create(full, "a", "names", voters, 1, 0, &peer) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(Create(full, "a", "names", voters, 1, 0, &peer) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(!peer);
 
   full[256] = 0;
   const char* group[] = {full, "\xe9\xb5\x9d", "\xf0\x9f\xaa\xbf"};
-  assert(quorumkit_raft_peer_create(full, full, "names", group, 3, 0, &peer) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create(full, full, "names", group, 3, 0, &peer) == QUORUMKIT_RAFT_PEER_OK);
   quorumkit_raft_peer_close(peer);
-  assert(quorumkit_raft_peer_reopen(full, full, "names", 1, &peer) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen(full, full, "names", 1, &peer) == QUORUMKIT_RAFT_PEER_OK);
   quorumkit_raft_peer_close(peer);
 }
 
 static void One(void) {
   Peer* a = NULL;
   const char* repeated[] = {"a", "a"};
-  assert(quorumkit_raft_peer_create("registry", "a", "one", repeated, 2, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
-  assert(quorumkit_raft_peer_create("registry", "b", "one", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
-  assert(quorumkit_raft_peer_create("registry", "a", "one", voters, 513, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
-  assert(quorumkit_raft_peer_create("registry", "a", "", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(Create("registry", "a", "one", repeated, 2, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(Create("registry", "b", "one", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(Create("registry", "a", "one", voters, 513, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(Create("registry", "a", "", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(!a && access("one", F_OK) != 0);
 
-  assert(quorumkit_raft_peer_create("registry", "a", "one", voters, 1, 10, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("registry", "a", "one", voters, 1, 10, &a) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_connect(a, NULL, 1000) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_connect(a, "missing", 0) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_connect(a, "missing", 60001) == QUORUMKIT_RAFT_PEER_INVALID);
@@ -139,7 +157,7 @@ static void One(void) {
 #endif
 
   Peer* other = NULL;
-  assert(quorumkit_raft_peer_reopen("registry", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Reopen("registry", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(!other);
 
   pthread_t worker;
@@ -191,12 +209,12 @@ static void One(void) {
 
   assert(quorumkit_raft_peer_snapshot(a, now, command) == QUORUMKIT_RAFT_PEER_OK);
   quorumkit_raft_peer_close(a);
-  assert(quorumkit_raft_peer_reopen("registry", "b", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
-  assert(quorumkit_raft_peer_reopen("other", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
-  assert(quorumkit_raft_peer_create("registry", "a", "one", voters, 1, 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Reopen("registry", "b", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Reopen("other", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Create("registry", "a", "one", voters, 1, 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(!other);
 
-  assert(quorumkit_raft_peer_reopen("registry", "a", "one", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen("registry", "a", "one", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   Effect loaded = Take(a, QUORUMKIT_RAFT_RESTORE);
   Progress(a, "registry", (Position){0});
   assert(quorumkit_raft_peer_connect(a, "missing", 1000) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
@@ -217,7 +235,7 @@ static void One(void) {
   quorumkit_raft_peer_close(a);
 
   assert(truncate("one/quorumkit/identity.v1", 2) == 0);
-  assert(quorumkit_raft_peer_reopen("registry", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Reopen("registry", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(!other);
 }
 
@@ -225,7 +243,7 @@ static void One(void) {
 // must stop the peer even if it already applied the edit.
 static void FailedSave(void) {
   Peer* a;
-  assert(quorumkit_raft_peer_create("registry", "a", "fault", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("registry", "a", "fault", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   const uint64_t now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
 
@@ -247,7 +265,7 @@ static void FailedSave(void) {
 // Stop in the second callback. Only the first update has finished.
 static void FailedReplay(void) {
   Peer* a;
-  assert(quorumkit_raft_peer_create("fees", "a", "batch", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("fees", "a", "batch", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   const uint64_t now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
   const uint64_t term = Inspect(a).term;
@@ -260,7 +278,7 @@ static void FailedReplay(void) {
   }
   quorumkit_raft_peer_close(a);
 
-  assert(quorumkit_raft_peer_reopen("fees", "a", "batch", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen("fees", "a", "batch", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
   assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == edits[0].index);
   Progress(a, "fees", (Position){0});
@@ -314,8 +332,8 @@ static void Exchange(Peer* a, Peer* b, uint64_t now) {
 
 static void Three(void) {
   Peer *a, *b;
-  assert(quorumkit_raft_peer_create("registry", "a", "a", voters, 3, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
-  assert(quorumkit_raft_peer_create("registry", "b", "b", voters, 3, 0, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("registry", "a", "a", voters, 3, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("registry", "b", "b", voters, 3, 0, &b) == QUORUMKIT_RAFT_PEER_OK);
   Bytes none = {0};
   assert(quorumkit_raft_peer_receive(b, 0, "a", empty, &none) == QUORUMKIT_RAFT_PEER_INVALID);
 
@@ -325,7 +343,7 @@ static void Three(void) {
   Bytes late = Deliver(b, now, old);
   quorumkit_raft_peer_close(a);
 
-  assert(quorumkit_raft_peer_reopen("registry", "a", "a", now, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen("registry", "a", "a", now, &a) == QUORUMKIT_RAFT_PEER_OK);
   now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
   Call call = ToB(a, now);
@@ -370,7 +388,7 @@ static void Three(void) {
 
   // The next heartbeat tells B which entries to apply, even after a crash.
   quorumkit_raft_peer_close(b);
-  assert(quorumkit_raft_peer_reopen("registry", "b", "b", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen("registry", "b", "b", now, &b) == QUORUMKIT_RAFT_PEER_OK);
   now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
   call = ToB(a, now);
@@ -472,7 +490,7 @@ static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
 
   // A real reopen repairs the short write. Tear it again before the
   // successful retirement and check that the last byte survives.
-  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_OK);
   quorumkit_raft_peer_close(b);
   assert(fstat(tail, &checked) == 0 && checked.st_size == torn.st_size - 1);
   assert(write(tail, &byte, 1) == 1);
@@ -494,9 +512,9 @@ static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
   assert(close(tail) == 0);
 
   b = NULL;
-  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
-  assert(quorumkit_raft_peer_join_as_learner("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
-  assert(quorumkit_raft_peer_create("book", "b", "learner", voters, 2, now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Join(now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Create("book", "b", "learner", voters, 2, now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
 
   // link fails if the old name still exists. Restoring that name for
   // the same identity cannot undo the retirement.
@@ -506,7 +524,7 @@ static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
   assert(before.st_dev == after.st_dev && before.st_ino == after.st_ino);
   assert(close(identity) == 0);
 
-  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(Reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(!b);
 }
@@ -515,8 +533,8 @@ static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
 // catch-up expires. Only Bob can get the position of the final entry.
 static void Resize(void) {
   Peer *a, *b;
-  assert(quorumkit_raft_peer_create("book", "a", "leader", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
-  assert(quorumkit_raft_peer_join_as_learner("book", "b", "learner", 0, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("book", "a", "leader", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Join(0, &b) == QUORUMKIT_RAFT_PEER_OK);
 
   Read read = {0};
   const uint64_t initial = Inspect(b).term;
@@ -525,7 +543,7 @@ static void Resize(void) {
   assert(!Inspect(b).leader_ready && Inspect(b).term == initial);
   assert(quorumkit_raft_peer_read_membership(b, 3000, 1, &read) == QUORUMKIT_RAFT_PEER_NOT_LEADER);
   quorumkit_raft_peer_close(b);
-  assert(quorumkit_raft_peer_reopen("book", "b", "learner", 3000, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen("book", "b", "learner", 3000, &b) == QUORUMKIT_RAFT_PEER_OK);
 
   uint64_t now = 3000;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
@@ -613,7 +631,7 @@ static void Resize(void) {
   Retire(a, b, now, term);
   quorumkit_raft_peer_close(a);
 
-  assert(quorumkit_raft_peer_reopen("book", "a", "leader", now, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Reopen("book", "a", "leader", now, &a) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_check_change(a, shrink, &commit) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_check_membership(a, next, &pair) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
@@ -634,8 +652,8 @@ static void Pass(Peer* from, const char* sender, Peer* to, uint64_t now) {
 
 static void Handoff(void) {
   Peer *a, *b;
-  assert(quorumkit_raft_peer_create("fees", "a", "front", voters, 2, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
-  assert(quorumkit_raft_peer_create("fees", "b", "north", voters, 2, 0, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("fees", "a", "front", voters, 2, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Create("fees", "b", "north", voters, 2, 0, &b) == QUORUMKIT_RAFT_PEER_OK);
 
   const char* leader;
   bool transferring;

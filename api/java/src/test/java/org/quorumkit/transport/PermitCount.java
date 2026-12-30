@@ -32,7 +32,8 @@ import org.quorumkit.raft.Voters;
 record PermitCount(Path stores, TlsPeer a, TlsPeer b, TlsPeer c, TlsPeer d, int newPort) {
   private static final Duration WAIT = Duration.ofSeconds(5);
   private static final StateMachine<Long, Long, Long> TOTAL =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("sum/1", Codec.int64());
 
   record Receipts(CommitPosition seven, CommitPosition nine) {}
 

@@ -29,7 +29,8 @@ import org.quorumkit.machine.Transition;
 class ReplicaTest {
   static final Duration WAIT = Duration.ofSeconds(5);
   static final StateMachine<Long, Long, Long> SUMS =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("sum/1", Codec.int64());
 
   @Test
   void readsUseAQuorumWithoutWritingToTheLog() throws InterruptedException {
@@ -111,7 +112,7 @@ class ReplicaTest {
               return state;
             },
             state -> (long) state[0]);
-    var book = SUMS.snapshotsWith(codec);
+    var book = SUMS.snapshotsWith("padded/1", codec);
     try (var replica = local.bootstrap("a").open(book)) {
       var cut = replica.awaitLeadership(WAIT).submitWithPosition(7L).position();
       replica.saveSnapshot();
@@ -138,6 +139,36 @@ class ReplicaTest {
       assertEquals(7L, reopened.readLocal());
       assertEquals(10L, reopened.readAtLeast(last, WAIT));
       assertEquals(last, reopened.lastUpdate().orElseThrow());
+    }
+  }
+
+  @Test
+  void rejectDamageBeforeReplayingTheFee(@TempDir Path data)
+      throws IOException, InterruptedException {
+    var local = Raft.group("fees").localPeer("a").directory(data);
+    var image = data.resolve("quorumkit/image");
+    CommitPosition fee;
+    try (var replica = local.bootstrap("a").open(SUMS)) {
+      replica.awaitLeadership(WAIT).submit(7L);
+      replica.saveSnapshot();
+      fee = replica.submitWithPosition(2L).position();
+    }
+
+    var other = SUMS.snapshotsWith("sum/2", Codec.int64());
+    assertThrows(CompletionException.class, () -> local.open(other));
+    var original = Files.readAllBytes(image);
+    var damaged = original.clone();
+    // The last four bytes hold the checksum. Change the total from 7 to 6.
+    damaged[damaged.length - 5] ^= 1;
+    Files.write(image, damaged);
+    assertThrows(CompletionException.class, () -> local.open(SUMS));
+    assertArrayEquals(damaged, Files.readAllBytes(image));
+
+    Files.write(image, original);
+    try (var replica = local.open(SUMS)) {
+      assertEquals(7L, replica.readLocal());
+      assertEquals(9L, replica.readAtLeast(fee, WAIT));
+      assertEquals(fee, replica.lastUpdate().orElseThrow());
     }
   }
 

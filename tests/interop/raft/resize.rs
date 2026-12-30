@@ -14,6 +14,8 @@ const WAIT: Duration = Duration::from_millis(50);
 struct Edits(Vec<String>);
 
 impl StateMachine for Edits {
+    const SNAPSHOT_FORMAT: Option<&'static str> = Some("names/1");
+
     fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
         let name = std::str::from_utf8(entry.data).map_err(io::Error::other)?;
         self.0.push(name.to_owned());

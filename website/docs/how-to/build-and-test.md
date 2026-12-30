@@ -50,8 +50,9 @@ Try the same deadline with [Alice's $3 fee in Python](../raft/python-replay.md).
 Then [link a Rust application](../raft/rust.md) to the SDK and
 [read through two receipts](../raft/rust-replay.md).
 
-To host a voter in C or C++, install `protoc` and the protobuf development
-library. Configure with `-DQUORUMKIT_BUILD_RAFT_PEER=ON` and install
+To host a voter, install `protoc` and the development libraries for
+protobuf and zlib 1.2.9 or later. The Java bridge needs them too.
+Configure with `-DQUORUMKIT_BUILD_RAFT_PEER=ON` and install
 the SDK again. Use `find_package(QuorumKit CONFIG REQUIRED COMPONENTS RaftPeer)`
 and link `QuorumKit::RaftPeer`. The peer shares packet and disk formats
 with the braft adapter. This build skips the adapter and its headers. Include

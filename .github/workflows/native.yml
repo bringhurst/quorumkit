@@ -29,7 +29,7 @@ jobs:
       - run: .github/install-lean.sh
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler python3
+          sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler python3 zlib1g-dev
       - run: ./test.sh
       - name: Save a failed Paxos schedule
         if: failure()
@@ -97,7 +97,7 @@ jobs:
       - run: .github/install-lean.sh
       - run: |
           sudo apt-get update
-          sudo apt-get install -y clang libprotobuf-dev libssl-dev protobuf-compiler
+          sudo apt-get install -y clang libprotobuf-dev libssl-dev protobuf-compiler zlib1g-dev
       - run: ./test-sanitizers.sh
 
   thread-sanitizer:
@@ -133,7 +133,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y clang libgmp-dev libprotobuf-dev libssl-dev libuv1-dev protobuf-compiler
+          sudo apt-get install -y clang libgmp-dev libprotobuf-dev libssl-dev libuv1-dev protobuf-compiler zlib1g-dev
       - name: Build Lean with the system allocator
         if: steps.lean-cache.outputs.cache-hit != 'true'
         run: |

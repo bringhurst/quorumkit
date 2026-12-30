@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "image.hpp"
 #include "profile.hpp"
 #include "transport.hpp"
 
@@ -6,6 +7,11 @@ namespace quorumkit::raft::peer {
 namespace {
 
 namespace wire = braft::detail;
+
+bool Matches(const SnapshotMetadata& left, const SnapshotMetadata& right) {
+  return left.position.term == right.position.term && left.position.index == right.position.index &&
+         left.voters.peers == right.voters.peers && left.voters.old_peers == right.voters.old_peers;
+}
 
 // Send the whole image in one call. The driver decides whether
 // to accept the image and when to publish, compact and load it.
@@ -16,15 +22,12 @@ protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::R
   }
 
   const auto term = input.Number();
-  const auto image = input.data;
-  if (image.size() > kImage) {
+  const auto image = ReadImage(input.data);
+  if (image.group != route.group || image.format != store.Format()) {
     throw InvalidPacket();
   }
 
-  const auto metadata = input.Snapshot();
-  auto state = input.Bytes(kSnapshotState);
-  input.End();
-
+  const auto& metadata = image.snapshot;
   SnapshotAdmission admission;
   CheckDriver(driver.BeginSnapshotInstall(now, {route, term, metadata}, [] { return std::error_code{}; }, admission));
   if (auto* done = std::get_if<protocol::SnapshotResponse>(&admission)) {
@@ -33,9 +36,13 @@ protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::R
 
   // Leave room for the application event before publishing the image.
   updates.reserve(updates.size() + 1);
+  std::string state(image.state);
   StagedInstall stage{
-      .verify = [](const auto&) { return std::error_code{}; },
-      .actions = {.publish = [&] { return store.Publish(image); },
+      .verify =
+          [&](const auto& expected) {
+            return Matches(expected, metadata) ? std::error_code{} : std::make_error_code(std::errc::invalid_argument);
+          },
+      .actions = {.publish = [&] { return store.Publish(input.data); },
                   .load =
                       [&] {
                         updates.push_back({Update::Kind::kSnapshot, metadata.position, std::move(state)});
@@ -58,11 +65,16 @@ std::string Encode(const OutboundRequest& request, const Store& store) {
     out.Bytes(snapshot.route.from);
     out.Bytes(snapshot.route.to);
     out.Long(snapshot.term);
-    const auto image = store.Image();
-    if (image.empty() || out.data.size() > kInstallHeader || image.size() > kImage) {
+
+    // Keep this generation alive until the packet owns all of its bytes.
+    const auto bytes = store.Image();
+    const auto image = ReadImage(bytes);
+    if (out.data.size() > kInstallHeader || image.group != snapshot.route.group || image.format != store.Format() ||
+        !Matches(image.snapshot, snapshot.snapshot)) {
       throw InvalidPacket();
     }
-    out.data += image;
+
+    out.data += bytes;
   } else {
     braft::RpcMethod method;
     braft::RpcPacket packet;
@@ -77,12 +89,12 @@ std::string Encode(const OutboundRequest& request, const Store& store) {
 }
 
 std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, Store& store,
-                    std::vector<Update>& updates, bool snapshots) {
+                    std::vector<Update>& updates) {
   const auto method = static_cast<braft::RpcMethod>(input.Byte());
   braft::RpcPacket reply;
 
   if (method == braft::RpcMethod::kInstallSnapshot) {
-    if (!snapshots) {
+    if (store.Format().empty()) {
       throw InvalidPacket();
     }
 

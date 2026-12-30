@@ -232,7 +232,7 @@ class Bridge final : public quorumkit::java::Handle {
     config.initial_voters.peers = input.Peers();
     const auto path = input.Bytes();
     const bool create = input.Byte();
-    const bool snapshots = input.Byte();
+    auto format = input.Bytes(peer::kName);
 
     DriverOptions options;
     options.seed = input.Number();
@@ -241,7 +241,7 @@ class Bridge final : public quorumkit::java::Handle {
     options.heartbeat_ms = input.Number(4);
     input.End();
 
-    endpoint_ = std::make_unique<peer::Endpoint>(std::move(config), options, path, create, snapshots, now);
+    endpoint_ = std::make_unique<peer::Endpoint>(std::move(config), options, path, create, std::move(format), now);
   }
 
   void WriteView(const ReplicaView& view) {

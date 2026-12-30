@@ -5,6 +5,7 @@ edit precedes all promotions. Every learner must copy it to see the next.
 """
 
 import struct
+import zlib
 from pathlib import Path
 
 
@@ -83,7 +84,9 @@ def check_snapshot(root: Path, term: int, *, restarted: bool) -> None:
     store = root / "log-a" / "quorumkit"
     position = struct.pack(">QQ", term, 20)
     voters = struct.pack(">I", 1) + sized(b"a") + struct.pack(">I", 0)
-    image = sized(position + voters + sized(b"SteveShirley"))
+    header = b"QKRI\x01" + sized(b"registry") + sized(b"names/1")
+    body = header + position + voters + sized(b"SteveShirley")
+    image = sized(body + struct.pack(">I", zlib.crc32(body)))
     assert (store / "image").read_bytes() == image
 
     # LogMeta field one sets the first surviving index to 21. The next

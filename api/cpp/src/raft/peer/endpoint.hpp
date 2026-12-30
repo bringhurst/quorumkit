@@ -26,7 +26,7 @@ struct Call {
 // or a failed application. Restart discards calls and reopens the same log.
 class Endpoint final {
  public:
-  Endpoint(ReplicaConfig config, DriverOptions options, const std::string& path, bool create, bool snapshots,
+  Endpoint(ReplicaConfig config, DriverOptions options, const std::string& path, bool create, std::string format,
            TimeMs now);
   Endpoint(const Endpoint&) = delete;
   Endpoint& operator=(const Endpoint&) = delete;
@@ -47,7 +47,6 @@ class Endpoint final {
   ReplicaConfig config_;
   DriverOptions options_;
   Store store_;
-  bool snapshots_;
   std::vector<Update> updates_;
   uint64_t sequence_ = 0;
   std::map<uint64_t, RequestToken> calls_;

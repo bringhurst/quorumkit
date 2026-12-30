@@ -42,7 +42,7 @@ class JournalBridgeTest {
   private static void count(PaxosGroup group, Journal disk, int size) throws IOException {
     var names =
         StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name)
-            .snapshotsWith(Codec.of(name -> new byte[size], bytes -> "Alice"));
+            .snapshotsWith("name/1", Codec.of(name -> new byte[size], bytes -> "Alice"));
     boolean checkpoint = group.checkpointFormat().isPresent();
     boolean named = group instanceof VotingSets;
 

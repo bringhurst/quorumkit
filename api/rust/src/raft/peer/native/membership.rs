@@ -11,12 +11,12 @@ use std::mem::MaybeUninit;
 use std::path::Path;
 
 #[repr(C)]
-struct Names {
-    names: *const *const c_char,
-    count: usize,
+pub(super) struct Names {
+    pub(super) names: *const *const c_char,
+    pub(super) count: usize,
 }
 
-const NO_NAMES: Names = Names {
+pub(super) const NO_NAMES: Names = Names {
     names: std::ptr::null(),
     count: 0,
 };

@@ -55,6 +55,8 @@ struct Sign {
 }
 
 impl StateMachine for Sign {
+    const SNAPSHOT_FORMAT: Option<&'static str> = Some("sign/1");
+
     fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
         self.edits.push(entry.position);
         self.name = entry.data.to_vec();
@@ -180,7 +182,24 @@ fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
     assert!(matches!(wrong, Err(PeerError::Open)));
 
     let missing = Peer::reopen("registry", "a", registry.0.join("a"), Broken, now);
-    assert!(matches!(missing, Err(PeerError::Application(_))));
+    assert!(matches!(missing, Err(PeerError::Open)));
+
+    // A matching format gets as far as the application. Preserve its
+    // error and release the store before trying the working reader.
+    struct FailedReader;
+    impl StateMachine for FailedReader {
+        const SNAPSHOT_FORMAT: Option<&'static str> = Sign::SNAPSHOT_FORMAT;
+
+        fn apply(&mut self, _: Entry<'_>) -> io::Result<()> {
+            panic!("replayed a command before restoring the sign")
+        }
+
+        fn restore(&mut self, _: Entry<'_>) -> io::Result<()> {
+            Err(io::Error::other("cannot restore sign"))
+        }
+    }
+    let failed = Peer::reopen("registry", "a", registry.0.join("a"), FailedReader, now);
+    assert!(matches!(failed, Err(PeerError::Application(_))));
 
     let mut reopened = registry.reopen("a", now)?;
     assert_eq!(reopened.state()?.restored, Some(edit));

@@ -146,7 +146,7 @@ public final class Tree {
     var root = new Value("", new Version("/", 0, 0), 0);
     var initial = new Tree(new Image(0, Map.of("/", root), Map.of()));
     return StateMachine.returningCustomResult(initial, codec(Command.class), Tree::apply)
-        .snapshotsWith(codec(Image.class).map(Tree::new, tree -> tree.image));
+        .snapshotsWith("tree/1", codec(Image.class).map(Tree::new, tree -> tree.image));
   }
 
   private static <T> Codec<T> codec(Class<T> type) {
