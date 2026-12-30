@@ -997,8 +997,9 @@ void PruneOnlySupersededSnapshots() {
   const auto oldest = publish(1);
   const auto served = publish(2);
   const auto latest = publish(3);
-  assert(compat::PruneSnapshots(storage, 2) == std::errc::invalid_argument);
-  assert(std::filesystem::exists(oldest));
+  compat::SnapshotPrune pass{.active_index = 7};
+  assert(compat::PruneSnapshots(storage, 2, &pass) == std::errc::invalid_argument);
+  assert(pass.active_index == 7 && std::filesystem::exists(oldest));
 
   std::filesystem::remove(latest / "state");
   assert(compat::PruneSnapshots(storage, 3) == std::errc::no_such_file_or_directory);
@@ -1008,13 +1009,18 @@ void PruneOnlySupersededSnapshots() {
   std::error_code ec;
   auto reader = compat::SnapshotFiles::Open(served, {.reader_id = 1}, ec);
   assert(reader && !ec);
-  assert(!compat::PruneSnapshots(storage, 3));
+  const auto bytes =
+      std::filesystem::file_size(served / "state") + std::filesystem::file_size(served / "__raft_snapshot_meta");
+  assert(!compat::PruneSnapshots(storage, 3, &pass));
+  assert(pass.active_index == 3 && pass.removed_files == 2);
+  assert(pass.busy_generations == 1 && pass.remaining_bytes == bytes);
   assert(!std::filesystem::exists(oldest));
   assert(std::filesystem::exists(served / "state"));
   assert(std::filesystem::exists(latest / "state"));
 
   reader.reset();
-  assert(!compat::PruneSnapshots(storage, 3));
+  assert(!compat::PruneSnapshots(storage, 3, &pass));
+  assert(pass.removed_files == 2 && !pass.busy_generations && !pass.remaining_bytes);
   assert(!std::filesystem::exists(served));
   assert(std::filesystem::exists(latest / "state"));
   std::filesystem::remove_all(storage);
