@@ -37,7 +37,14 @@ public final class SimulatedNetwork {
   private int groups;
 
   /// Start at virtual time zero with no groups.
-  public SimulatedNetwork() {}
+  ///
+  /// @throws IllegalStateException if the caller is a virtual thread
+  public SimulatedNetwork() {
+    // The native queue belongs to one OS thread, even before the first group joins.
+    if (Thread.currentThread().isVirtual()) {
+      throw new IllegalStateException("Run a simulation on a platform thread");
+    }
+  }
 
   /// {@return milliseconds since this network started}
   public long nowMillis() {
