@@ -6,7 +6,7 @@ openTelemetry = "1.69.1"
 zookeeper = "3.10.0"
 metrics = "4.2.40"
 slf4j = "2.0.20"
-snappy = "1.1.10.5"
+snappy = "1.1.10.13"
 
 checker = "4.5.0"
 errorProne = "2.54.0"
