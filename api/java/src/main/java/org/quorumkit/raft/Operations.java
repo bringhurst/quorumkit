@@ -10,7 +10,7 @@ import org.jspecify.annotations.NullMarked;
 /// Alice requests a certified copy. The leader crashes before she gets a reply. Can she safely
 /// submit again? A [RejectedException] means the write never entered the log. After an
 /// [OutcomeUnknownException], the original write could still commit. Give each request a number and
-/// store the receipt under the caller and number. Return it again on a retry.
+/// save the result under the caller and number. Return it again on a retry.
 ///
 /// One deadline covers the whole call. Overloads without a timeout use [Raft#requestTimeout]. Give
 /// a timed call at least one millisecond. Interruption stops the wait and leaves the interrupt flag
@@ -65,7 +65,7 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
   /// Submit one command and keep the position for a later read on a follower.
   ///
   /// @param command operation to append to this group's log
-  /// @return the command result and a receipt for [Replica#readAtLeast]
+  /// @return the command result and position for [Replica#readAtLeast]
   /// @throws RejectedException if the peer refuses to append the command
   /// @throws RequestTimeoutException if the deadline expires before the driver takes the write
   /// @throws OutcomeUnknownException if the write may have committed without a reply
@@ -79,7 +79,7 @@ public abstract sealed class Operations<S, C, R> permits Replica, Leadership {
   ///
   /// @param command operation to append to this group's log
   /// @param timeout total time for queueing, commit and application
-  /// @return the command result and a receipt for [Replica#readAtLeast]
+  /// @return the command result and position for [Replica#readAtLeast]
   /// @throws RejectedException if the peer refuses to append the command
   /// @throws RequestTimeoutException if the deadline expires before the driver takes the write
   /// @throws OutcomeUnknownException if the write may have committed without a reply

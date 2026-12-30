@@ -20,6 +20,7 @@ def shadedTest = tasks.register('shadedTest', Test) {
     include '**/internal/AtomicFileTest.class', '**/raft/InterruptionTest.class', '**/registry/Checkout*Test.class'
     include '**/sharding/*Test.class'
     include '**/raft/MembershipTest.class', '**/raft/LiveGroupTest.class', '**/raft/VotersTest.class'
+    include '**/raft/ReplicaTest.class'
     include '**/raft/SimulatedNetworkTest.class', '**/raft/SimulationTest.class', '**/raft/VoterRaceTest.class'
     include '**/registry/RegistryTelemetryTest.class', '**/registry/HostMetricsTest.class'
     include '**/registry/HintTest.class', '**/registry/Probe*Test.class'

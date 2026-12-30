@@ -18,7 +18,7 @@ import org.quorumkit.raft.NativeDriver.Op;
 import org.quorumkit.raft.NativeDriver.Request;
 import org.quorumkit.raft.NativeDriver.Response;
 
-/// What if Alice and Bob both get a receipt in the same heartbeat? The driver can commit both
+/// What if Alice and Bob both get a reply in the same heartbeat? The driver can commit both
 /// commands at once. Each caller needs the result at their own index. A reader can see the state
 /// after both commands.
 ///
@@ -277,7 +277,7 @@ final class Engine<S, C, R> {
 
   /// Start one request and check its progress after each event. The caller can time out while its
   /// request is still in the queue. Once a write reaches the driver, losing the reply leaves the
-  /// result unknown. The caller must check the application receipt before trying again.
+  /// result unknown. The caller must check for a saved result before trying again.
   private <T> T ask(Duration timeout, Function<Pending<T>, Supplier<Optional<T>>> start)
       throws InterruptedException {
     loop.checkBlocking();
@@ -353,10 +353,31 @@ final class Engine<S, C, R> {
 
   S readAtLeast(CommitPosition position, Duration timeout) throws InterruptedException {
     if (!config.group.equals(position.group())) {
-      throw new IllegalArgumentException("Receipt belongs to another group");
+      throw new IllegalArgumentException("Position belongs to another group");
     }
 
-    return awaitIndex(position.index(), timeout);
+    return ask(
+        timeout,
+        ignored ->
+            () -> {
+              // Wait for the host to publish the application state. The driver can then check
+              // the term against the committed log or the snapshot that covers this index.
+              if (status().appliedIndex() < position.index()) {
+                return Optional.empty();
+              }
+
+              var request =
+                  new Request()
+                      .text(position.group())
+                      .number(position.term())
+                      .number(position.index());
+              var check = driver.call(loop.now(), Op.CHECK_APPLIED, request);
+              if (check.code != 0) {
+                throw new IllegalArgumentException("Position does not match the committed log");
+              }
+
+              return Optional.of(local());
+            });
   }
 
   S awaitIndex(long index, Duration timeout) throws InterruptedException {
