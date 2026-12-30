@@ -91,6 +91,9 @@ For a [fresh read](../website/docs/reference/reads.md#check-a-read-in-the-owner-
 start a quorum round and drive the voter until it can answer. After a
 [leadership transfer](../website/docs/raft/processes.md#who-won-the-election),
 check the new leader's name and term before stopping the old voter.
+To [retire a removed voter](../website/docs/raft/processes.md#can-b-restart-after-removal),
+close it and pass a fresh membership read to `quorumkit_raft_peer_retire`.
+Exclude other voter changes until the call finishes.
 
 For the [three-process example](../website/docs/api/c.md#three-voters-in-separate-processes),
 build the SDK from source with braft and TLS enabled.
