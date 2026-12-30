@@ -50,7 +50,7 @@ std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options
   const bool valid_lease = options.leader_lease_ms == 0 || options.leader_lease_ms < options.voter_holdoff_ms;
   if (!apply || !storage || !detail::ValidTiming(options.election_timeout_ms, options.heartbeat_ms) || !valid_lease ||
       options.max_entries_per_append == 0 || options.max_bytes_per_append == 0 || options.max_voters_per_append == 0 ||
-      options.max_append_flights == 0) {
+      options.max_append_flights == 0 || options.max_snapshot_flights == 0) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return {};
   }
