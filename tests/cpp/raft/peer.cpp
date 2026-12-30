@@ -248,7 +248,7 @@ void Handoff(const std::filesystem::path& path) {
   assert(a.Propose(a.GetStatus().term, kEdit, now).index == 4);
 }
 
-void Resize(const std::filesystem::path& path) {
+quorumkit::raft::MembershipView Resize(const std::filesystem::path& path) {
   const std::vector<std::string> one{"a"}, pair{"a", "b"};
   auto ignore = [](AppliedData) {};
   auto a = Peer::Create({"registry", "a", path / "a", ignore, ignore}, one, 0);
@@ -323,6 +323,25 @@ void Resize(const std::filesystem::path& path) {
   Refuses<Peer::StaleMembership>([&] { (void)a.AddVoter("b", start, now); });
   assert(a.TakeRequests().empty());
   assert(a.Propose(term, kEdit, now).index == 8 && a.GetStatus().applied == 8);
+
+  Refuses<Peer::StaleMembership>([&] { Peer::Retire("b", path / "b", joint); });
+  return a.CheckMembership(a.ReadMembership(term, now)).value();
+}
+
+void Retire(const std::filesystem::path& path) {
+  const auto final = Resize(path);
+  assert(final.configuration_index == 7 && final.applied == 8);
+  Refuses<Peer::StaleMembership>([&] { Peer::Retire("a", path / "a", final); });
+  Refuses<std::invalid_argument>([&] { Peer::Retire("b", path.string() + kEdit, final); });
+  Refuses<std::runtime_error>([&] { Peer::Retire("b", path / "a", final); });
+
+  // Keep A running. Closing B releases its lock for the operator.
+  const auto ignore = [](AppliedData) {};
+  auto a = Peer::Reopen({"registry", "a", path / "a", ignore, ignore});
+  Peer::Retire("b", path / "b", final);
+  Refuses<std::runtime_error>([&] { Peer::Reopen({"registry", "b", path / "b", ignore}); });
+  a.Tick(a.GetStatus().deadline_ms);
+  assert(a.GetStatus().leader_ready);
 }
 
 // Restart B with a fresh application after it installs A's snapshot.
@@ -424,7 +443,7 @@ int main() {
   One(root / "one");
   Three(root / "three");
   Handoff(root / "handoff");
-  Resize(root / "resize");
+  Retire(root / "resize");
   RemoveLeader(root / "remove", false);
   RemoveLeader(root / "lost", true);
   FailedSave(root / "fault");
