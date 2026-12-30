@@ -35,11 +35,13 @@ std::optional<protocol::SnapshotResponse> Offer(Driver& driver, TimeMs now, cons
     return *done;
   }
 
-  // The transport can reuse its request after this event. Keep offsets
-  // into our own copy so moving a short record cannot invalidate a view.
+  // The transport can reuse its request after this event. Rebase the
+  // state view onto our own immutable copy before the callback runs.
   const auto offset = static_cast<size_t>(image.state.data() - input.data.data());
-  candidate.emplace(Candidate{NewInstance(), std::get<uint64_t>(admission), std::move(image.snapshot),
-                              std::string(input.data), offset, image.state.size()});
+  auto record = std::make_shared<const std::string>(input.data);
+  const auto state = std::string_view(*record).substr(offset, image.state.size());
+  candidate.emplace(
+      Candidate{NewInstance(), std::get<uint64_t>(admission), std::move(image.snapshot), std::move(record), state});
   return std::nullopt;
 }
 
@@ -55,7 +57,7 @@ std::string Install(Driver& driver, TimeMs now, Store& store, const Candidate& c
                             return Matches(expected, metadata) ? std::error_code{}
                                                                : std::make_error_code(std::errc::invalid_argument);
                           },
-                      .actions = {.publish = [&] { return store.Publish(candidate.record); },
+                      .actions = {.publish = [&] { return store.Publish(*candidate.record); },
                                   .load =
                                       [&] {
                                         updates.push_back({Update::Kind::kSnapshot, metadata.position, {}});
@@ -80,14 +82,13 @@ std::string Encode(const OutboundRequest& request, const Store& store) {
     out.Long(snapshot.term);
 
     // Keep this generation alive until the packet owns all of its bytes.
-    const auto bytes = store.Image();
-    const auto image = ReadImage(bytes);
-    if (out.data.size() > kInstallHeader || image.group != snapshot.route.group || image.format != store.Format() ||
-        !Matches(image.snapshot, snapshot.snapshot)) {
+    const auto image = store.Pin();
+    if (out.data.size() > kInstallHeader || !image || image->view.group != snapshot.route.group ||
+        !Matches(image->view.snapshot, snapshot.snapshot)) {
       throw InvalidPacket();
     }
 
-    out.data += bytes;
+    out.data += *image->record;
   } else {
     braft::RpcMethod method;
     braft::RpcPacket packet;

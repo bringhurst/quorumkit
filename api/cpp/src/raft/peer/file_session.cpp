@@ -54,10 +54,10 @@ class FileSession final : public Store {
 
   std::unique_ptr<Storage> OpenLog(LogPosition cut) override;
   std::error_code Publish(std::string_view image) override;
-  std::string Image() const override;
 
  private:
-  FileSession() : Store({}) {}
+  FileSession() : Store({}, {}) {}
+  std::shared_ptr<const std::string> Image() const override;
   void Lock(const std::string& path, bool create);
 
   braft::FollowerOptions options_;
@@ -84,7 +84,7 @@ void FileSession::Lock(const std::string& path, bool create) {
 }
 
 FileSession::FileSession(const std::string& path, bool create, ReplicaConfig& config, std::string format)
-    : Store(std::move(format)) {
+    : Store(config.group_id, std::move(format)) {
   Lock(path, create);
   const auto& root = options_.data_directory;
   if (Present(root / kRetired)) {
@@ -132,9 +132,10 @@ bool FileSession::Retire(const std::string& path, const std::string& local, cons
     }
 
     // A published snapshot can lead the log after a crash during install.
-    const auto image = store.Image();
-    if (!image.empty()) {
-      const auto saved = ReadImage(image);
+    // Retirement has no application decoder. Check the whole record
+    // and group before comparing the cut to the operator's view.
+    if (const auto image = store.Image()) {
+      const auto saved = ReadImage(*image);
       if (saved.group != current.group || current.configuration_index < saved.snapshot.position.index) {
         return false;
       }
@@ -178,7 +179,12 @@ std::error_code FileSession::Publish(std::string_view image) {
   return files::WriteProtoFile(options_.data_directory, "image", image);
 }
 
-std::string FileSession::Image() const { return Load(options_.data_directory, "image", kImage); }
+std::shared_ptr<const std::string> FileSession::Image() const {
+  // Read the named file once. The next publication replaces that name.
+  std::optional<std::string> bytes;
+  CheckDriver(files::ReadProtoFile(options_.data_directory, "image", kImage, bytes));
+  return bytes ? std::make_shared<const std::string>(std::move(*bytes)) : nullptr;
+}
 
 }  // namespace
 

@@ -55,6 +55,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   add_test(NAME raft_image COMMAND raft_image)
   set_tests_properties(raft_image PROPERTIES LABELS simulation)
 
+  add_executable(raft_session "${PROJECT_SOURCE_DIR}/tests/cpp/raft/session.cpp")
+  target_compile_options(raft_session PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_session PRIVATE quorumkit_raft_host)
+  add_test(NAME raft_session COMMAND raft_session)
+  set_tests_properties(raft_session PROPERTIES LABELS simulation)
+
   add_executable(raft_endpoint "${PROJECT_SOURCE_DIR}/tests/cpp/raft/endpoint.cpp")
   target_compile_options(raft_endpoint PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host ZLIB::ZLIB)

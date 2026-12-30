@@ -35,16 +35,9 @@ void Endpoint::Restart(TimeMs now) {
 
   // Check the file before opening the log. Even ordinary log recovery
   // can repair a torn tail or remove an obsolete segment.
-  auto bytes = store_->Image();
-  if (!bytes.empty()) {
-    auto image = ReadImage(bytes);
-    if (image.group != config_.group_id || image.format != store_->Format()) {
-      throw InvalidPacket();
-    }
-
-    const auto offset = static_cast<size_t>(image.state.data() - bytes.data());
-    candidate_.emplace(Candidate{NewInstance(), std::nullopt, std::move(image.snapshot), std::move(bytes), offset,
-                                 image.state.size()});
+  if (auto image = store_->Pin()) {
+    candidate_.emplace(Candidate{NewInstance(), std::nullopt, std::move(image->view.snapshot), std::move(image->record),
+                                 image->view.state});
     return;
   }
 

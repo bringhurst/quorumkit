@@ -4,10 +4,18 @@
 #include <utility>
 
 #include "bytes.hpp"
+#include "image.hpp"
 
 namespace quorumkit::raft::peer {
 
 void CheckDriver(std::error_code error);
+
+// The state in view borrows the immutable record. Keep the two together
+// so a later publication or a closed session cannot change a reader.
+struct Generation {
+  std::shared_ptr<const std::string> record;
+  ImageView view;
+};
 
 // Which state outlives the driver? One session owns a voter across
 // restarts. Close each log view before reopening it or ending the session.
@@ -23,14 +31,16 @@ class Store {
   const std::string& Format() const { return format_; }
   virtual std::unique_ptr<Storage> OpenLog(LogPosition cut) = 0;
   virtual std::error_code Publish(std::string_view image) = 0;
-  virtual std::string Image() const = 0;
+  std::optional<Generation> Pin() const;
 
  protected:
-  explicit Store(std::string format) : format_(std::move(format)) {}
+  Store(std::string group, std::string format) : group_(std::move(group)), format_(std::move(format)) {}
 
  private:
   static std::unique_ptr<Store> OpenFiles(const std::string& path, bool create, ReplicaConfig& config,
                                           std::string format);
+  virtual std::shared_ptr<const std::string> Image() const = 0;
+  std::string group_;
   std::string format_;
 };
 

@@ -9,20 +9,20 @@ namespace {
 
 class MemorySession final : public Store {
  public:
-  explicit MemorySession(std::string format) : Store(std::move(format)) {}
+  MemorySession(const std::string& group, std::string format) : Store(group, std::move(format)) {}
 
   std::unique_ptr<Storage> OpenLog(LogPosition) override { return std::make_unique<VolatileStorage>(disk_); }
 
   std::error_code Publish(std::string_view image) override {
-    image_ = image;
+    image_ = std::make_shared<const std::string>(image);
     return {};
   }
 
-  std::string Image() const override { return image_; }
-
  private:
+  std::shared_ptr<const std::string> Image() const override { return image_; }
+
   MemoryDisk disk_;
-  std::string image_;
+  std::shared_ptr<const std::string> image_;
 };
 
 }  // namespace
@@ -41,9 +41,22 @@ std::unique_ptr<Store> Store::Open(const std::string& path, bool create, Replica
   }
 
   if (path.empty()) {
-    return std::make_unique<MemorySession>(std::move(format));
+    return std::make_unique<MemorySession>(config.group_id, std::move(format));
   }
   return OpenFiles(path, create, config, std::move(format));
+}
+
+std::optional<Generation> Store::Pin() const {
+  auto record = Image();
+  if (!record) {
+    return std::nullopt;
+  }
+
+  auto view = ReadImage(*record);
+  if (view.group != group_ || view.format != format_) {
+    throw InvalidPacket();
+  }
+  return Generation{std::move(record), std::move(view)};
 }
 
 }  // namespace quorumkit::raft::peer
