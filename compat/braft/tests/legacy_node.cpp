@@ -1,3 +1,4 @@
+#include "callback_voter.hpp"
 #include "first_voter.hpp"
 #include "legacy_fixture.hpp"
 
@@ -518,6 +519,13 @@ void BootstrapReplica(int64_t snapshot_index) {
 
 int main(int argc, char** argv) {
   using namespace legacy_test;
+
+  if (argc == 5 && std::string_view(argv[1]) == "callback-voter") {
+    const braft::PeerId peer(argv[3]);
+    Server server({}, peer.addr);
+    quorumkit::braft::test::CallbackVoter{}.Run(argv[2], peer, argv[4]);
+    return 0;
+  }
 
   if (argc == 5 && std::string_view(argv[1]) == "first-voter") {
     const braft::PeerId peer(argv[3]);
