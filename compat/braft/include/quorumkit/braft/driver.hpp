@@ -138,6 +138,14 @@ class Driver final {
   [[nodiscard]] std::error_code ScheduleCampaign(TimeMs now, uint32_t timeout_ms, uint32_t jitter_ms,
                                                  uint32_t heartbeat_ms);
   [[nodiscard]] std::error_code Receive(TimeMs now, RpcMethod method, const RpcPacket& request, RpcPacket& response);
+
+  // Prepare an AppendEntries packet on the replica thread. The job owns
+  // the bytes. Pause this driver until the job runs and its completion
+  // returns to the replica thread. Reply only after CompleteAppend succeeds.
+  [[nodiscard]] std::error_code PrepareAppend(TimeMs now, const RpcPacket& request, raft::AppendWrite& write);
+  [[nodiscard]] std::error_code CompleteAppend(TimeMs now, const raft::AppendWrite::Completion& completion,
+                                               RpcPacket& response);
+
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply);
   [[nodiscard]] std::error_code Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply,
                                          TimeMs transport_send_ms);
