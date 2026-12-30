@@ -152,6 +152,104 @@ class TestPeer:
                 a.tick()
             assert a.status.applied == 1
 
+    def test_cancel_while_applying_and_recover_the_result(self) -> None:
+        saved: dict[bytes, int] = {}
+        replies: dict[raft.LogPosition, int] = {}
+
+        def apply(entry: raft.Entry) -> None:
+            # One $3 appointment for each request ID. A repeated ID gets
+            # the first total even after a second charge and a restart.
+            if entry.data not in saved:
+                saved[entry.data] = 3 * (len(saved) + 1)
+            replies[entry.position] = saved[entry.data]
+
+        def hang_up(entry: raft.Entry) -> None:
+            if entry.data == b"41":
+                with pytest.raises(RuntimeError, match="in progress"):
+                    lost.close()
+                answer = caller.submit(lost.cancel).result(timeout=5)
+                assert answer is raft.WriteOutcome.UNKNOWN
+            apply(entry)
+
+        with (
+            ThreadPoolExecutor(1) as caller,
+            self.peer(bootstrap=["a"], apply=hang_up) as a,
+        ):
+            self.advance(a)
+            term = a.status.term
+            deadline = self.now + 10
+
+            with a.queue_write(term, b"41", deadline_ms=deadline) as early:
+                with pytest.raises(TypeError):
+                    copy.copy(early)
+                answer = caller.submit(early.cancel).result(timeout=5)
+                assert answer is raft.WriteOutcome.CANCELLED
+                with pytest.raises(raft.WriteCancelledError):
+                    a.start_write(early)
+            with pytest.raises(RuntimeError, match="open write"):
+                early.cancel()
+            with pytest.raises(RuntimeError, match="stopped"):
+                a.start_write(early)
+
+            with a.queue_write(term, b"41", deadline_ms=deadline) as lost:
+                assert a.check_write(lost, replies.__getitem__) is None
+                assert a.start_write(lost).index == 2
+                with pytest.raises(raft.OutcomeUnknownError):
+                    a.check_write(lost, replies.__getitem__)
+
+            with a.queue_write(term, b"42", deadline_ms=deadline) as late:
+                assert a.start_write(late).index == 3
+                self.now = deadline
+                with pytest.raises(raft.OutcomeUnknownError):
+                    a.check_write(late, replies.__getitem__)
+            assert saved == {b"41": 3, b"42": 6}
+
+        saved.clear()
+        replies.clear()
+        with self.peer(apply=apply) as recovered:
+            self.advance(recovered)
+            term = recovered.status.term
+            with recovered.queue_write(
+                term, b"41", deadline_ms=self.now + 10
+            ) as retry:
+                position = recovered.start_write(retry)
+                assert position == raft.LogPosition(term, 5)
+                reply = recovered.check_write(retry, replies.__getitem__)
+                assert reply == raft.Applied(
+                    raft.CommitPosition("registry", position), 3
+                )
+                assert retry.cancel() is raft.WriteOutcome.APPLIED
+                assert saved == {b"41": 3, b"42": 6}
+
+    def test_write_deadline_and_owner(self) -> None:
+        with self.peer(bootstrap=["a"]) as a, self.peer("b", ["b"]) as b:
+            self.advance(a)
+            term = a.status.term
+            end = self.now + 1
+            rejects("Pass a queued write", a.start_write, a)
+            rejects("Pass a queued write", a.check_write, a, print)
+            with pytest.raises(OverflowError):
+                a.queue_write(term, b"", deadline_ms=1 << 64)
+            with (
+                pytest.raises(raft.NotLeaderError),
+                a.queue_write(term - 1, b"", deadline_ms=end),
+            ):
+                pytest.fail("Queued a write for an earlier term")
+
+            with a.queue_write(term, b"Steve", deadline_ms=end) as write:
+                with pytest.raises(ValueError):
+                    b.start_write(write)
+                with pytest.raises(ValueError):
+                    b.check_write(write, print)
+
+                self.now = end
+                with pytest.raises(raft.WriteCancelledError):
+                    a.start_write(write)
+                with pytest.raises(raft.WriteCancelledError):
+                    a.check_write(write, print)
+            assert a.status.applied == 1
+            assert not self.entries["a"]
+
     def test_connect_before_the_first_event(self) -> None:
         with self.peer(bootstrap=["a"]) as a:
             with pytest.raises(ValueError):

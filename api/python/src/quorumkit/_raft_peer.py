@@ -20,6 +20,7 @@ BUSY = 9
 STALE = 10
 PENDING = 11
 UNKNOWN = 12
+CANCELLED = 13
 
 APPLY = 0
 RESTORE = 1
@@ -142,6 +143,29 @@ def library() -> ctypes.CDLL:
         Bytes,
         ctypes.POINTER(Position),
     ]
+
+    lib.quorumkit_raft_peer_queue_write.argtypes = [
+        _handle,
+        _word,
+        _word,
+        Bytes,
+        ctypes.POINTER(_handle),
+    ]
+    lib.quorumkit_raft_peer_start_write.argtypes = [
+        _handle,
+        _word,
+        _handle,
+        ctypes.POINTER(Position),
+    ]
+    lib.quorumkit_raft_peer_check_write.argtypes = [
+        _handle,
+        _word,
+        _handle,
+        ctypes.POINTER(CommitPosition),
+    ]
+    lib.quorumkit_raft_write_cancel.argtypes = [_handle]
+    lib.quorumkit_raft_write_close.argtypes = [_handle]
+    lib.quorumkit_raft_write_close.restype = None
 
     # Reads and changes have distinct Python types. Each native ticket
     # carries the instance and attempt number by value.

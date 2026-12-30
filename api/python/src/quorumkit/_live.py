@@ -9,15 +9,23 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Self
+from enum import Enum
+from threading import Lock
+from typing import Generic, Self, TypeVar
 
 from quorumkit import _raft_peer as native
 from quorumkit._native import Bytes, uint64
 from quorumkit._session import Session
 from quorumkit._voters import encode_name as _name
+
+if sys.version_info >= (3, 12):
+    from typing import override
+else:
+    from typing_extensions import override
 
 
 class NotLeaderError(RuntimeError):
@@ -30,6 +38,10 @@ class BusyError(RuntimeError):
 
 class StaleMembershipError(RuntimeError):
     """Read membership on the current leader and check the approval again."""
+
+
+class WriteCancelledError(RuntimeError):
+    """The command never entered Raft. A retry is safe."""
 
 
 class OutcomeUnknownError(RuntimeError):
@@ -112,6 +124,80 @@ class CommitPosition:
 
     group: str
     position: LogPosition
+
+
+R = TypeVar("R")
+
+
+@dataclass(frozen=True, slots=True)
+class Applied(Generic[R]):
+    """The result saved at one committed position in the group."""
+
+    commit: CommitPosition
+    result: R
+
+
+class WriteOutcome(Enum):
+    """Only CANCELLED rules out a write. Check the request ID on UNKNOWN."""
+
+    CANCELLED = native.CANCELLED
+    UNKNOWN = native.UNKNOWN
+    APPLIED = native.OK
+
+
+class Write(Session):
+    """Use ``with peer.queue_write(...) as write`` on the voter thread.
+
+    Share write.cancel with the caller. The owner drives the voter and
+    keeps the block open through the last call. Exiting releases the write.
+    """
+
+    def __init__(
+        self, peer: Peer, term: int, command: bytes, deadline_ms: int
+    ) -> None:
+        if not isinstance(peer, Peer):
+            raise TypeError("Pass a live Raft peer")
+
+        self._lib = native.library()
+        super().__init__(self._lib.quorumkit_raft_write_close)
+        self._peer = peer
+        self._term = uint64(term)
+        self._deadline = uint64(deadline_ms)
+        self._command = command
+        self._lock = Lock()
+
+    def __enter__(self) -> Self:
+        with self._opening(), self._peer._call():
+            command = Bytes.of(self._command, native.MAX_COMMAND)
+            with self._lock:
+                status = self._lib.quorumkit_raft_peer_queue_write(
+                    self._peer._handle,
+                    self._term,
+                    self._deadline,
+                    command,
+                    self._handle,
+                )
+
+            self._command = b""
+            self._peer._ready(status)
+        return self
+
+    def cancel(self) -> WriteOutcome:
+        """Stop waiting from any thread. The first answer stands."""
+        # Hold the lock only against open and close. A slow save or an
+        # application callback on the owner must leave cancellation free.
+        with self._lock:
+            if not self._handle:
+                raise RuntimeError("Use an open write")
+
+            return WriteOutcome(
+                self._lib.quorumkit_raft_write_cancel(self._handle)
+            )
+
+    @override
+    def _stop(self) -> None:
+        with self._lock:
+            super()._stop()
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,6 +418,7 @@ class Peer(Session):
                 native.NOT_LEADER,
                 native.BUSY,
                 native.STALE,
+                native.CANCELLED,
             ):
                 raise RuntimeError("Raft stopped. A request may have committed")
 
@@ -349,6 +436,10 @@ class Peer(Session):
             raise BusyError("Finish earlier Raft work first")
         if result == native.STALE:
             raise StaleMembershipError("Read membership again")
+        if result == native.CANCELLED:
+            raise WriteCancelledError(
+                "The write was cancelled before admission"
+            )
 
     @property
     def progress(self) -> ApplicationProgress:
@@ -444,6 +535,56 @@ class Peer(Session):
             )
             return LogPosition(position.term, position.index)
 
+    def queue_write(
+        self, term: int, command: bytes, *, deadline_ms: int
+    ) -> Write:
+        """Enter the with block to queue up to 64 MiB on the leader.
+
+        Use one absolute deadline on the peer's monotonic clock for the
+        queue, admission, commit and application. The host sets queue size
+        and order. Only the issuing peer can start or check this write.
+        """
+        return Write(self, term, command, deadline_ms)
+
+    def start_write(self, write: Write) -> LogPosition:
+        """Start once. The proposal may commit after the caller hangs up."""
+        if type(write) is not Write:
+            raise TypeError("Pass a queued write")
+
+        with self._call(), write._call():
+            position = native.Position()
+            self._event(
+                self._lib.quorumkit_raft_peer_start_write,
+                write._handle,
+                position,
+            )
+            return LogPosition(position.term, position.index)
+
+    def check_write(
+        self, write: Write, saved: Callable[[LogPosition], R]
+    ) -> Applied[R] | None:
+        """Drive the voter on None. On success look up the saved result.
+
+        Use the result from this entry. Later commands can change the
+        state. A timeout or term change after admission raises
+        OutcomeUnknownError. Check the request ID before retrying.
+        """
+        if type(write) is not Write:
+            raise TypeError("Pass a queued write")
+
+        with self._call(), write._call():
+            commit = native.CommitPosition()
+            status = self._lib.quorumkit_raft_peer_check_write(
+                self._handle, uint64(self._clock()), write._handle, commit
+            )
+            if not self._ready(status):
+                return None
+
+            position = LogPosition(commit.position.term, commit.position.index)
+            return Applied(
+                CommitPosition(commit.group.decode(), position), saved(position)
+            )
+
     def transfer_to(self, term: int, target: str) -> None:
         """Ask another voter to campaign after it catches up.
 
@@ -534,8 +675,12 @@ class Peer(Session):
             raise BusyError("Wait for the leadership transfer to finish")
         if result == native.STALE:
             raise StaleMembershipError("Read membership again")
+        if result == native.CANCELLED:
+            raise WriteCancelledError(
+                "The write was cancelled before admission"
+            )
         if result == native.UNKNOWN:
-            raise OutcomeUnknownError("The voter change may have committed")
+            raise OutcomeUnknownError("The Raft request may have committed")
 
         self._stop()
         raise RuntimeError("Raft stopped while checking a ticket")
