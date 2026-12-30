@@ -42,10 +42,18 @@ void Refuses(Call call) {
   }
 }
 
+// Every byte string is a valid sign. Hold the candidate away from
+// the live board until the driver confirms the cut.
+Peer::PrepareRestore Sign(std::function<void(AppliedData)> display) {
+  return [display](AppliedData image) {
+    return [display, saved = std::move(image)]() mutable { display(std::move(saved)); };
+  };
+}
+
 void One(const std::filesystem::path& path) {
   std::string sign;
   auto update = [&](AppliedData entry) { sign = std::move(entry.data); };
-  Peer::Options options{"registry", "a", path, update, update, "sign/1"};
+  Peer::Options options{"registry", "a", path, update, Sign(update), "sign/1"};
 
   Refuses<std::invalid_argument>([&] { Peer::Create(options, {}); });
   Refuses<std::invalid_argument>([&] { Peer::Create(options, {"a", "a"}); });
@@ -84,13 +92,14 @@ void One(const std::filesystem::path& path) {
 
   sign.clear();
   Refuses<std::runtime_error>([&] { Peer::Create(options, {"a"}); });
-  Refuses<std::runtime_error>([&] { Peer::Reopen({"other", "a", path, update, update, "sign/1"}); });
+  Refuses<std::runtime_error>([&] { Peer::Reopen({"other", "a", path, update, Sign(update), "sign/1"}); });
   Refuses<std::runtime_error>([&] { Peer::Reopen({"registry", "a", path, update}); });
-  Refuses<std::runtime_error>([&] { Peer::Reopen({"registry", "a", path, update, update, "sign/2"}); });
+  Refuses<std::runtime_error>([&] { Peer::Reopen({"registry", "a", path, update, Sign(update), "sign/2"}); });
 
   struct BrokenImage {};
-  Refuses<BrokenImage>(
-      [&] { Peer::Reopen({"registry", "a", path, update, [](AppliedData) { throw BrokenImage{}; }, "sign/1"}); });
+  Refuses<BrokenImage>([&] {
+    Peer::Reopen({"registry", "a", path, update, [](AppliedData) -> Peer::Activate { throw BrokenImage{}; }, "sign/1"});
+  });
   assert(sign.empty());
 
   auto recovered = Peer::Reopen(options);
@@ -375,7 +384,7 @@ void Handoff(const std::filesystem::path& path) {
 quorumkit::raft::MembershipView Resize(const std::filesystem::path& path) {
   const std::vector<std::string> one{"a"}, pair{"a", "b"};
   auto ignore = [](AppliedData) {};
-  auto a = Peer::Create({"registry", "a", path / "a", ignore, ignore, "sign/1"}, one, 0);
+  auto a = Peer::Create({"registry", "a", path / "a", ignore, Sign(ignore), "sign/1"}, one, 0);
   auto b = Peer::JoinAsLearner({"registry", "b", path / "b", ignore}, 0);
   auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
@@ -461,7 +470,7 @@ void Retire(const std::filesystem::path& path) {
 
   // Keep A running. Closing B releases its lock for the operator.
   const auto ignore = [](AppliedData) {};
-  auto a = Peer::Reopen({"registry", "a", path / "a", ignore, ignore, "sign/1"});
+  auto a = Peer::Reopen({"registry", "a", path / "a", ignore, Sign(ignore), "sign/1"});
   Peer::Retire("b", path / "b", final);
   Refuses<std::runtime_error>([&] { Peer::Reopen({"registry", "b", path / "b", ignore}); });
   a.Tick(a.GetStatus().deadline_ms);
@@ -474,8 +483,8 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
   auto ignore = [](AppliedData) {};
   std::string sign;
   auto update = [&](AppliedData entry) { sign = std::move(entry.data); };
-  Peer::Options learner{"registry", "b", path / "b", update, update, "sign/1"};
-  auto a = Peer::Create({"registry", "a", path / "a", ignore, ignore, "sign/1"}, {"a"}, 0);
+  Peer::Options learner{"registry", "b", path / "b", update, Sign(update), "sign/1"};
+  auto a = Peer::Create({"registry", "a", path / "a", ignore, Sign(ignore), "sign/1"}, {"a"}, 0);
   auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
   const auto term = a.GetStatus().term;
@@ -529,7 +538,7 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
 
 void FailedSave(const std::filesystem::path& path) {
   auto update = [](AppliedData) {};
-  auto a = Peer::Create({"registry", "a", path, update, update, "sign/1"}, {"a"}, 0);
+  auto a = Peer::Create({"registry", "a", path, update, Sign(update), "sign/1"}, {"a"}, 0);
   const auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
   const auto edit = a.Propose(a.GetStatus().term, kEdit, now);

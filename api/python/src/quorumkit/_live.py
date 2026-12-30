@@ -268,13 +268,19 @@ def _now() -> int:
     return time.monotonic_ns() // 1_000_000
 
 
+Activate = Callable[[], None]
+PrepareRestore = Callable[[Entry], Activate]
+
+
 class Peer(Session):
     """Drive one durable voter in a with block on one thread.
 
     Pass bootstrap for a new voter or join_as_learner=True for a new
     learner. Omit both to recover the directory. Start the application
     from its initial state before opening. Apply entries in order and
-    restore snapshots through their last included position.
+    restore snapshots through their last included position. Give
+    prepare_restore the same snapshot_format on every peer. Decode into
+    private state and return a function that activates it after the save.
     Replay can call both functions. Keep external effects out of them.
 
     Call connect once and step in a loop to use TLS. For a custom
@@ -290,7 +296,7 @@ class Peer(Session):
         directory: str | os.PathLike[str],
         *,
         apply: Callable[[Entry], None],
-        restore: Callable[[Entry], None] | None = None,
+        prepare_restore: PrepareRestore | None = None,
         snapshot_format: str | None = None,
         bootstrap: Sequence[str] | None = None,
         join_as_learner: bool = False,
@@ -318,7 +324,7 @@ class Peer(Session):
             self._voters = tuple(_name(voter) for voter in bootstrap)
 
         self._apply = apply
-        if (restore is None) != (snapshot_format is None):
+        if (prepare_restore is None) != (snapshot_format is None):
             raise ValueError(
                 "Pass a snapshot format and restore callback together"
             )
@@ -326,7 +332,7 @@ class Peer(Session):
         self._snapshot_format = (
             None if snapshot_format is None else _name(snapshot_format)
         )
-        self._restore = restore
+        self._prepare_restore = prepare_restore
         self._clock = clock_ms
         self._outgoing: list[Request] = []
 
@@ -380,7 +386,9 @@ class Peer(Session):
             self._drain()
         return self
 
-    def _deliver(self, effect: native.Effect) -> None:
+    def _deliver(
+        self, effect: native.Effect, activate: Activate | None
+    ) -> None:
         if effect.kind == native.SEND:
             self._outgoing.append(
                 Request(
@@ -393,12 +401,11 @@ class Peer(Session):
             return
 
         position = LogPosition(effect.position.term, effect.position.index)
-        entry = Entry(position, effect.data.copy())
         try:
             if effect.kind == native.APPLY:
-                self._apply(entry)
-            elif effect.kind == native.RESTORE and self._restore is not None:
-                self._restore(entry)
+                self._apply(Entry(position, effect.data.copy()))
+            elif effect.kind == native.RESTORE and activate is not None:
+                activate()
             else:
                 raise RuntimeError("The voter needs a snapshot reader")
         except Exception as error:
@@ -410,7 +417,32 @@ class Peer(Session):
         # available after the native handle closes.
         self._last_update = position
 
+    def _prepare(self, effect: native.Effect) -> Activate:
+        position = LogPosition(effect.position.term, effect.position.index)
+        try:
+            if self._prepare_restore is None:
+                raise RuntimeError("The voter needs a snapshot reader")
+            activate = self._prepare_restore(
+                Entry(position, effect.data.copy())
+            )
+            if not callable(activate):
+                raise TypeError("Return a function to activate the image")
+        except Exception as error:
+            raise ApplicationError(
+                f"Cannot prepare snapshot {position.index} in {self._group.decode()}"
+            ) from error
+
+        result = self._lib.quorumkit_raft_peer_prepared(
+            self._handle, effect.ticket
+        )
+        if result != native.OK:
+            raise OSError("Cannot publish or reopen the Raft snapshot")
+        return activate
+
     def _drain(self) -> None:
+        # Only this drain owns the private candidate. A failed save drops
+        # it without touching application state or advancing progress.
+        activate: Activate | None = None
         effect = native.Effect()
         while True:
             result = self._lib.quorumkit_raft_peer_next(self._handle, effect)
@@ -418,7 +450,12 @@ class Peer(Session):
                 return
             if result != native.OK:
                 raise RuntimeError("Cannot read the next Raft effect")
-            self._deliver(effect)
+            if effect.kind == native.PREPARE_IMAGE:
+                activate = self._prepare(effect)
+            else:
+                self._deliver(effect, activate)
+                if effect.kind == native.RESTORE:
+                    activate = None
 
     def _event(self, call: Callable[..., int], *args: object) -> None:
         now = uint64(self._clock())
@@ -805,7 +842,7 @@ class Peer(Session):
     def snapshot(self, state: bytes) -> None:
         """Save up to 64 MiB of state through the last applied entry."""
         with self._call():
-            if self._restore is None:
+            if self._prepare_restore is None:
                 raise ValueError("Open the voter with a snapshot reader")
 
             self._event(

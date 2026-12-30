@@ -28,6 +28,11 @@ namespace quorumkit::raft {
 // the next deadline even on a quiet link.
 class Peer final {
  public:
+  // Decode privately before publication. Only the returned function
+  // can replace live state. It runs on the owner after the cut is durable.
+  using Activate = std::function<void()>;
+  using PrepareRestore = std::function<Activate(AppliedData)>;
+
   // Start with a fresh application on every open. Recovery can repeat
   // these calls. Keep external effects out of them. A callback must not
   // call back into this peer. Throw to stop it and withhold the reply.
@@ -36,8 +41,8 @@ class Peer final {
     std::string local;
     std::filesystem::path directory;
     std::function<void(AppliedData)> apply;
-    std::function<void(AppliedData)> restore = {};
-    // Name the saved state and retry rules whenever restore is set.
+    PrepareRestore prepare_restore = {};
+    // Name the state encoding and retry rules whenever a reader is set.
     std::string snapshot_format = {};
   };
 
@@ -458,7 +463,7 @@ class Peer final {
   using Owner = std::unique_ptr<quorumkit_raft_peer, decltype(&quorumkit_raft_peer_close)>;
 
   Peer(Options options, quorumkit_raft_start start, const std::vector<std::string>& voters, uint64_t now_ms)
-      : progress_{options.group, {}}, apply_(std::move(options.apply)), restore_(std::move(options.restore)) {
+      : progress_{options.group, {}}, apply_(std::move(options.apply)), restore_(std::move(options.prepare_restore)) {
     const auto path = options.directory.string();
     if (!apply_ || path.empty() || path.find('\0') != std::string::npos) {
       throw std::invalid_argument("Provide a Raft directory and an apply callback");
@@ -599,6 +604,7 @@ class Peer final {
   void Drain() {
     draining_ = true;
     try {
+      Activate activate;
       quorumkit_raft_effect effect;
       for (;;) {
         const auto result = quorumkit_raft_peer_next(handle_.get(), &effect);
@@ -610,7 +616,7 @@ class Peer final {
           throw Stopped();
         }
 
-        Deliver(effect);
+        Deliver(effect, activate);
       }
     } catch (...) {
       handle_.reset();
@@ -619,17 +625,26 @@ class Peer final {
     }
   }
 
-  void Deliver(const quorumkit_raft_effect& effect) {
+  void Deliver(const quorumkit_raft_effect& effect, Activate& activate) {
     if (effect.kind == QUORUMKIT_RAFT_SEND) {
       requests_.push_back({effect.destination, Copy(effect.bytes), Ticket(effect.ticket)});
       return;
     }
 
-    AppliedData entry{{effect.position.term, effect.position.index}, Copy(effect.bytes)};
+    const LogPosition position{effect.position.term, effect.position.index};
+    if (effect.kind == QUORUMKIT_RAFT_PREPARE_IMAGE && restore_) {
+      activate = restore_({position, Copy(effect.bytes)});
+      if (!activate || quorumkit_raft_peer_prepared(handle_.get(), effect.ticket) != QUORUMKIT_RAFT_PEER_OK) {
+        throw Stopped();
+      }
+      return;
+    }
+
     if (effect.kind == QUORUMKIT_RAFT_APPLY) {
-      apply_(std::move(entry));
-    } else if (effect.kind == QUORUMKIT_RAFT_RESTORE && restore_) {
-      restore_(std::move(entry));
+      apply_({position, Copy(effect.bytes)});
+    } else if (effect.kind == QUORUMKIT_RAFT_RESTORE && activate) {
+      auto ready = std::exchange(activate, {});
+      ready();
     } else {
       throw std::runtime_error("Cannot restore the Raft voter snapshot");
     }
@@ -642,7 +657,7 @@ class Peer final {
   const std::thread::id owner_ = std::this_thread::get_id();
   ApplicationProgress progress_;
   std::function<void(AppliedData)> apply_;
-  std::function<void(AppliedData)> restore_;
+  PrepareRestore restore_;
   Owner handle_{nullptr, quorumkit_raft_peer_close};
   std::vector<Request> requests_;
   bool draining_ = false;

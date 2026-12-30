@@ -2,12 +2,14 @@ package org.quorumkit.raft;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.concurrent.CompletionException;
@@ -165,7 +167,28 @@ class ReplicaTest {
     assertArrayEquals(damaged, Files.readAllBytes(image));
 
     Files.write(image, original);
+    var tail = data.resolve("quorumkit/log/log_inprogress_00000000000000000003");
+    var complete = Files.readAllBytes(tail);
+    Files.write(tail, new byte[] {1}, StandardOpenOption.APPEND);
+    var torn = Files.readAllBytes(tail);
+
+    // A matching format and checksum still need a working reader. Refuse
+    // the candidate before log recovery gets a chance to trim the tail.
+    var broken =
+        SUMS.snapshotsWith(
+            "sum/1",
+            Codec.of(
+                Codec.int64()::encode,
+                bytes -> {
+                  throw new IllegalArgumentException("Unknown fee");
+                }));
+    var failure = assertThrows(CompletionException.class, () -> local.open(broken));
+    var rejected = assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+    assertEquals("Unknown fee", rejected.getMessage());
+    assertArrayEquals(torn, Files.readAllBytes(tail));
+
     try (var replica = local.open(SUMS)) {
+      assertArrayEquals(complete, Files.readAllBytes(tail));
       assertEquals(7L, replica.readLocal());
       assertEquals(9L, replica.readAtLeast(fee, WAIT));
       assertEquals(fee, replica.lastUpdate().orElseThrow());

@@ -29,7 +29,8 @@ enum class Op : int {
   Transfer,
   Restart,
   ReadMembership,
-  CheckApplied
+  CheckApplied,
+  Prepared
 };
 
 class Bridge final : public quorumkit::java::Handle {
@@ -69,6 +70,10 @@ class Bridge final : public quorumkit::java::Handle {
       Open(now, input);
     } else if (!endpoint_) {
       throw std::logic_error("Driver closed");
+    } else if (op == Op::Prepared) {
+      const auto ticket = input.Number();
+      input.End();
+      reply = endpoint_->Prepared(now, ticket);
     } else if (op == Op::Restart) {
       reads_.clear();
       endpoint_->Restart(now);
@@ -86,10 +91,18 @@ class Bridge final : public quorumkit::java::Handle {
       }
     }
 
+    output = {};
+    if (const auto* image = endpoint_->Pending()) {
+      // No status or reply crosses the bridge until the decoder returns.
+      output.Byte(4);
+      output.Long(image->ticket);
+      output.Bytes(image->State());
+      return;
+    }
+
     ReplicaView view;
     CheckDriver(endpoint_->driver().GetView(view));
 
-    output = {};
     output.Byte(Code(op, error, view));
     output.Bytes(error ? error.message() : "");
     output.Long(index);
@@ -99,7 +112,10 @@ class Bridge final : public quorumkit::java::Handle {
     for (const auto& update : endpoint_->TakeUpdates()) {
       output.Byte(static_cast<uint8_t>(update.kind));
       output.Position(update.position);
-      output.Bytes(update.data);
+      // Java already owns the decoded image. Only commands need bytes.
+      if (update.kind == peer::Update::Kind::kCommand) {
+        output.Bytes(update.data);
+      }
     }
     output.Byte(0);
 

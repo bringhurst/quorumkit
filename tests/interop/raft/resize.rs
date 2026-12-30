@@ -26,13 +26,12 @@ impl StateMachine for Edits {
         Ok(self.0.concat().into_bytes())
     }
 
-    fn restore(&mut self, image: Entry<'_>) -> io::Result<()> {
+    fn prepare_restore(&self, image: Entry<'_>) -> io::Result<Self> {
         assert!(self.0.is_empty());
         assert_eq!(image.position.index, 20);
 
         let text = std::str::from_utf8(image.data).map_err(io::Error::other)?;
-        self.0.push(text.to_owned());
-        Ok(())
+        Ok(Self(vec![text.to_owned()]))
     }
 }
 

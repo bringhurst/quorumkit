@@ -103,7 +103,8 @@ struct Output {
 
 pub(super) enum Effect<'a> {
     Apply(Entry<'a>),
-    Restore(Entry<'a>),
+    Prepare(Entry<'a>, Ticket),
+    Restore(LogPosition),
     Send(Request),
 }
 
@@ -219,6 +220,12 @@ impl Handle {
         }
     }
 
+    pub fn prepared(&mut self, ticket: Ticket) -> Result<(), PeerError> {
+        // SAFETY: The handle belongs to this owner. The ticket is a value
+        // copied from its last effect. No borrow of the image remains.
+        check(unsafe { quorumkit_raft_peer_prepared(self.0.as_ptr(), ticket) })
+    }
+
     pub fn next(&mut self) -> Result<Option<Effect<'_>>, PeerError> {
         let mut output = std::mem::MaybeUninit::uninit();
 
@@ -242,7 +249,8 @@ impl Handle {
 
         match output.kind {
             0 => Ok(Some(Effect::Apply(entry))),
-            1 => Ok(Some(Effect::Restore(entry))),
+            1 => Ok(Some(Effect::Restore(entry.position))),
+            3 => Ok(Some(Effect::Prepare(entry, output.ticket))),
             2 => {
                 // SAFETY: SEND names its destination with a C string that
                 // stays live through this copy, just like the packet.
@@ -407,6 +415,7 @@ unsafe extern "C" {
         target: *const c_char,
     ) -> c_int;
     fn quorumkit_raft_peer_next(handle: *mut c_void, out: *mut Output) -> c_int;
+    fn quorumkit_raft_peer_prepared(handle: *mut c_void, ticket: Ticket) -> c_int;
     fn quorumkit_raft_peer_connect(
         handle: *mut c_void,
         directory: *const c_char,

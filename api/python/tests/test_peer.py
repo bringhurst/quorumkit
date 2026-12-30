@@ -39,6 +39,10 @@ class TestPeer:
         restore: Callable[[raft.Entry], None] | None = None,
         join_as_learner: bool = False,
     ) -> raft.Peer:
+        def prepare(image: raft.Entry) -> Callable[[], None]:
+            assert restore is not None
+            return lambda: restore(image)
+
         return raft.Peer(
             "registry",
             local,
@@ -46,7 +50,7 @@ class TestPeer:
             bootstrap=bootstrap,
             clock_ms=lambda: self.now,
             apply=apply if apply is not None else self.entries[local].append,
-            restore=restore,
+            prepare_restore=prepare if restore is not None else None,
             snapshot_format="sign/1" if restore is not None else None,
             join_as_learner=join_as_learner,
         )
@@ -162,6 +166,29 @@ class TestPeer:
         assert tail.read_bytes() == saved + b"x"
 
         image.write_bytes(original)
+
+        # The checksum is valid. A decoder can still reject the state.
+        # Keep the torn suffix until a working reader accepts the image.
+        def reject(candidate: raft.Entry) -> Callable[[], None]:
+            assert candidate == raft.Entry(cut, b"7")
+            raise ValueError("Cannot decode this book")
+
+        failed = raft.Peer(
+            "registry",
+            "a",
+            self.root / "a",
+            apply=images.append,
+            prepare_restore=reject,
+            snapshot_format="sign/1",
+        )
+        with pytest.raises(raft.ApplicationError) as failure, failed:
+            pytest.fail("Opened an unreadable book")
+        assert isinstance(failure.value.__cause__, ValueError)
+        assert failed.progress.last_update is None
+        assert not images
+        assert tail.read_bytes() == saved + b"x"
+        assert image.read_bytes() == original
+
         with self.peer(restore=images.append) as recovered:
             assert images == [raft.Entry(cut, b"7")]
             assert tail.read_bytes() == saved
@@ -430,6 +457,69 @@ class TestPeer:
             self.deliver(a, followers)
 
         pytest.fail(f"No answer for {ticket}")
+
+    @pytest.mark.parametrize("failure", ["prepare", "activate"])
+    def test_stop_while_installing_a_snapshot(self, failure: str) -> None:
+        image = self.root / "b/quorumkit/image"
+        events: list[str] = []
+        recovered: list[raft.Entry] = []
+
+        def prepare(candidate: raft.Entry) -> Callable[[], None]:
+            events.append("prepare")
+            assert candidate.data == b"7" and not image.exists()
+            if failure == "prepare":
+                raise ValueError("Cannot decode the book")
+
+            def activate() -> None:
+                assert image.is_file()
+                events.append("activate")
+                raise ValueError("Cannot install the book")
+
+            return activate
+
+        with self.peer(bootstrap=["a"], restore=recovered.append) as a:
+            self.advance(a)
+            term = a.status.term
+            cut = a.propose(term, b"7")
+            a.snapshot(b"7")
+            fee = a.propose(term, b"2")
+            current = a.check_membership(a.read_membership(term))
+            assert current is not None
+            change = a.add_voter("b", current)
+
+            with raft.Peer(
+                "registry",
+                "b",
+                self.root / "b",
+                apply=self.entries["b"].append,
+                prepare_restore=prepare,
+                snapshot_format="sign/1",
+                join_as_learner=True,
+                clock_ms=lambda: self.now,
+            ) as b:
+                # B lacks the previous entry. A now offers its snapshot.
+                self.deliver(a, {"b": b})
+                (offer,) = a.take_requests()
+                with pytest.raises(raft.ApplicationError) as error:
+                    b.receive("a", offer.data)
+                assert isinstance(error.value.__cause__, ValueError)
+                assert b.progress.last_update is None and not self.entries["b"]
+
+            assert events == (
+                ["prepare"] if failure == "prepare" else ["prepare", "activate"]
+            )
+            assert image.exists() == (failure == "activate")
+            assert a.check_change(change) is None
+            a.complete(offer, "b", b"")
+
+            # A working reader either restores the publication or receives
+            # it on the retry. The same new application sees one cut.
+            with self.peer("b", restore=recovered.append) as back:
+                added = self.finish(a, {"b": back}, a.check_change, change)
+                assert added.position.index == 5
+                assert recovered == [raft.Entry(cut, b"7")]
+                assert self.entries["b"] == [raft.Entry(fee, b"2")]
+                assert back.progress.last_update == fee
 
     def test_grow_to_four_and_shrink_to_one(self) -> None:
         with (

@@ -70,8 +70,10 @@ final class Engine<S, C, R> {
       }
 
       long started = loop.now();
-      var first = driver.call(started, restart.isPresent() ? Op.RESTART : Op.OPEN, request);
-      var engine = new Engine<>(config, machine, loop, driver, simulated, first.status);
+      var first =
+          driver.step(
+              started, restart.isPresent() ? Op.RESTART : Op.OPEN, request, machine.snapshots());
+      var engine = new Engine<>(config, machine, loop, driver, simulated, first.response().status);
       engine.accept(first, started);
       config.transport.ifPresent(network ->
           engine.registration = network.bind(config.group, config.peer, engine::receive));
@@ -122,16 +124,17 @@ final class Engine<S, C, R> {
 
   /// Restore any snapshot first. Later commands in the batch start from that state. Once the new
   /// view is visible, send the waiting packets and replace the election or heartbeat timer.
-  private void accept(Response response, long started) {
+  private void accept(NativeDriver.Turn<S> turn, long started) {
     @Var S state = view.state();
+    var response = turn.response();
     var events = response.events;
     for (int kind = events.tag(); kind != 0; kind = events.tag()) {
       var position = new CommitPosition(config.group, events.number(), events.number());
-      var bytes = events.bytes();
       if (kind == 2) {
-        state = machine.snapshots().orElseThrow().decode(bytes);
+        // The owner decoded this image before the driver changed the log.
+        state = turn.candidate().orElseThrow();
       } else {
-        var next = machine.apply(state, machine.commands().decode(bytes));
+        var next = machine.apply(state, machine.commands().decode(events.bytes()));
         state = next.state();
         applied.put(position.index(), new Applied<>(position, next.result()));
       }
@@ -173,8 +176,9 @@ final class Engine<S, C, R> {
     try {
       applied.clear();
       long started = loop.now();
-      var response = driver.call(started, op, request);
-      accept(response, started);
+      var turn = driver.step(started, op, request, machine.snapshots());
+      accept(turn, started);
+      var response = turn.response();
 
       // One event can cancel catch-up and admit a second request for the same learner.
       // Mark the new attempt before the first caller checks the result.

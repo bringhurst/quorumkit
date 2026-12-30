@@ -97,7 +97,11 @@ void Correction() {
 
   AppliedData copy{};
   auto update_copy = [&](AppliedData entry) { copy = std::move(entry); };
-  auto recovered = Peer::Reopen({kGroup, kB, "right", update_copy, update_copy, "sign/1"});
+  auto prepare = [&](AppliedData image) {
+    assert(image.data == kEdit);
+    return [&, saved = std::move(image)]() mutable { update_copy(std::move(saved)); };
+  };
+  auto recovered = Peer::Reopen({kGroup, kB, "right", update_copy, prepare, "sign/1"});
   assert(copy.data == kEdit && copy.position.index == position.index);
   recovered.Connect("b", 1s);
 
@@ -166,7 +170,7 @@ void FullImage() {
   std::string image(kLimit, '\0');
   image.front() = 7;
   image.back() = 'x';
-  const auto never = [](AppliedData) { assert(false); };
+  const auto never = [](AppliedData) -> Peer::Activate { throw std::logic_error("Unexpected restore"); };
   auto a = Peer::Create({kGroup, kA, "book-a", [](AppliedData) {}, never, "large-sum/1"}, {kA}, 0);
   a.Connect("a", 9s);
   a.Step();
@@ -195,8 +199,11 @@ void FullImage() {
       }
       assert(result == QUORUMKIT_RAFT_PEER_OK);
       const std::string_view bytes(reinterpret_cast<const char*>(update.bytes.data), update.bytes.size);
-      if (update.kind == QUORUMKIT_RAFT_RESTORE) {
+      if (update.kind == QUORUMKIT_RAFT_PREPARE_IMAGE) {
         assert(!total && bytes == image && update.position.index == cut.index && update.position.term == cut.term);
+        assert(quorumkit_raft_peer_prepared(b, update.ticket) == QUORUMKIT_RAFT_PEER_OK);
+      } else if (update.kind == QUORUMKIT_RAFT_RESTORE) {
+        assert(!total && update.position.index == cut.index);
         total = 7;
       } else {
         assert(update.kind == QUORUMKIT_RAFT_APPLY && total == 7 && bytes == "2");
@@ -216,7 +223,7 @@ void FullImage() {
   total = 0;
   auto restore = [&](AppliedData saved) {
     assert(!total && saved.data == image && saved.position.index == cut.index);
-    total = 7;
+    return [&] { total = 7; };
   };
   auto apply = [&](AppliedData entry) {
     assert(total == 7 && entry.data == "2" && entry.position.index == fee.index);

@@ -54,8 +54,8 @@ says which peer owns a key. Raft decides who can vote.
 In C++, call `peer.Connect(keys, std::chrono::milliseconds(500))` after
 `Create` or `Reopen`. Run `peer.Step()` in the owner loop. It waits for
 one exchange or the next timer. Pass a shorter wait to check for other
-work. A step can apply several commands. Throw from `apply` or `restore`
-to stop the voter and drop the reply. Scope exit closes the listener.
+work. A step can apply several commands. An exception in application or
+restore stops the voter and drops the reply. Scope exit closes the listener.
 
 In Java, build with `./gradlew build -Ptransport=true`. Pass
 `Transport.tls(keys, Duration.ofMillis(500))` to `Raft.transport`.
@@ -277,17 +277,31 @@ writing new images.
 
 | Host | Select the format when opening the voter |
 | --- | --- |
-| C | Set `quorumkit_raft_peer_options.snapshot_format` to `"names/1"`. Handle `RESTORE` before using any reply. |
-| C++ | Set `Peer::Options::snapshot_format` and `restore`. |
+| C | Set `quorumkit_raft_peer_options.snapshot_format` to `"names/1"`. Decode on `PREPARE_IMAGE` and activate on `RESTORE`. |
+| C++ | Set `Peer::Options::snapshot_format` and `prepare_restore`. Return a function that installs the decoded state. |
 | Java | Call `snapshotsWith("names/1", Codec.utf8())` on the state machine. |
-| Python | Pass `snapshot_format="names/1"` and `restore` to `raft.Peer`. |
-| Rust | Set `StateMachine::SNAPSHOT_FORMAT` to `Some("names/1")` and implement `snapshot` and `restore`. |
+| Python | Pass `snapshot_format="names/1"` and `prepare_restore` to `raft.Peer`. Return a function that installs the decoded state. |
+| Rust | Set `StateMachine::SNAPSHOT_FORMAT` to `Some("names/1")`. Implement `snapshot` and return a new machine from `prepare_restore`. |
 
 A voter with no reader cannot save or install an image. Use one to 256
 UTF-8 bytes without NUL for each group, voter and format name. A new
 learner can start with no voters. Each image names 1 to 512 current
 voters and up to 512 previous voters. A voter can appear once on each
 list during a change.
+
+A checksum can pass for a book that the application cannot decode.
+Decode the image into a private copy on the voter thread. Keep the live
+state in place. On failure, stop the voter. A higher term it saved
+before the download still stands. A successful decode lets the owner
+publish the image and trim the log. On restart, the same check runs
+before log repair.
+
+In C, copy the candidate before calling `quorumkit_raft_peer_prepared`
+with the ticket from `PREPARE_IMAGE`. That call ends the borrow. Continue
+with `quorumkit_raft_peer_next`. On `RESTORE`, install the private state
+before asking for another effect. Close on any failure. Neither preparation
+nor a failed activation advances the last successful update. A new open
+can restore the same generation with a new ticket.
 
 The native file `quorumkit/image` starts with a four-byte record length.
 The same record travels in a snapshot request. Integers use network byte

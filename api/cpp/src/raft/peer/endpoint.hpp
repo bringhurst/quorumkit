@@ -21,6 +21,19 @@ struct Call {
   RequestKind kind;
 };
 
+// A candidate owns its bytes across an application call. Reopen has no
+// download. A remote install must finish on the admitting driver's ticket.
+struct Candidate {
+  uint64_t ticket;
+  std::optional<uint64_t> download;
+  SnapshotMetadata snapshot;
+  std::string record;
+  size_t state_offset;
+  size_t state_size;
+
+  std::string_view State() const { return std::string_view(record).substr(state_offset, state_size); }
+};
+
 // One driver, its log and its outstanding calls. The owner applies the
 // updates and sends the requests after each event. Stop on an exception
 // or a failed application. Restart discards calls and reopens the same log.
@@ -32,8 +45,10 @@ class Endpoint final {
   Endpoint& operator=(const Endpoint&) = delete;
 
   const ReplicaConfig& config() const { return config_; }
-  Driver& driver() { return *driver_; }
+  Driver& driver();
   void Restart(TimeMs now);
+  const Candidate* Pending() const { return candidate_ ? &*candidate_ : nullptr; }
+  std::string Prepared(TimeMs now, uint64_t ticket);
   std::error_code SaveSnapshot(TimeMs now, std::string_view data);
   std::vector<Update> TakeUpdates();
   std::vector<Call> TakeRequests();
@@ -44,10 +59,13 @@ class Endpoint final {
   std::error_code Complete(TimeMs now, std::string_view sender, uint64_t id, std::string_view reply);
 
  private:
+  void Open(TimeMs now, std::optional<SnapshotMetadata> saved);
+
   ReplicaConfig config_;
   DriverOptions options_;
   Store store_;
   std::vector<Update> updates_;
+  std::optional<Candidate> candidate_;
   uint64_t sequence_ = 0;
   std::map<uint64_t, RequestToken> calls_;
   std::unique_ptr<Driver> driver_;

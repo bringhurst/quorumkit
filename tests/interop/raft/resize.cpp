@@ -89,9 +89,9 @@ int main(int argc, char** argv) {
                           ++count;
                         }};
   options.snapshot_format = "names/1";
-  options.restore = [&](quorumkit::raft::AppliedData image) {
-    assert(edits.empty() && image.position.index == 20);
-    edits = std::move(image.data);
+  options.prepare_restore = [&](quorumkit::raft::AppliedData image) {
+    assert(edits.empty() && image.position.index == 20 && image.data == "SteveShirley");
+    return [&, saved = std::move(image.data)]() mutable { edits = std::move(saved); };
   };
 
   auto peer = Open(std::move(options), reopen);

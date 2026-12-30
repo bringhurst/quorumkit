@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
+import org.quorumkit.machine.Codec;
 
 /// One downcall runs one event. Copy the answer before the next call. This keeps application code,
 /// exceptions and transport callbacks out of the native stack.
@@ -42,7 +43,8 @@ final class NativeDriver implements AutoCloseable {
     TRANSFER(10),
     RESTART(11),
     READ_MEMBERSHIP(12),
-    CHECK_APPLIED(13);
+    CHECK_APPLIED(13),
+    PREPARED(14);
 
     final int code;
 
@@ -60,6 +62,23 @@ final class NativeDriver implements AutoCloseable {
 
   Response call(long now, Op op, Request request) {
     return new Response(handle.call(op.code, now, request.toByteArray()));
+  }
+
+  record Turn<S>(Response response, Optional<S> candidate) {}
+
+  // The image belongs to a single owner event. Decode the private candidate
+  // between calls. If decoding fails, closing the handle discards the offer.
+  <S> Turn<S> step(long now, Op op, Request request, Optional<Codec<S>> reader) {
+    var buffer = handle.call(op.code, now, request.toByteArray());
+    if (buffer.get(0) != 4) {
+      return new Turn<>(new Response(buffer), Optional.empty());
+    }
+
+    var input = new Cursor(buffer.position(1));
+    long ticket = input.number();
+    var candidate = Optional.of(reader.orElseThrow().decode(input.bytes()));
+    var response = call(now, Op.PREPARED, new Request().number(ticket));
+    return new Turn<>(response, candidate);
   }
 
   /// Write the fields that `api/java/native/raft/bridge.cpp` reads for one operation. Integers use

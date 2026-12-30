@@ -73,6 +73,10 @@ class Tls final : public Link {
 
   bool HasReply() const override { return reply_to_ != 0; }
 
+  // The transport request stays pinned across preparation. Flush can
+  // send this reply only after the owner confirms activation.
+  void Hold(std::string reply) override { reply_ = std::move(reply); }
+
   void Flush(const std::vector<Call>& calls) override {
     if (HasReply()) {
       const auto* bytes = reinterpret_cast<const uint8_t*>(reply_.data());
