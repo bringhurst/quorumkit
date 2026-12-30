@@ -40,6 +40,7 @@ final class Engine<S, C, R> {
   private Transport.Registration registration = () -> {};
   private Runnable cancelTick = () -> {};
   private volatile View<S> view;
+  private volatile Optional<CommitPosition> lastUpdate = Optional.empty();
   private long voterChange;
 
   /// Replay the store before binding the network route. A simulation can pass the same native
@@ -102,6 +103,10 @@ final class Engine<S, C, R> {
     return view.status();
   }
 
+  Optional<CommitPosition> lastUpdate() {
+    return lastUpdate;
+  }
+
   S local() {
     ensureOpen();
     return view.state();
@@ -128,6 +133,10 @@ final class Engine<S, C, R> {
         state = next.state();
         applied.put(position.index(), new Applied<>(position, next.result()));
       }
+
+      // A later callback in this batch can fail before we publish the view. Keep this
+      // position for diagnosis. A reader must still wait for the whole batch.
+      lastUpdate = Optional.of(position);
     }
 
     view = new View<>(state, response.status);
