@@ -6,8 +6,11 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pytest
 from records import check_removals, check_store, history, record
 from voters import enroll, launch, report, reports
+
+from quorumkit import raft
 
 PEERS = tuple("abcde")
 
@@ -68,10 +71,20 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> str:
     return removed
 
 
+def files(disk: Path) -> dict[Path, bytes]:
+    return {
+        path.relative_to(disk): path.read_bytes()
+        for path in disk.rglob("*")
+        if path.is_file()
+    }
+
+
 async def reopen(root: Path, command: list[str], removed: str) -> None:
     group, term, index = removed.split()
     program = {"a": [*command, "reopen"]}
-    async with launch(program, root, group, term, index) as voters:
+    disk = root / "log-b"
+    expected = files(disk)
+    async with launch(program, root, group, term, index, str(disk)) as voters:
         a = voters["a"]
         assert await report("a", a) == "SteveShirley"
         later = await view(a, "19 20 a")
@@ -82,6 +95,21 @@ async def reopen(root: Path, command: list[str], removed: str) -> None:
     entries = history(int(term))
     entries.extend([record(later, 1, b""), record(later, 2, b"Gus")])
     check_store(root, "a", entries)
+
+    # Retirement must leave every byte of B's vote, snapshot and log in
+    # place. A later start must fail before it can apply any command.
+    expected[Path("quorumkit/retired.v1")] = expected.pop(
+        Path("quorumkit/identity.v1")
+    )
+    assert files(disk) == expected
+    edits: list[raft.Entry] = []
+    with (
+        pytest.raises(OSError, match="Cannot open"),
+        raft.Peer(group, "b", disk, apply=edits.append),
+    ):
+        pytest.fail("The retired voter reopened")
+    assert not edits
+    assert files(disk) == expected
 
 
 async def rotations(sdk: Path) -> None:
@@ -117,7 +145,7 @@ async def rotations(sdk: Path) -> None:
             for reader, command in commands.items():
                 print("Reopen:", languages[0], "->", reader, flush=True)
                 copy = root / reader
-                for name in ("a", "log-a"):
+                for name in ("a", "log-a", "log-b"):
                     shutil.copytree(root / name, copy / name)
 
                 async with asyncio.timeout(15):

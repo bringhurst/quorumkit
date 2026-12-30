@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
 
   const bool reopen = argc > 1 && strcmp(argv[1], "reopen") == 0;
-  assert(argc == (reopen ? 9 : 6));
+  assert(argc == (reopen ? 10 : 6));
   const bool leader = strcmp(argv[2], "a") == 0;
 
   struct Registry registry = {0};
@@ -151,7 +151,8 @@ int main(int argc, char** argv) {
 
     registry.term = view.term;
     if (reopen) {
-      Membership(&registry);
+      const quorumkit_raft_membership current = Membership(&registry);
+      assert(quorumkit_raft_peer_retire("b", argv[9], &current) == QUORUMKIT_RAFT_PEER_OK);
       Post(&registry, "Gus");
     } else {
       Post(&registry, "Steve");
