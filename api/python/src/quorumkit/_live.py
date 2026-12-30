@@ -141,6 +141,35 @@ class Status:
     transferring: bool
 
 
+def _directory(path: str | os.PathLike[str]) -> bytes:
+    directory = os.fsencode(path)
+    if not directory or b"\0" in directory:
+        raise ValueError("Invalid voter directory")
+
+    return directory
+
+
+def _guard(expected: Membership) -> native.Membership:
+    if type(expected) is not Membership:
+        raise TypeError("Pass the approved membership")
+    if not expected.stable:
+        raise StaleMembershipError("Get a stable voter list first")
+
+    voters = expected.voters
+    if type(voters) is not tuple or not 1 <= len(voters) <= 512:
+        raise ValueError("Expected a tuple of 1 to 512 voters")
+
+    # ctypes keeps the strings and pointer array alive with the structure.
+    names = (ctypes.c_char_p * len(voters))(*map(_name, voters))
+    return native.Membership(
+        _name(expected.group),
+        uint64(expected.term),
+        uint64(expected.applied),
+        uint64(expected.configuration_index),
+        native.Names(names, len(names)),
+    )
+
+
 def _now() -> int:
     return time.monotonic_ns() // 1_000_000
 
@@ -177,9 +206,7 @@ class Peer(Session):
         self._lib = lib
         self._group = _name(group)
         self._local = _name(local)
-        self._directory = os.fsencode(directory)
-        if not self._directory or b"\0" in self._directory:
-            raise ValueError("Invalid voter directory")
+        self._directory = _directory(directory)
 
         if type(join_as_learner) is not bool:
             raise TypeError("Pass True or False for join_as_learner")
@@ -198,6 +225,26 @@ class Peer(Session):
         self._restore = restore
         self._clock = clock_ms
         self._outgoing: list[Request] = []
+
+    @staticmethod
+    def retire(
+        local: str, directory: str | os.PathLike[str], current: Membership
+    ) -> None:
+        """Permanently retire a closed store after removing this voter.
+
+        Read membership on the leader after removal. Exclude other changes
+        from that read through retirement. The disk keeps its log. Never
+        reuse the peer name. Retry a lost reply with the same view.
+        """
+        result = native.library().quorumkit_raft_peer_retire(
+            _name(local), _directory(directory), _guard(current)
+        )
+        if result == native.STALE:
+            raise StaleMembershipError("Read membership again")
+        if result == native.INVALID:
+            raise ValueError("Invalid Raft membership or peer")
+        if result != native.OK:
+            raise OSError("Cannot retire the Raft voter directory")
 
     def __enter__(self) -> Self:
         with self._opening():
@@ -510,25 +557,8 @@ class Peer(Session):
         self, edit: Callable[..., int], peer: str, expected: Membership
     ) -> VoterChange:
         with self._call():
-            if type(expected) is not Membership:
-                raise TypeError("Pass the approved membership")
-            if not expected.stable:
-                raise StaleMembershipError("Get a stable voter list first")
-
-            voters = expected.voters
-            if type(voters) is not tuple or not 1 <= len(voters) <= 512:
-                raise ValueError("Expected a tuple of 1 to 512 voters")
-
-            names = (ctypes.c_char_p * len(voters))(*map(_name, voters))
-            guard = native.Membership(
-                _name(expected.group),
-                uint64(expected.term),
-                uint64(expected.applied),
-                uint64(expected.configuration_index),
-                native.Names(names, len(names)),
-            )
             change = native.Ticket()
-            self._event(edit, guard, _name(peer), change)
+            self._event(edit, _guard(expected), _name(peer), change)
             return VoterChange(change.instance, change.number)
 
     def check_change(self, change: VoterChange) -> CommitPosition | None:

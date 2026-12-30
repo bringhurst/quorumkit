@@ -114,6 +114,11 @@ def library() -> ctypes.CDLL:
         lib.quorumkit_raft_peer_reopen.argtypes
     )
 
+    lib.quorumkit_raft_peer_retire.argtypes = [
+        _name,
+        _name,
+        ctypes.POINTER(Membership),
+    ]
     lib.quorumkit_raft_peer_close.argtypes = [_handle]
     lib.quorumkit_raft_peer_close.restype = None
 
