@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(QuorumKitInstalledConsumer LANGUAGES C CXX)
 enable_testing()
+find_package(Threads REQUIRED)
 
 if(TEST_RAFT_PEER_ONLY)
   # An application only needs the peer. No protobuf lookup or braft
@@ -63,10 +64,18 @@ set_target_properties(installed_raft_simulation PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_raft_simulation PRIVATE QuorumKit::RaftSimulation)
 add_test(NAME installed_raft_simulation COMMAND installed_raft_simulation)
 
+add_executable(installed_raft_simulation_cpp ../cpp/raft/simulation.cpp)
+target_link_libraries(installed_raft_simulation_cpp PRIVATE QuorumKit::RaftSimulation Threads::Threads)
+add_test(NAME installed_raft_simulation_cpp COMMAND installed_raft_simulation_cpp)
+
 add_executable(installed_abd_simulation ../c/abd/simulation.c)
 set_target_properties(installed_abd_simulation PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_abd_simulation PRIVATE QuorumKit::AbdSimulation)
 add_test(NAME installed_abd_simulation COMMAND installed_abd_simulation)
+
+add_executable(installed_abd_simulation_cpp ../cpp/abd/simulation.cpp)
+target_link_libraries(installed_abd_simulation_cpp PRIVATE QuorumKit::AbdSimulation Threads::Threads)
+add_test(NAME installed_abd_simulation_cpp COMMAND installed_abd_simulation_cpp)
 
 add_executable(installed_abd_c ../c/abd/sign.c)
 set_target_properties(installed_abd_c PROPERTIES C_STANDARD 11)
@@ -156,10 +165,10 @@ set(installed_tests vote correction_c correction_cpp installed_c
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
-    installed_paxos_rollback installed_takeover installed_core installed_abd_simulation installed_raft_simulation)
+    installed_paxos_rollback installed_takeover installed_core
+    installed_abd_simulation installed_abd_simulation_cpp installed_raft_simulation installed_raft_simulation_cpp)
 
 if(TEST_SWIM OR TARGET QuorumKit::SwimC)
-  find_package(Threads REQUIRED)
   add_executable(installed_swim_c ../c/swim/detector.c)
   target_compile_features(installed_swim_c PRIVATE c_std_11)
   target_link_libraries(installed_swim_c PRIVATE QuorumKit::SwimC Threads::Threads)
@@ -194,7 +203,6 @@ if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   add_test(NAME installed_bpcon_cpp COMMAND installed_bpcon_cpp)
   list(APPEND installed_tests installed_bpcon_c installed_bpcon_cpp)
 
-  find_package(Threads REQUIRED)
   add_executable(installed_bpcon_desk ../cpp/bpcon/voter.cpp)
   target_link_libraries(installed_bpcon_desk PRIVATE QuorumKit::BPCon QuorumKit::BPConC OpenSSL::Crypto Threads::Threads)
   add_test(NAME installed_bpcon_desk COMMAND installed_bpcon_desk)
@@ -214,7 +222,6 @@ endforeach()
 
 if(TARGET QuorumKit::Transport)
   find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-  find_package(Threads REQUIRED)
   add_executable(installed_transport ../c/transport.c)
   target_compile_features(installed_transport PRIVATE c_std_11)
   target_link_libraries(installed_transport PRIVATE QuorumKit::Transport Threads::Threads)
@@ -245,7 +252,6 @@ if(TARGET QuorumKit::Transport)
 endif()
 
 if(TARGET QuorumKit::RaftPeer)
-  find_package(Threads REQUIRED)
   add_executable(installed_raft_peer ../c/raft/peer.c)
   target_compile_features(installed_raft_peer PRIVATE c_std_11)
   target_link_libraries(installed_raft_peer PRIVATE QuorumKit::RaftPeer Threads::Threads)
