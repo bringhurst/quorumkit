@@ -41,6 +41,9 @@ so compare times across rows using the numbers.
   write-back, reopens its store and reads again. [Count the packets
   and disk writes](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-does-a-lost-acknowledgment-cost)
   for the whole round with values up to 64 KiB.
+- **SwimProbe** times five probes with one lost reply and one silent
+  peer. [Count wakeups and gossip bytes](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-long-does-a-suspect-a-working-printer)
+  with up to 512 neighbors. The detection delay uses a virtual clock.
 - **PaxosSelect** finds the peer with the highest vote in a single slot.
   The C call takes one [prepare reply](./protocols/quorums.md#one-drawing)
   per peer. The host keeps the commands.

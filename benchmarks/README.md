@@ -131,6 +131,52 @@ before the change and 788 to 1,127 µs after it. The new encoder won
 every pair. The median saving was 38 µs. At 64 bytes both encoders
 took about 56 µs.
 
+## How long does A suspect a working printer?
+
+A pings B four times. Drop B's third reply. A waits 3 ms, finds no
+helpers and suspects B at 10 ms. A puts that report on the next ping.
+B answers with a newer incarnation two milliseconds later. Now stop C
+just before A's fifth ping. A suspects C in 10 ms and marks it dead
+after another 20 ms. All times here use the host's virtual clock.
+
+Run from the repository root with Google Benchmark installed:
+
+```sh
+cmake -S . -B build-perf -DCMAKE_BUILD_TYPE=Release \
+  -DQUORUMKIT_BUILD_BENCHMARKS=ON -DQUORUMKIT_BUILD_SWIM=ON
+cmake --build build-perf --target quorumkit_benchmarks --parallel 4
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='^SwimProbe' --benchmark_min_time=0.15s
+```
+
+The first number counts remote peers per detector. The second counts
+other peers that announce a new incarnation each round. C also returns
+at the start of each round. A packet has room for eight reports. Each
+report travels once per sender. Count the lost reply too. After two
+warm-up rounds the five probes send nine packets. A wakes five times
+for timers and suspects one live peer. Discovery, gossip, delivery and
+checks all run on the same thread.
+
+The profile showed A pairing every old row with its replacement. At
+512 peers that step took 325 samples in the quiet case. [Compare each
+row as it changes](../lean/QuorumKit/SWIM/Detector.lean) and the driver
+can skip building the list of pairs. `refresh_eq` proves that both the
+roster and the list of changes keep their original order.
+
+Here are median CPU times in µs for the five probes, with the range of
+nine pairs of runs on an Apple M3, macOS 27.3.1, Apple Clang 21 and
+Lean 4.36.0. Each pair ran in fresh processes in random order. All
+packet sizes, timer counts and detection times matched.
+
+| Peers | Other updates | Bytes per probe | Before | After |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 0 | 116 | 43.0 (42.6 to 43.1) | 41.7 (41.0 to 42.0) |
+| 4 | 2 | 129.6 | 49.9 (49.3 to 50.3) | 48.3 (47.9 to 49.1) |
+| 64 | 0 | 116 | 84.0 (83.6 to 85.4) | 65.1 (64.7 to 65.8) |
+| 64 | 16 | 224.8 | 194 (193 to 195) | 158 (157 to 158) |
+| 512 | 0 | 116 | 428 (425 to 430) | 240 (238 to 241) |
+| 512 | 16 | 224.8 | 897 (890 to 920) | 543 (539 to 548) |
+
 ## Which peer has the winning vote?
 
 `PaxosSelect` asks every acceptor for a promise. The first peer reports
