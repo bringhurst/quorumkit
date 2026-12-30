@@ -25,15 +25,22 @@ Each row gives time per operation. The number in its name is the input
 size. Add `--benchmark_filter=ContactArray` to isolate the cost of “no.”
 Subtract the empty call for an estimate of the array conversion cost.
 
-## Two more bets
+## How far can the front desk commit?
 
 Now give the same peer the leadership. It has decisions to make about
-all those other voters. The next two benchmarks time one decision in
-isolation and then a whole conversation with a follower.
+all those other voters. Time a commit decision, then a whole conversation
+with a follower.
 
 - **`CommitSuffix`**. Three voters have 1,024, 512, and 0 entries. All
   are from the current term. How far can the leader commit? Entry 512.
   Each iteration repeats the decision on the same uncommitted suffix.
+- **`JointCommit`**. The old voters are 1, 2 and 5. The new ones are
+  1, 3 and 4. Start at committed index 7. Half the suffix is from term 2.
+  Alice's correction starts term 3. Voters 1 and 3 have every entry.
+  In `JointCommit/1024/0`, voter 2 has only the 512 older entries. Commit
+  stays at 7. In `JointCommit/1024/1`, voter 2 saves one more entry. Both
+  majorities now have the correction. Commit reaches 520. `term_bytes`
+  counts the bytes of local terms passed to the C API per decision.
 - **`FollowerCatchUp`**. Give the leader a log of 64-byte commands and
   the follower an empty one. Start the stopwatch at the first probe at
   the log tip. Stop when both have applied the leader's opening no-op.
