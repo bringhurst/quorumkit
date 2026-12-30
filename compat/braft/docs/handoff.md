@@ -30,6 +30,26 @@ and application encoding. Stop and join each owner before opening the
 next. Stock braft doesn't honor the adapter's replica directory lock,
 so it's up to you to keep a second writer out.
 
+## What if only one file arrived?
+
+Build the [shim with matching schemas](./shim.md) and enable the
+[stock braft tests](./index.md#stock-braft-tests). From the checkout root:
+
+```sh
+cmake --build build --target quorumkit_stock_braft quorumkit_braft_cpp_node_test
+ctest --test-dir build --no-tests=error --output-on-failure -R '^quorumkit-snapshot-handoff$'
+```
+
+The south office needs two files to restore index 12. One holds `1042`.
+The other holds `Dave`. The receiver exits as it asks for the second file.
+The first file stays on disk. The receiver has yet to publish the snapshot.
+
+Restart the transfer, then commit Alice's correction at index 13. Open
+the disk with the other Node library and send a heartbeat. It carries no
+application data. Seeing `Steve` once means the receiver found the
+correction in its own log. The run checks the same term, vote, voters and
+log entry after a transfer that finishes in one pass.
+
 ## Before rollout
 
 The three colors fit in one packet. A single voter can finish without
