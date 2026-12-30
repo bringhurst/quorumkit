@@ -123,6 +123,77 @@ void Corrections(const fs::path& root) {
   assert(!b.SaveSnapshot(now, "paid"));
 }
 
+// A joint cut can have the same name on both lists. A name repeated
+// within either list would give two seats to the same voter.
+void SnapshotVoters(const fs::path& path) {
+  const std::string group(256, 'g');
+  const std::string local(256, 'a');
+  const std::string remote(256, 'b');
+  std::vector<std::string> voters{local, remote};
+  for (int i = 2; i < 512; ++i) {
+    auto id = std::to_string(i);
+    id.resize(256, 'x');
+    voters.push_back(std::move(id));
+  }
+
+  // Build the fields without the roster encoder so it cannot fix or
+  // reject the bad lists before the receiver sees them.
+  const auto offer = [&](const std::vector<std::string>& current, const std::vector<std::string>& old) {
+    raft::peer::Writer out;
+    out.Byte(static_cast<uint8_t>(quorumkit::braft::RpcMethod::kInstallSnapshot));
+    out.Bytes(group);
+    out.Bytes(remote);
+    out.Bytes(local);
+    out.Long(3);
+    out.Long(3);
+    out.Long(2);
+    for (const auto* rows : {&current, &old}) {
+      out.Count(rows->size());
+      for (const auto& name : *rows) {
+        out.Bytes(name);
+      }
+    }
+    out.Bytes("7");
+    return out.data;
+  };
+
+  // Invalid bootstrap names cannot leave a half-created voter.
+  try {
+    Endpoint bad({group, local, {{local, local}, {}}}, {}, path, true, true, 0);
+    assert(false);
+  } catch (const raft::peer::InvalidPacket&) {
+    assert(!fs::exists(path));
+  }
+
+  Endpoint a({group, local, {}}, {}, path, true, true, 0);
+  const auto before = View(a);
+  const auto reject = [&](const std::string& packet) {
+    try {
+      a.Receive(1, remote, packet);
+      assert(false);
+    } catch (const raft::peer::InvalidPacket&) {
+      assert(View(a).term == before.term && View(a).snapshot.index == 0);
+      assert(a.TakeUpdates().empty());
+    }
+  };
+  reject(offer({}, {local}));
+  auto tooMany = voters;
+  tooMany.push_back("extra");
+  for (const auto& invalid : std::vector<std::vector<std::string>>{
+           {local, local}, {""}, {std::string("a\0b", 3)}, {local + "x"}, {"\xc3"}, tooMany}) {
+    reject(offer(invalid, {remote}));
+    reject(offer({remote}, invalid));
+  }
+
+  const auto packet = offer(voters, voters);
+  assert(packet.size() == 267057 + 1);
+  assert(!a.Receive(1, remote, packet).empty());
+  assert(a.TakeUpdates().at(0).data == "7");
+  a.Restart(2);
+  assert(View(a).voters.peers == voters && View(a).voters.old_peers == voters);
+  assert(a.TakeUpdates().at(0).data == "7");
+}
+
 // Both bridges reach this endpoint. A rejected image must leave the
 // previous cut and every later fee available for a learner.
 void SnapshotSize(const fs::path& path) {
@@ -224,6 +295,7 @@ int main() {
 
   Corrections(path);
   Reopen(fs::path(path) / "b");
+  SnapshotVoters(fs::path(path) / "roster");
   SnapshotSize(fs::path(path) / "size");
   OversizedState(fs::path(path) / "large");
   fs::remove_all(path);

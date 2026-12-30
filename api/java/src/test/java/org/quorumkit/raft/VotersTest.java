@@ -1,5 +1,6 @@
 package org.quorumkit.raft;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -66,6 +67,20 @@ class VotersTest {
 
     assertFalse(joint.canLose(Set.copyOf(both.subList(1, 1024)), 255));
     assertFalse(joint.canLose(Set.copyOf(both.subList(0, 1023)), 255));
+  }
+
+  @Test
+  void countUtf8BytesInGroupAndVoterNames() {
+    var full = "é".repeat(128);
+    var longName = full + "é";
+    var voters = Voters.stable(List.of(full));
+    assertTrue(voters.canLose(Set.of(full), 0));
+
+    assertEquals(full, Raft.group(full).localPeer(full).peer);
+    var failure = assertThrows(IllegalArgumentException.class, () -> Raft.group(longName));
+    assertEquals("Group or peer name: 258 bytes, limit 256", failure.getMessage());
+    assertThrows(IllegalArgumentException.class, () -> Voters.joint(List.of(longName), THREE));
+    assertThrows(IllegalArgumentException.class, () -> Voters.stable(List.of("\ud800")));
   }
 
   @Test

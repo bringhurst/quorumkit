@@ -36,7 +36,7 @@ std::vector<std::string> Identity(const std::filesystem::path& root, const char*
                                   const std::string& local) {
   const auto bytes = Load(root, file, kIdentity);
   Reader identity{bytes};
-  if (identity.Bytes() != group || identity.Bytes() != local) {
+  if (identity.Name() != group || identity.Name() != local) {
     throw std::runtime_error("Replica identity does not match the store");
   }
 
@@ -72,6 +72,12 @@ void Store::Lock(const std::string& path, bool create) {
 }
 
 Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
+  // Reject an unusable identity before creating the peer's directory.
+  if (!ValidName(config.group_id) || !ValidName(config.local_peer) || !ValidRoster(config.initial_voters.peers) ||
+      !config.initial_voters.old_peers.empty()) {
+    throw InvalidPacket();
+  }
+
   if (path.empty()) {
     return;
   }

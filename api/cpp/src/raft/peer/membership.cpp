@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "../peer_ids.hpp"
+#include "profile.hpp"
 
 // When can A take B offline? The joint entry already names the new
 // voters. Wait for the final list to apply before returning its position.
@@ -23,10 +24,10 @@ quorumkit_raft_peer_names Borrow(std::vector<const char*>& pointers, const std::
 
 }  // namespace
 
-bool Name(const char* name) { return name && name[0] && strnlen(name, 257) <= 256; }
+bool Name(const char* name) { return name && ValidName({name, strnlen(name, kName + 1)}); }
 
 bool CopyVoters(quorumkit_raft_peer_names names, std::vector<std::string>& voters) {
-  if (!names.names || !names.count || names.count > 512) {
+  if (!names.names || !names.count || names.count > kVoters) {
     return false;
   }
 
@@ -117,7 +118,7 @@ std::error_code Membership::Change(Driver& driver, TimeMs now, const quorumkit_r
   auto target = guard.voters.peers;
   const auto found = std::ranges::find(target, name);
   if (edit == Edit::kAdd) {
-    if (found != target.end() || target.size() == 512) {
+    if (found != target.end() || target.size() == kVoters) {
       return std::make_error_code(std::errc::invalid_argument);
     }
 

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
 
 namespace quorumkit::raft::peer {
 
@@ -20,5 +23,11 @@ inline constexpr std::size_t kIdentity = 2 * kNameField + kRoster;
 inline constexpr std::size_t kImage = 16 + 2 * kRoster + 4 + kSnapshotState;
 inline constexpr std::size_t kInstallHeader = 1 + 3 * kNameField + 8;
 static_assert(kInstallHeader + kImage <= kPacket);
+
+bool ValidName(std::string_view name);
+
+// A learner can start with no voters. An image needs at least one
+// current voter. Each half of a joint configuration has its own limit.
+bool ValidRoster(std::span<const std::string> voters);
 
 }  // namespace quorumkit::raft::peer

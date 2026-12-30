@@ -11,7 +11,7 @@ namespace wire = braft::detail;
 // to accept the image and when to publish, compact and load it.
 protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, Store& store,
                                    std::vector<Update>& updates) {
-  if (input.Bytes() != route.group || input.Bytes() != route.from || input.Bytes() != route.to) {
+  if (input.Name() != route.group || input.Name() != route.from || input.Name() != route.to) {
     throw InvalidPacket();
   }
 

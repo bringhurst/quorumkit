@@ -93,6 +93,32 @@ static void* OtherThread(void* peer) {
   return NULL;
 }
 
+// Each name travels as UTF-8 in the voter list. Reject a partial name
+// before the store can record a different identity from the caller's.
+static void Names(void) {
+  Peer* peer = NULL;
+  const char* invalid[] = {"\x80", "\xc0\x80", "\xc3", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80"};
+  for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+    const char* group[] = {"a", invalid[i]};
+    assert(quorumkit_raft_peer_create("g", "a", "names", group, 2, 0, &peer) == QUORUMKIT_RAFT_PEER_INVALID);
+  }
+
+  char full[259];
+  for (size_t i = 0; i < 258; i += 2) {
+    memcpy(full + i, "\xc3\xa9", 2);
+  }
+  full[258] = 0;
+  assert(quorumkit_raft_peer_create(full, "a", "names", voters, 1, 0, &peer) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(!peer);
+
+  full[256] = 0;
+  const char* group[] = {full, "\xe9\xb5\x9d", "\xf0\x9f\xaa\xbf"};
+  assert(quorumkit_raft_peer_create(full, full, "names", group, 3, 0, &peer) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_peer_close(peer);
+  assert(quorumkit_raft_peer_reopen(full, full, "names", 1, &peer) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_peer_close(peer);
+}
+
 static void One(void) {
   Peer* a = NULL;
   const char* repeated[] = {"a", "a"};
@@ -677,6 +703,7 @@ int main(void) {
   char path[] = "/tmp/qk-peer.XXXXXX";
   assert(mkdtemp(path) && chdir(path) == 0);
 
+  Names();
   One();
   FailedSave();
   FailedReplay();

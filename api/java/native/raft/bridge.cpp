@@ -140,7 +140,7 @@ class Bridge final : public quorumkit::java::Handle {
         return error;
       }
       case Op::CheckApplied: {
-        const auto group = input.Bytes();
+        const auto group = input.Name();
         const auto position = input.Position();
         input.End();
 
@@ -161,12 +161,12 @@ class Bridge final : public quorumkit::java::Handle {
         return error;
       }
       case Op::Receive: {
-        const auto sender = input.Bytes();
+        const auto sender = input.Name();
         reply = endpoint_->Receive(now, sender, input.data);
         return {};
       }
       case Op::Complete: {
-        const auto sender = input.Bytes();
+        const auto sender = input.Name();
         const auto id = input.Number();
         return endpoint_->Complete(now, sender, id, input.data);
       }
@@ -174,7 +174,7 @@ class Bridge final : public quorumkit::java::Handle {
         return endpoint_->SaveSnapshot(now, input.data);
       case Op::Voters: {
         MembershipView expected;
-        expected.group = input.Bytes();
+        expected.group = input.Name();
         expected.term = input.Number();
         expected.configuration_index = input.Number();
         expected.voters.peers = input.Peers();
@@ -185,7 +185,7 @@ class Bridge final : public quorumkit::java::Handle {
       }
       case Op::Transfer: {
         const auto term = input.Number();
-        return driver.TransferLeadership(now, term, input.Bytes());
+        return driver.TransferLeadership(now, term, input.Name());
       }
       default:
         throw InvalidPacket();
@@ -224,8 +224,8 @@ class Bridge final : public quorumkit::java::Handle {
 
   void Open(TimeMs now, Reader input) {
     ReplicaConfig config;
-    config.group_id = input.Bytes();
-    config.local_peer = input.Bytes();
+    config.group_id = input.Name();
+    config.local_peer = input.Name();
     config.initial_voters.peers = input.Peers();
     const auto path = input.Bytes();
     const bool create = input.Byte();
@@ -277,9 +277,9 @@ extern "C" {
   try {
     raft::peer::Reader input{std::string_view(data, size)};
     const auto path = input.Bytes();
-    const auto local = input.Bytes();
+    const auto local = input.Name();
     raft::MembershipView view;
-    view.group = input.Bytes();
+    view.group = input.Name();
     view.term = input.Number();
     view.applied = input.Number();
     view.configuration_index = input.Number();
