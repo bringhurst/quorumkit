@@ -1,4 +1,4 @@
-import QuorumKit.HistoryChecks.Proofs.AppendTrace
+import QuorumKit.HistoryChecks.Proofs.Observations
 
 /-!
 # What can a reader check with no replicas running?
@@ -25,13 +25,14 @@ private def saved := before ++ ["7 ack 0 2 1"] ++ after
 #guard check (tape (saved ++ ["12 reply 41 7 1", "13 end"])) == .conflict 12 "reply changed position"
 #guard check (tape (saved ++ ["12 end"])) == .conflict 12 "unfinished operation"
 
+private def firstCommit : List Row := [⟨2, "call", [10, 1, 41, 255]⟩, ⟨3, "issue", [0, 1, 1, 0]⟩,
+  ⟨4, "flush", [0, 1, 1, 41, 255]⟩, ⟨5, "ack", [0, 1, 1]⟩, ⟨6, "commit", [0, 1]⟩]
+
 -- Stop replay as soon as the result reaches disk. Resume with a lost
 -- reply and check the retry against the original position and bytes.
 private def resume : Bool := Id.run do
   let initial : QuorumKit.HistoryChecks.AppendTrace.State := { log := 7, active := ⟨0, 1, 1, [1], 0⟩ }
-  let start := [Row.mk 2 "call" [10, 1, 41, 255], ⟨3, "issue", [0, 1, 1, 0]⟩,
-    ⟨4, "flush", [0, 1, 1, 41, 255]⟩, ⟨5, "ack", [0, 1, 1]⟩, ⟨6, "commit", [0, 1]⟩, ⟨7, "save", [41, 7, 0]⟩]
-  let .ok cut := replay initial start | return false
+  let .ok cut := replay initial (firstCommit ++ [⟨7, "save", [41, 7, 0]⟩]) | return false
   let .ok retry := replay cut [⟨8, "lost", [41]⟩, ⟨9, "call", [11, 1, 41, 255]⟩] | return false
 
   let .error (10, "reply changed position") := replay retry [⟨10, "reply", [41, 7, 1]⟩] | return false
@@ -64,4 +65,53 @@ private def move := ["1 owners", "2 grant 1042 7 2 90", "3 retire 8 1042 7 2 90 
 #guard check "1 open 7 0 1 1 1 1\n2 end" == .conflict 1 "invalid assignment"
 #guard check "1 open 7 0 1 1 1\n2 call 10 1 41 256\n3 end" == .conflict 2 "invalid byte"
 
+namespace Cuts
+open QuorumKit.HistoryChecks.AppendTrace
+open QuorumKit.Specification
+
+-- Lose a reply, retry on a different stream and read the original byte.
+-- Stop just after the barrier. The proof checks the slice against row 13.
+-- The final conflict check still sees the entire recording.
+private def item : Item := ⟨41, 0, [255]⟩
+private def committed : State where
+  log := 7
+  active := ⟨0, 1, 1, [1], 0⟩
+  sequences := [(10, 1)]
+  phase := .committed item
+
+private def stored : State := { committed with records := [item], phase := .delivery item }
+private def lost : State := { stored with phase := .idle }
+private def reading : State := { stored with sequences := [(11, 1), (10, 1)], phase := .barrier }
+
+private def retry : List Row := [⟨8, "lost", [41]⟩, ⟨9, "call", [11, 1, 41, 255]⟩,
+  ⟨10, "reply", [41, 7, 0]⟩, ⟨11, "barrier", [0, 1]⟩]
+private def rest : List Row := [⟨12, "fresh", [7, 0, 2, 1]⟩, ⟨13, "record", [0, 41, 255]⟩]
+
+-- At the first cut Alice lost the reply. The next accepted reply
+-- on stream 11 must name log 7, offset 0, even if the stream is new.
+example {bytes : List Nat} {log offset : Nat} {waiting done : State}
+    (again : step lost "call" (11 :: 1 :: 41 :: bytes) = .ok waiting)
+    (heard : step waiting "reply" [41, log, offset] = .ok done) :
+    bytes = [255] ∧ log = 7 ∧ offset = 0 := by
+  have first := guarantee (generation := 1) (writer := 1) (copies := [1]) (before := firstCommit)
+    (middle := retry.take 1) (rest := retry.drop 1 ++ rest) (line := 7) (args := [41, 7, 0]) (s := committed)
+    (item := item) (log := 7) (t := stored) (u := lost) rfl rfl rfl rfl rfl
+  simpa [item] using retry_reply first rfl again heard
+
+private theorem answer : AppendGuarantee ⟨41, ⟨7, 0⟩⟩ [255] (view stored) (view reading) := by
+  exact guarantee (generation := 1) (writer := 1) (copies := [1]) (before := firstCommit)
+    (middle := retry) (rest := rest) (line := 7) (args := [41, 7, 0]) (s := committed)
+    (item := item) (log := 7) (t := stored) (u := reading) rfl rfl rfl rfl rfl
+
+example : (view reading).lookup 41 [255] = some ⟨7, 0⟩ :=
+  (answer.retry _ _).mpr ⟨rfl, rfl⟩
+
+example {page : List (List Nat)} (ok : (view reading).reads 0 2 page) : page[0]? = some [255] :=
+  answer.read 0 2 _ ok 0 (by decide) rfl
+
+example : (view reading).reads 0 2 [[255]] := by
+  exact ⟨[(13, item)], { reading with phase := .reading [item] }, { reading with phase := .idle },
+    rfl, rfl, rfl, rfl⟩
+
+end Cuts
 end HistoryTests.Recording
