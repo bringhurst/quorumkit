@@ -3,13 +3,15 @@
 //! `quorumkit/raft/peer.h` for the layout and ownership of each field.
 
 mod membership;
+mod write;
 
-use super::{Entry, LogPosition, PeerError, QuorumRead, Request, Ticket};
+use super::{CommitPosition, Entry, LogPosition, PeerError, QuorumRead, Request, Ticket};
 use crate::bytes::Bytes;
 use crate::raft::{NAME_BYTES, VOTER_COUNT};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
 use std::ptr::{self, NonNull};
+pub(super) use write::Write;
 
 const EMPTY: c_int = 1;
 const PENDING: c_int = 11;
@@ -25,6 +27,7 @@ fn check(status: c_int) -> Result<(), PeerError> {
         9 => Err(PeerError::Busy),
         10 => Err(PeerError::StaleMembership),
         12 => Err(PeerError::OutcomeUnknown),
+        13 => Err(PeerError::Cancelled),
         _ => Err(PeerError::Stopped),
     }
 }
@@ -57,6 +60,36 @@ pub(super) struct View {
     pub applied: u64,
     pub deadline_ms: u64,
     pub leader_ready: bool,
+}
+
+#[repr(C)]
+struct Commit {
+    group: *const c_char,
+    position: LogPosition,
+}
+
+// On success the caller must pass a complete position and keep the
+// voter's group string live through the copy. Pending leaves it unwritten.
+unsafe fn check_commit(
+    status: c_int,
+    commit: std::mem::MaybeUninit<Commit>,
+) -> Result<Option<CommitPosition>, PeerError> {
+    if status == PENDING {
+        return Ok(None);
+    }
+    check(status)?;
+
+    // SAFETY: The caller guarantees both fields on success.
+    unsafe {
+        let commit = commit.assume_init();
+        let group = CStr::from_ptr(commit.group)
+            .to_str()
+            .map_err(|_| PeerError::Stopped)?;
+        Ok(Some(CommitPosition {
+            group: group.to_owned(),
+            position: commit.position,
+        }))
+    }
 }
 
 #[repr(C)]

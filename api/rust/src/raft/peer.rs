@@ -161,6 +161,38 @@ pub struct CommitPosition {
     pub position: LogPosition,
 }
 
+/// A command copied for the host queue. Only the issuing voter can start it.
+/// Share it with a caller through a scoped borrow or [`std::sync::Arc`].
+pub struct Write(native::Write);
+
+/// What the caller knows after cancelling a write.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WriteOutcome {
+    /// The command never entered Raft. A retry is safe.
+    Cancelled,
+    /// The write may commit. Look up the request ID before retrying.
+    Unknown,
+    /// The owner already confirmed application.
+    Applied,
+}
+
+impl Write {
+    /// Stop waiting from any thread. The first answer stands.
+    #[must_use]
+    pub fn cancel(&self) -> WriteOutcome {
+        self.0.cancel()
+    }
+}
+
+/// The result saved when a command applied and the position of that entry.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Applied<R> {
+    /// Give this position to another voter for [`Peer::read_at_least`].
+    pub commit: CommitPosition,
+    /// The application result, even if the state has changed since then.
+    pub result: R,
+}
+
 /// Local diagnostics for one open of a voter, including after failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApplicationProgress {
@@ -192,7 +224,9 @@ pub enum PeerError {
     Busy,
     /// Get a fresh membership read and check the approval again.
     StaleMembership,
-    /// An admitted change may have committed. Ask the current leader who votes.
+    /// The write was cancelled before admission. A retry is safe.
+    Cancelled,
+    /// An admitted request may have committed. Check the saved result or voter list.
     OutcomeUnknown,
     /// The application failed. Check the original error before recovery.
     Application(io::Error),
@@ -212,7 +246,8 @@ impl fmt::Display for PeerError {
             Self::NotLeader => f.write_str("wait for a ready leader"),
             Self::Busy => f.write_str("finish earlier Raft work first"),
             Self::StaleMembership => f.write_str("read membership again"),
-            Self::OutcomeUnknown => f.write_str("the voter change may have committed"),
+            Self::Cancelled => f.write_str("the write was cancelled before admission"),
+            Self::OutcomeUnknown => f.write_str("the Raft request may have committed"),
             Self::Application(error) => write!(f, "Raft application: {error}"),
             Self::Stopped => f.write_str("Raft stopped. A write may have committed"),
         }
@@ -326,15 +361,19 @@ impl<M: StateMachine> Peer<M> {
         Ok(())
     }
 
+    fn millis(&self, time: Instant) -> Result<u64, PeerError> {
+        let elapsed = time
+            .checked_duration_since(self.start)
+            .ok_or(PeerError::Invalid)?;
+        u64::try_from(elapsed.as_millis()).map_err(|_| PeerError::Invalid)
+    }
+
     fn run<T>(
         &mut self,
         now: Instant,
         call: impl FnOnce(&mut Handle, u64) -> Result<T, PeerError>,
     ) -> Result<T, PeerError> {
-        let elapsed = now
-            .checked_duration_since(self.start)
-            .ok_or(PeerError::Invalid)?;
-        let ms = u64::try_from(elapsed.as_millis()).map_err(|_| PeerError::Invalid)?;
+        let ms = self.millis(now)?;
 
         // A panic or a failed apply drops the handle here. Never let the
         // caller release a reply or read a half-applied state in that case.
@@ -440,6 +479,44 @@ impl<M: StateMachine> Peer<M> {
         command: &[u8],
     ) -> Result<LogPosition, PeerError> {
         self.run(now, |handle, ms| handle.propose(ms, term, command))
+    }
+
+    /// Copy up to 64 MiB for the host's queue. One deadline covers queueing
+    /// through application. The voter clock rounds down to whole milliseconds
+    /// since open. A deadline before open is invalid.
+    pub fn queue_write(
+        &mut self,
+        term: u64,
+        command: &[u8],
+        deadline: Instant,
+    ) -> Result<Write, PeerError> {
+        let deadline = self.millis(deadline)?;
+        self.with_handle(|handle| handle.queue_write(term, command, deadline))
+            .map(Write)
+    }
+
+    /// Start once. A caller can stop waiting during the save. The owner
+    /// still gets the proposal and applies any committed commands.
+    pub fn start_write(&mut self, now: Instant, write: &Write) -> Result<LogPosition, PeerError> {
+        self.run(now, |handle, ms| handle.start_write(ms, &write.0))
+    }
+
+    /// On `None`, keep driving the voter. Once the command applies, look
+    /// up the result saved at that position. The lookup can borrow it from
+    /// the state until the next event. A timeout or term change after
+    /// admission returns [`PeerError::OutcomeUnknown`].
+    pub fn check_write<'a, R>(
+        &'a mut self,
+        now: Instant,
+        write: &Write,
+        saved: impl FnOnce(&'a M, LogPosition) -> R,
+    ) -> Result<Option<Applied<R>>, PeerError> {
+        let ms = self.millis(now)?;
+        let commit = self.with_handle(|handle| handle.check_write(ms, &write.0))?;
+        Ok(commit.map(|commit| Applied {
+            result: saved(&self.state, commit.position),
+            commit,
+        }))
     }
 
     /// Ask another voter to campaign after it catches up. Keep driving until
