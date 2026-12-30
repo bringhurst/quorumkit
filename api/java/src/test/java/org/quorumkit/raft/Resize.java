@@ -85,11 +85,15 @@ final class Resize {
   }
 
   public static void main(String[] args) throws IOException, InterruptedException {
-    boolean reopen = args[0].equals("reopen");
+    boolean snapshot = args[0].equals("snapshot");
+    boolean restore = args[0].equals("restore");
+    boolean reopen = snapshot || restore || args[0].equals("reopen");
     var local = args[1];
     var tls = Transport.tls(Path.of(args[3]), Duration.ofMillis(500));
     var group = Raft.group("registry").localPeer(local).directory(Path.of(args[2])).transport(tls);
-    var edits = StateMachine.returningNewState("", Codec.utf8(), String::concat);
+    var edits =
+        StateMachine.returningNewState("", Codec.utf8(), String::concat)
+            .snapshotsWith(Codec.utf8());
 
     if (!local.equals("a")) {
       try (var learner = group.joinAsLearner().open(edits)) {
@@ -101,14 +105,22 @@ final class Resize {
 
     try (var replica = (reopen ? group : group.bootstrap("a")).open(edits)) {
       if (reopen) {
-        var removed = new CommitPosition(args[5], Long.parseLong(args[6]), Long.parseLong(args[7]));
-        report(replica.readAtLeast(removed, WAIT));
+        var last = new CommitPosition(args[5], Long.parseLong(args[6]), Long.parseLong(args[7]));
+        report(replica.readAtLeast(last, WAIT));
+        if (restore) {
+          return;
+        }
       }
 
       var leader = replica.awaitLeadership(WAIT);
       if (reopen) {
         var removed = Raft.group("registry").localPeer("b").directory(Path.of(args[8]));
         removed.retire(membership(leader));
+
+        if (snapshot) {
+          replica.saveSnapshot();
+        }
+
         report(leader.submit("Gus", WAIT));
         return;
       }

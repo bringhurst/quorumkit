@@ -50,25 +50,32 @@ def main(
     edits: list[raft.Entry] = []
     leader = local == "a"
     term = None
-    reopen = phase == "reopen"
+    reopen = phase in ("reopen", "snapshot", "restore")
+
+    def restore(image: raft.Entry) -> None:
+        assert not edits and image.position.index == 20
+        edits.append(image)
 
     with raft.Peer(
         "registry",
         local,
         log,
         apply=edits.append,
+        restore=restore,
         bootstrap=[local] if leader and not reopen else None,
         join_as_learner=not leader,
     ) as peer:
         peer.connect(keys, timeout_ms=500)
         if reopen:
-            group, old_term, index, _ = last
+            group, old_term, index = last[:3]
             position = raft.LogPosition(int(old_term), int(index))
-            removed = raft.CommitPosition(group, position)
-            while not peer.has_applied(removed):
+            committed = raft.CommitPosition(group, position)
+            while not peer.has_applied(committed):
                 peer.step()
 
             print("".join(edit.data.decode() for edit in edits), flush=True)
+            if phase == "restore":
+                return
 
         if leader:
             while not peer.status.leader_ready:
@@ -77,6 +84,10 @@ def main(
             term = peer.status.term
             if reopen:
                 raft.Peer.retire("b", last[3], membership(peer, term))
+
+                if phase == "snapshot":
+                    peer.snapshot(b"".join(edit.data for edit in edits))
+
                 peer.propose(term, b"Gus")
             else:
                 peer.propose(term, b"Steve")

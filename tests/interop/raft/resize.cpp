@@ -76,8 +76,10 @@ void Change(Peer& peer, uint64_t term, Edit edit, std::string_view names) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const bool reopen = argc > 1 && std::string_view(argv[1]) == "reopen";
-  assert(argc == (reopen ? 10 : 6));
+  assert(argc >= 6);
+  const std::string_view phase(argv[1]);
+  const bool reopen = phase == "reopen" || phase == "snapshot" || phase == "restore";
+  assert(argc == (phase == "restore" ? 9 : reopen ? 10 : 6));
   const bool leader = std::string_view(argv[2]) == "a";
 
   std::string edits;
@@ -86,17 +88,24 @@ int main(int argc, char** argv) {
                           edits += entry.data;
                           ++count;
                         }};
+  options.restore = [&](quorumkit::raft::AppliedData image) {
+    assert(edits.empty() && image.position.index == 20);
+    edits = std::move(image.data);
+  };
 
   auto peer = Open(std::move(options), reopen);
   peer.Connect(argv[4], 500ms);
 
   if (reopen) {
-    const Peer::CommitPosition removed{argv[6], {std::stoull(argv[7]), std::stoull(argv[8])}};
-    while (!peer.HasApplied(removed)) {
+    const Peer::CommitPosition last{argv[6], {std::stoull(argv[7]), std::stoull(argv[8])}};
+    while (!peer.HasApplied(last)) {
       peer.Step();
     }
 
     std::cout << edits << std::endl;
+    if (phase == "restore") {
+      return 0;
+    }
   }
 
   uint64_t term = 0;
@@ -108,6 +117,11 @@ int main(int argc, char** argv) {
     term = peer.GetStatus().term;
     if (reopen) {
       Peer::Retire("b", argv[9], Membership(peer, term));
+
+      if (phase == "snapshot") {
+        peer.Snapshot(edits);
+      }
+
       (void)peer.Propose(term, "Gus");
     } else {
       (void)peer.Propose(term, "Steve");
