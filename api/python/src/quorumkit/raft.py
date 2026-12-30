@@ -2,7 +2,7 @@
 
 Open a Simulation, wait_for_leader(), then submit the payment. The next
 leader's read_with_quorum() includes Alice's $3. Restart the front desk
-and ask it to read_at_least() the position on her receipt.
+and ask it to read_at_least() the position in her reply.
 
 Use Peer for a live voter with a directory and TLS or a custom transport.
 See Ongaro's thesis, sections 3.6 and 6.4.
@@ -21,6 +21,7 @@ from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._live import (
     ApplicationError,
     ApplicationProgress,
+    Applied,
     BusyError,
     CommitPosition,
     Entry,
@@ -35,6 +36,9 @@ from quorumkit._live import (
     StaleMembershipError,
     Status,
     VoterChange,
+    Write,
+    WriteCancelledError,
+    WriteOutcome,
 )
 from quorumkit._native import uint64
 from quorumkit._simulation import SimulationSession
@@ -47,6 +51,7 @@ __all__ = [
     "UTF8",
     "ApplicationError",
     "ApplicationProgress",
+    "Applied",
     "BusyError",
     "Codec",
     "CommitPosition",
@@ -70,6 +75,9 @@ __all__ = [
     "Voter",
     "VoterChange",
     "Voters",
+    "Write",
+    "WriteCancelledError",
+    "WriteOutcome",
 ]
 
 S = TypeVar("S")
@@ -79,7 +87,7 @@ R = TypeVar("R")
 
 @dataclass(frozen=True, slots=True)
 class Transition(Generic[S, R]):
-    """The state to keep and the result to put on the caller's receipt."""
+    """The state to keep and the result to put in the reply."""
 
     state: S
     result: R
