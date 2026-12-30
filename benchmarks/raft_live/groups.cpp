@@ -42,15 +42,24 @@ constexpr auto kHeartbeat = 50ms;
 // distinguishes their routes. Include it in the bytes each voter checks.
 class District {
  public:
-  explicit District(std::string name) : name_(std::move(name)) {
+  District(std::string name, std::size_t front) : name_(std::move(name)), front_(front) {
     for (std::size_t i = 0; i <= kSlots; ++i) {
       calls_[i].command = name_ + " " + std::to_string(i) + (i ? " Steve" : " Dave");
     }
   }
 
-  // One RPC worker can observe a heartbeat while the driver worker is
-  // applying a write. Measure the interval between messages at the listener.
-  void Arrived(std::size_t voter) {
+  // Voter zero leads each district. Rotate its physical office so the
+  // same worker can lead one group and follow another.
+  std::size_t Office(std::size_t voter) const { return (front_ + voter) % kVoters; }
+
+  // Measure arrivals at the listener. Translate the office back to
+  // this district's voter number before updating its follower counters.
+  void Arrived(std::size_t office) {
+    const auto voter = (office + kVoters - front_) % kVoters;
+    if (!voter) {
+      return;
+    }
+
     std::scoped_lock lock(mutex_);
     if (measuring_) {
       const auto now = Clock::now();
@@ -65,7 +74,7 @@ class District {
     host::LiveReplica::Options options;
     options.replica = {.data_directory = root / (name_ + "-" + std::to_string(voter)),
                        .group_id = name_,
-                       .local_peer = peers[voter],
+                       .local_peer = peers[Office(voter)],
                        .snapshot_voters = {peers, {}}};
     options.driver.heartbeat_ms = kHeartbeat.count();
     options.driver.election_timeout_ms = voter ? 5000 : 1000;
@@ -265,6 +274,7 @@ class District {
   };
 
   const std::string name_;
+  const std::size_t front_;
   std::array<Call, kSlots + 1> calls_{};
   std::size_t issued_ = 0;
   std::mutex mutex_;
@@ -322,15 +332,15 @@ struct Workers {
 
 // Build the directory before opening any listener. Every RPC worker
 // reads the same map until the last listener closes.
-Runtime Listen(std::map<std::string, District>& directory, std::size_t voter, Workers workers) {
-  const auto authorize = [&directory, voter](host::RpcMethod method, const host::RpcAddress& address) {
+Runtime Listen(std::map<std::string, District>& directory, std::size_t office, Workers workers) {
+  const auto authorize = [&directory, office](host::RpcMethod method, const host::RpcAddress& address) {
     auto group = directory.find(address.group);
     if (address.remote_ip != "127.0.0.1" || group == directory.end()) {
       return false;
     }
 
-    if (voter && method == host::RpcMethod::kAppendEntries) {
-      group->second.Arrived(voter);
+    if (method == host::RpcMethod::kAppendEntries) {
+      group->second.Arrived(office);
     }
 
     return true;
@@ -350,7 +360,7 @@ Runtime Listen(std::map<std::string, District>& directory, std::size_t voter, Wo
 }
 
 void Run(std::size_t count, Workers workers, std::string_view mode, std::chrono::milliseconds interval,
-         std::string_view fault) {
+         std::string_view fault, bool spread) {
   auto path = (std::filesystem::temp_directory_path() / "quorumkit-districts.XXXXXX").string();
   if (!mkdtemp(path.data())) {
     throw std::system_error(errno, std::generic_category());
@@ -362,7 +372,7 @@ void Run(std::size_t count, Workers workers, std::string_view mode, std::chrono:
   std::vector<District*> groups;
   for (std::size_t i = 0; i < count; ++i) {
     const auto name = "district-" + std::to_string(i);
-    groups.push_back(&directory.try_emplace(name, name).first->second);
+    groups.push_back(&directory.try_emplace(name, name, spread ? i % kVoters : 0).first->second);
   }
 
   std::array<Runtime, kVoters> offices;
@@ -374,9 +384,13 @@ void Run(std::size_t count, Workers workers, std::string_view mode, std::chrono:
 
   const auto base = PeakKiB();
   std::vector<std::array<std::unique_ptr<host::LiveReplica>, kVoters>> replicas(count);
-  for (auto voter = kVoters; voter-- > 0;) {
-    for (std::size_t i = 0; i < count; ++i) {
-      replicas[i][voter] = groups[i]->Open(offices[voter], voter, peers, disk.root);
+
+  // Open districts in the same order at every office. Changing the
+  // leader leaves each district on the same worker in both runs.
+  for (std::size_t i = 0; i < count; ++i) {
+    for (auto voter = kVoters; voter-- > 0;) {
+      const auto office = groups[i]->Office(voter);
+      replicas[i][voter] = groups[i]->Open(offices[office], voter, peers, disk.root);
     }
   }
 
@@ -445,7 +459,7 @@ void Run(std::size_t count, Workers workers, std::string_view mode, std::chrono:
 
   std::cout << "groups=" << count << " workers=" << workers.replicas << " mode=" << mode
             << " interval_ms=" << interval.count() << " neighbor=" << (fault.empty() ? "none" : fault)
-            << " append_workers=" << workers.appends
+            << " append_workers=" << workers.appends << " leaders=" << (spread ? "spread" : "first")
             << " elapsed_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count()
             << " peak_kib=" << peak << " growth_kib_per_group=" << (peak - base) / open_groups << '\n';
   for (auto* group : groups) {
@@ -464,7 +478,7 @@ int main(int argc, char** argv) try {
 
   if (argc != 5 && argc != 6) {
     throw std::invalid_argument(
-        "usage: raft_groups groups workers total/each/hot interval_ms [fault] [--append-workers count]");
+        "usage: raft_groups groups workers total/each/hot interval_ms [fault|--spread] [--append-workers count]");
   }
 
   const std::string_view mode = argv[3];
@@ -473,13 +487,14 @@ int main(int argc, char** argv) try {
   }
 
   const auto count = Number(argv[1], kSlots);
-  const std::string_view fault = argc == 6 ? argv[5] : "";
-  if (argc == 6 && (fault.empty() || count != 1 || mode != "total")) {
+  const bool spread = argc == 6 && std::string_view(argv[5]) == "--spread";
+  const std::string_view fault = argc == 6 && !spread ? argv[5] : "";
+  if (argc == 6 && !spread && (fault.empty() || count != 1 || mode != "total")) {
     throw std::invalid_argument("use one measured district and total mode with a neighbor");
   }
 
   const Workers workers{.replicas = Number(argv[2], kSlots), .appends = appends};
-  Run(count, workers, mode, std::chrono::milliseconds(Number(argv[4], 1000)), fault);
+  Run(count, workers, mode, std::chrono::milliseconds(Number(argv[4], 1000)), fault, spread);
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';
