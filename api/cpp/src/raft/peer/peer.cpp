@@ -743,8 +743,12 @@ Result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now, con
 }
 
 Result quorumkit_raft_peer_snapshot(quorumkit_raft_peer* peer, uint64_t now, quorumkit_raft_bytes state) {
-  if (!Valid(state, raft::peer::kSnapshotState)) {
+  static_assert(QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES == raft::peer::kSnapshotState);
+  if (!peer || (state.size && !state.data)) {
     return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+  if (state.size > raft::peer::kSnapshotState) {
+    return QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE;
   }
 
   return Run(peer, now, [&] { return peer->endpoint.SaveSnapshot(now, Borrow(state)); });

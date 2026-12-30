@@ -60,6 +60,42 @@ class TestPeer:
         self.now = peer.status.deadline_ms
         peer.tick()
 
+    def test_snapshot_state_sizes(self) -> None:
+        limit = 64 * 1024 * 1024
+        total = 0
+
+        def charge(entry: raft.Entry) -> None:
+            nonlocal total
+            assert entry.data == b"1"
+            total += 1
+
+        def restore(entry: raft.Entry) -> None:
+            nonlocal total
+            assert entry.position.index == 4 and len(entry.data) == limit
+            assert entry.data.count(b"\x03") == limit
+            total = 3
+
+        with self.peer(bootstrap=["a"], apply=charge, restore=restore) as a:
+            self.advance(a)
+            term = a.status.term
+            for size in (0, 1, limit - 1, limit):
+                a.snapshot(bytes([total]) * size)
+                a.propose(term, b"1")
+
+            for size in (limit + 1, 68 * 1024 * 1024):
+                message = f"Snapshot state: {size} bytes, limit {limit}"
+                with pytest.raises(ValueError, match=message):
+                    a.snapshot(bytes([total]) * size)
+                assert total == 4 and a.status.applied == 5
+            last = a.propose(term, b"1")
+            assert total == 5 and last.index == 6
+
+        total = 0
+        with self.peer(apply=charge, restore=restore) as reopened:
+            assert total == 3
+            self.advance(reopened)
+            assert total == 5 and reopened.progress.last_update == last
+
     def test_directory_owner_and_snapshot(self) -> None:
         images: list[raft.Entry] = []
         with self.peer(bootstrap=["a"], restore=images.append) as a:

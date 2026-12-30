@@ -347,8 +347,14 @@ impl Handle {
     }
 
     pub fn snapshot(&mut self, now: u64, state: &[u8]) -> Result<(), PeerError> {
+        const SNAPSHOT_TOO_LARGE: c_int = 14;
         // SAFETY: The exclusive voter borrows the state only for this call.
-        check(unsafe { quorumkit_raft_peer_snapshot(self.0.as_ptr(), now, Bytes::borrow(state)) })
+        let result =
+            unsafe { quorumkit_raft_peer_snapshot(self.0.as_ptr(), now, Bytes::borrow(state)) };
+        if result == SNAPSHOT_TOO_LARGE {
+            return Err(PeerError::SnapshotTooLarge(state.len()));
+        }
+        check(result)
     }
 
     pub fn deliver(&mut self, now: u64, sender: &str, packet: &[u8]) -> Result<(), PeerError> {
