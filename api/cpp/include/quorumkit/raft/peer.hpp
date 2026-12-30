@@ -38,6 +38,11 @@ class Peer final {
     std::function<void(AppliedData)> restore = {};
   };
 
+  struct ApplicationProgress {
+    std::string group;
+    std::optional<LogPosition> last_update;
+  };
+
   struct Status {
     uint64_t term;
     uint64_t committed;
@@ -166,6 +171,14 @@ class Peer final {
 
   Peer(const Peer&) = delete;
   Peer& operator=(const Peer&) = delete;
+
+  // For failure reports, even after the voter stops. Only commands and
+  // snapshots with a successful callback on this open count. Later entries
+  // can still commit. Reopen with a fresh application before reading again.
+  [[nodiscard]] ApplicationProgress Progress() const {
+    CheckOwner();
+    return progress_;
+  }
 
   // Inspect local progress. A follower can lag behind the leader.
   [[nodiscard]] Status GetStatus() const {
@@ -374,7 +387,7 @@ class Peer final {
   enum class Start { kBootstrap, kLearner, kReopen };
 
   Peer(Options options, Start start, const std::vector<std::string>& voters, uint64_t now_ms)
-      : apply_(std::move(options.apply)), restore_(std::move(options.restore)) {
+      : progress_{options.group, {}}, apply_(std::move(options.apply)), restore_(std::move(options.restore)) {
     const auto path = options.directory.string();
     if (!apply_ || path.empty() || path.find('\0') != std::string::npos) {
       throw std::invalid_argument("Provide a Raft directory and an apply callback");
@@ -466,15 +479,19 @@ class Peer final {
     return bytes.size ? std::string(reinterpret_cast<const char*>(bytes.data), bytes.size) : std::string();
   }
 
-  quorumkit_raft_peer* Handle() const {
+  void CheckOwner() const {
     if (owner_ != std::this_thread::get_id()) {
       throw std::logic_error("Use the Raft voter on its opening thread");
     }
-    if (!handle_) {
-      throw Stopped();
-    }
     if (draining_) {
       throw std::logic_error("Finish applying the Raft entry first");
+    }
+  }
+
+  quorumkit_raft_peer* Handle() const {
+    CheckOwner();
+    if (!handle_) {
+      throw Stopped();
     }
 
     return handle_.get();
@@ -523,6 +540,7 @@ class Peer final {
       }
     } catch (...) {
       handle_.reset();
+      draining_ = false;
       throw;
     }
   }
@@ -541,9 +559,14 @@ class Peer final {
     } else {
       throw std::runtime_error("Cannot restore the Raft voter snapshot");
     }
+
+    // Keep the previous position if the callback throws. The native
+    // handle is released before the application catches the exception.
+    progress_.last_update = LogPosition{effect.position.term, effect.position.index};
   }
 
   const std::thread::id owner_ = std::this_thread::get_id();
+  ApplicationProgress progress_;
   std::function<void(AppliedData)> apply_;
   std::function<void(AppliedData)> restore_;
   Owner handle_{nullptr, quorumkit_raft_peer_close};

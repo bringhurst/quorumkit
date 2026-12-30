@@ -61,6 +61,7 @@ void One(const std::filesystem::path& path) {
     const auto now = a.GetStatus().deadline_ms;
     std::thread other([&] {
       Refuses<std::logic_error>([&] { a.Tick(now); });
+      Refuses<std::logic_error>([&] { (void)a.Progress(); });
       Refuses<std::logic_error>([&] { (void)a.TakeRequests(); });
       Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
     });
@@ -90,6 +91,7 @@ void One(const std::filesystem::path& path) {
 
   auto recovered = Peer::Reopen(options);
   assert(recovered.GetStatus().applied == 3 && sign == kEdit);
+  assert(recovered.Progress().last_update.value().index == 3);
 }
 
 Peer::Request ToB(Peer& a, uint64_t now) {
@@ -166,6 +168,7 @@ void Three(const std::filesystem::path& path) {
 
   auto b = Peer::Reopen(follower, now);
   Refuses<BrokenSign>([&] { (void)b.Receive("a", commit.data, next); });
+  assert(b.Progress().group == "registry" && !b.Progress().last_update);
   Refuses<Peer::Stopped>([&] { (void)b.HasApplied(*correction); });
   Refuses<Peer::Stopped>([&] { (void)b.TakeRequests(); });
   Refuses<Peer::Stopped>([&] { b.Tick(next); });
@@ -408,10 +411,14 @@ void FailedSave(const std::filesystem::path& path) {
   auto a = Peer::Create({"registry", "a", path, update, update}, {"a"}, 0);
   const auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
-  assert(a.Propose(a.GetStatus().term, kEdit, now).index == 2);
+  const auto edit = a.Propose(a.GetStatus().term, kEdit, now);
+  assert(edit.index == 2);
 
   assert(std::filesystem::create_directory(path / "quorumkit" / "image"));
   Refuses<Peer::Stopped>([&] { a.Snapshot(kEdit, now); });
+  const auto progress = a.Progress();
+  assert(progress.group == "registry" && progress.last_update);
+  assert(progress.last_update->term == edit.term && progress.last_update->index == edit.index);
   Refuses<Peer::Stopped>([&] { (void)a.GetStatus(); });
   Refuses<Peer::Stopped>([&] { (void)a.TakeRequests(); });
 }
@@ -427,10 +434,21 @@ void Reentry(const std::filesystem::path& path) {
     Refuses<std::logic_error>([&] { a.Tick(now); });
     Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
     Refuses<std::logic_error>([&] { (void)a.ReadMembership(1, now); });
+    Refuses<std::logic_error>([&] { (void)a.Progress(); });
   };
   assert(a.Propose(a.GetStatus().term, kEdit, now).index == 2);
   Refuses<std::logic_error>([&] { a.Snapshot(kEdit, now); });
   assert(a.GetStatus().applied == 2);
+
+  // The exception still belongs to the application. Only the first
+  // callback returned, even though both proposals committed.
+  struct BrokenSign {};
+  nested = [] { throw BrokenSign{}; };
+  const auto term = a.GetStatus().term;
+  Refuses<BrokenSign>([&] { (void)a.Propose(term, "Shirley", now); });
+  const auto progress = a.Progress();
+  assert(progress.group == "registry" && progress.last_update);
+  assert(progress.last_update->index == 2 && progress.last_update->term == term);
 }
 
 }  // namespace
