@@ -1,5 +1,6 @@
 #include "callback_voter.hpp"
 #include "first_voter.hpp"
+#include "learner_term.hpp"
 #include "stock_fixture.hpp"
 
 namespace stock_test {
@@ -468,6 +469,18 @@ int main(int argc, char** argv) {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
+
+    if (argc == 2 && std::string_view(argv[1]) == "learner-term") {
+      TempDirectory root;
+      StockServer north, south;
+      const int result = compat::test::LearnerTerm{}.Run(root.Path(), north.Peer(), south.Peer());
+
+      // Stock braft queues the catch-up callback before updating the
+      // term. If that callback takes the node lock first, it reports
+      // ECATCHUP. If step_down takes it first, it reports EPERM.
+      Require(result == braft::ECATCHUP || result == EPERM, "unexpected learner failure");
+      return 0;
+    }
 
     if (argc == 5 && std::string_view(argv[1]) == "callback-voter") {
       const braft::PeerId peer(argv[3]);
