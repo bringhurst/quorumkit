@@ -39,7 +39,7 @@ on its own host.
 
 ## Connect a voter over TLS
 
-Build the SDK with both `QUORUMKIT_BUILD_BRAFT_COMPAT=ON` and
+Build the SDK with both `QUORUMKIT_BUILD_RAFT_PEER=ON` and
 `QUORUMKIT_BUILD_TRANSPORT=ON`. [Enroll each peer](../how-to/build-and-test.md#connect-two-peers-over-tls)
 under its Raft name. Keep the keys separate from the log. The roster
 says which peer owns a key. Raft decides who can vote.

@@ -53,6 +53,20 @@ target_link_libraries(quorumkit_braft_packets
 )
 protobuf_generate(TARGET quorumkit_braft_packets APPEND_PATH)
 
+# Both hosts need the codecs. Only the braft adapter exports their headers
+# and archives. The installed live voter links the codecs privately.
+set(braft_codecs quorumkit_braft_meta quorumkit_braft_log quorumkit_braft_append quorumkit_braft_snapshot)
+foreach(target IN LISTS braft_codecs)
+  target_include_directories(${target} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  )
+endforeach()
+
+if(NOT QUORUMKIT_BUILD_BRAFT_COMPAT)
+  return()
+endif()
+
 add_library(quorumkit_braft_follower STATIC
   driver.cpp follower_append.cpp follower_receiver.cpp follower_transfer.cpp follower_vote.cpp
   install_snapshot.cpp message.cpp peer_id.cpp
@@ -72,20 +86,12 @@ if(QUORUMKIT_BUILD_BRAFT_MERGED_META)
   target_link_libraries(quorumkit_braft_follower PRIVATE leveldb::leveldb)
 endif()
 
-set(braft_targets quorumkit_braft_meta quorumkit_braft_log quorumkit_braft_append
-                  quorumkit_braft_snapshot quorumkit_braft_follower)
-foreach(target IN LISTS braft_targets)
-  target_include_directories(${target} PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-  )
-endforeach()
-
 add_library(QuorumKit::Braft ALIAS quorumkit_braft_follower)
 set_target_properties(quorumkit_braft_follower PROPERTIES EXPORT_NAME Braft)
 
 if(QUORUMKIT_INSTALL)
-  install(TARGETS ${braft_targets} EXPORT QuorumKitBraftTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(TARGETS ${braft_codecs} quorumkit_braft_follower
+    EXPORT QuorumKitBraftTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
   install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     PATTERN "cli_client.hpp" EXCLUDE
     PATTERN "live_replica.hpp" EXCLUDE

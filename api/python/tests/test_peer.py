@@ -463,5 +463,5 @@ class TestPeer:
 
 @pytest.mark.skipif(LIVE, reason="SDK includes live voters")
 def test_missing_library() -> None:
-    with pytest.raises(ImportError, match="QUORUMKIT_BUILD_BRAFT"):
+    with pytest.raises(ImportError, match="QUORUMKIT_BUILD_RAFT_PEER=ON"):
         raft.Peer("registry", "a", "unused", apply=print)
