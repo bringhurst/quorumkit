@@ -63,6 +63,7 @@ so compare times across rows using the numbers.
   The raw results give the time and bytes to reopen B separately.
 - **PaxosMissing** times a complete retry pass. C missed the given
   number of decisions in the middle of the log. [Which slots does A send?](./paxos/takeover.md#does-c-need-every-correction-again)
+  [Measure the cost per missing slot](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#where-did-the-retry-spend-its-time).
 - **PaxosTakeover** starts a fresh ballot at an empty peer. Stop when
   the new leader has saved the recovered votes and can send accepts.
   [Each log](./paxos/takeover.md) has three peers and 64-byte commands.
