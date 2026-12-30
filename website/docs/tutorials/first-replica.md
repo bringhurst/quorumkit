@@ -9,12 +9,13 @@ import StopVoters from '@site/src/components/StopVoters.mdx'
 
 # C++: Correct a Registry entry with Raft
 
-Dave inspected goose 1042. His name went in the box marked “Goose.”
-Alice has the right name, Steve, and one computer on which to fix the
-National Goose Registry.
+Dave inspected a goose named Steve. On file 1042, the National Goose
+Registry lists Dave in the box marked “Goose.” Alice needs to change
+that name to Steve.
 
-Before A can take her correction it needs to elect a leader.
-A is the entire electorate.
+The north office runs the Registry on a single computer called A.
+Only the Raft leader can accept Alice’s correction. A is the only
+voter, so it wins the election by voting for itself.
 
 ## Getting started
 
