@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from voters import PEERS, enroll, run
 
 
-async def main(sdk: Path, consumer: Path) -> None:
+async def trios(sdk: Path, consumer: Path) -> None:
     voters = {
         "C": [str(consumer / "vote/peer_c")],
         "C++": [str(consumer / "raft_cpp/peer_cpp")],
@@ -39,7 +39,3 @@ async def main(sdk: Path, consumer: Path) -> None:
             assert names == {peer: f"{peer}: Steve" for peer in PEERS}, names
             for peer in PEERS:
                 assert (root / f"log-{peer}/quorumkit/identity.v1").is_file()
-
-
-if __name__ == "__main__":
-    asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2])))
