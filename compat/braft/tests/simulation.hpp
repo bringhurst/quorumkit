@@ -45,6 +45,36 @@ inline void Check(std::error_code ec, const char* what) {
 
 using History = raft::test::RegisterHistory;
 
+// A held event owns its packet or stage. Arming a gate spends no random
+// draws. Releasing it consumes the event before running any callbacks.
+class Hold {
+ public:
+  void Arm(std::size_t peer) {
+    Check(!pending(), "previous event still held");
+    peer_ = peer;
+  }
+
+  bool Matches(std::size_t peer) const { return peer_ == peer; }
+  bool ready() const { return static_cast<bool>(event_); }
+  bool pending() const { return peer_ || ready(); }
+
+  void Capture(std::size_t peer, std::function<void()> event) {
+    Check(Matches(peer) && !ready(), "unexpected held event");
+    peer_.reset();
+    event_ = std::move(event);
+  }
+
+  void Release() {
+    Check(ready(), "missing held event");
+    auto event = std::exchange(event_, {});
+    event();
+  }
+
+ private:
+  std::optional<std::size_t> peer_;
+  std::function<void()> event_;
+};
+
 class Cluster {
  public:
   Cluster(uint32_t seed, std::vector<std::string>& trace, bool interrupt_cut, bool pipeline, bool disjoint)
@@ -62,7 +92,8 @@ class Cluster {
   }
 
   ~Cluster() {
-    held_snapshot_ = {};
+    completion_ = {};
+    install_reply_ = {};
     events_.clear();
     for (auto& node : nodes_) {
       node.driver.reset();
@@ -76,7 +107,7 @@ class Cluster {
   void RunDisjointVoterHandoff();
   void RunCompetingVoterChanges();
   void RunClientHistory();
-  void RunSnapshotCatchUp();
+  void RunSnapshotCatchUp(bool restart_before_reply);
   void RunFaults();
 
  private:
@@ -766,7 +797,7 @@ class Cluster {
     Check(ec, "stage snapshot files");
     Check(static_cast<bool>(stage), "missing staged snapshot");
     Trace(i, "stage snapshot at " + std::to_string(task->expected.index));
-    const bool hold = std::exchange(hold_next_snapshot_, false);
+    const bool hold = completion_.Matches(i);
     auto finish = [this, i, generation = node.generation, id = task->id, stage = std::move(stage), send_reply, hold] {
       auto& node = nodes_[i];
       if (!node.driver || node.generation != generation) {
@@ -784,16 +815,22 @@ class Cluster {
       Check(static_cast<uint64_t>(result.term) == View(i).status.hard_state.term, "snapshot reply used the old term");
       Trace(i, result.success ? "accept completed snapshot" : "reject old snapshot completion");
       Send(i);
+      if (result.success && install_reply_.Matches(i)) {
+        Trace(i, "hold install reply at " + std::to_string(View(i).snapshot.index));
+        install_reply_.Capture(i, [send_reply, reply = std::move(reply)]() mutable { send_reply(std::move(reply)); });
+        return;
+      }
       send_reply(std::move(reply));
     };
     if (hold) {
-      held_snapshot_ = std::move(finish);
+      completion_.Capture(i, std::move(finish));
       return;
     }
 
-    if (held_snapshot_) {
-      auto old = std::exchange(held_snapshot_, {});
-      old();
+    // The next offer has already claimed this learner. A delayed
+    // completion must check the old ticket against the new one.
+    if (completion_.ready()) {
+      completion_.Release();
     }
 
     events_.emplace(now_ + Delay(), std::move(finish));
@@ -921,8 +958,8 @@ class Cluster {
   raft::TimeMs now_ = 0;
   uint64_t rpc_id_ = 0;
   int64_t reader_id_ = 0;
-  bool hold_next_snapshot_ = false;
-  std::function<void()> held_snapshot_;
+  Hold completion_;
+  Hold install_reply_;
   std::filesystem::path root_;
 };
 

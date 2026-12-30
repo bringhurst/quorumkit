@@ -33,6 +33,35 @@ download finally completes, it mustn't displace the new one. The
 learner restores the new image once, joins the group, reopens, and
 applies another write.
 
+## Which reply survives D's restart?
+
+Stop learner D after it saves the new image and before the reply
+reaches the sender. D restarts with a fresh application. How many
+times will it load the same image?
+
+```sh
+./build/quorumkit_driver_simulation 42 --held-reply --pipeline --trace
+```
+
+Look for these events in the trace. The first column counts virtual
+milliseconds. Events with the same time run in the order shown.
+
+```text
+483 d reject old snapshot completion
+488 d restore snapshot at 5
+488 d hold install reply at 5
+488 d restore snapshot at 5
+488 d open generation 2
+488 d release install reply at 5
+518 d restore snapshot at 5
+518 d open generation 3
+```
+
+D rejects the old download at 483. It activates the newer cut once on
+each open. The reply was already on its way when D stopped. The sender
+still has the original call, so it can count that reply. After the
+voter change D reopens a second time and applies the next write.
+
 ## Pick your disaster
 
 Keep the seed and replace `--snapshot` with one of the flags below.
