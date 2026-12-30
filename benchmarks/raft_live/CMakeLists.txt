@@ -35,6 +35,9 @@ if(BUILD_TESTING)
   check_districts(each 32 32 32)
   check_districts(hot 31 0 1)
 
+  add_test(NAME raft_groups_appends COMMAND raft_groups 4 1 each 25 --append-workers 2)
+  set_tests_properties(raft_groups_appends PROPERTIES LABELS live TIMEOUT 45)
+
   add_test(NAME raft_neighbor_frozen COMMAND raft_groups 1 1 total 25 frozen)
   set_tests_properties(raft_neighbor_frozen PROPERTIES LABELS live TIMEOUT 45)
 
