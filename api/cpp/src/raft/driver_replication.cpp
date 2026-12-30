@@ -294,6 +294,7 @@ std::error_code Driver::PrepareAppend(TimeMs now, protocol::AppendRequest reques
   // the store open until the write finishes. The driver keeps the plan.
   AppendWrite job;
   job.ticket_ = std::make_shared<const AppendWrite::Ticket>();
+  job.needs_storage_ = plan->writes.vote || plan->writes.skip != request.entries.size();
   job.run_ = [store = replica_->PinStorage(), writes = plan->writes, entries = std::move(request.entries)] {
     return writes.Run(*store, EntryViews(entries.View()));
   };
