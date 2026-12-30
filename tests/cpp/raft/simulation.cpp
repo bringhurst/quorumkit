@@ -8,6 +8,8 @@
 #include <thread>
 #include <utility>
 
+#include "quorumkit/raft/timeline.h"
+
 namespace {
 
 using namespace std::chrono_literals;
@@ -64,6 +66,7 @@ void LateReply() {
   // The packet is still on the wire at the deadline. The next call can
   // apply both commands. Match its result by position, even on one voter.
   Expect<Group::OutcomeUnknown>([&] { (void)registry.Submit(leader, "Steve", 1ms); });
+  assert(registry.PacketsInFlight() > 0);
   assert(registry.Submit(leader, "").result == "Steve");
   assert(registry.ReadWithQuorum(leader).empty());
 }
@@ -81,6 +84,27 @@ void Reentry() {
   const auto leader = registry.WaitForLeader();
   assert(!registry.Submit(leader, "Steve").result);
   assert(registry.ReadWithQuorum(leader));
+}
+
+void ClockOwner() {
+  quorumkit_raft_timeline* clock;
+  assert(quorumkit_raft_timeline_open(0, &clock) == QUORUMKIT_RAFT_SIM_OK);
+  uint64_t ticket;
+  assert(quorumkit_raft_timeline_schedule(clock, 10, &ticket) == QUORUMKIT_RAFT_SIM_OK);
+
+  // Another thread cannot take the timer or advance the owner's time.
+  // Once the owner is done, a cleanup thread can free the clock.
+  quorumkit_raft_event event{};
+  std::thread other([&] {
+    assert(quorumkit_raft_timeline_next(clock, 20, &event) == QUORUMKIT_RAFT_SIM_INVALID);
+    assert(event.ticket == 0);
+  });
+  other.join();
+
+  assert(quorumkit_raft_timeline_next(clock, 10, &event) == QUORUMKIT_RAFT_SIM_OK);
+  assert(event.ticket == ticket && !event.dropped);
+  std::thread cleanup([&] { quorumkit_raft_timeline_close(clock); });
+  cleanup.join();
 }
 
 void ApplicationFailure() {
@@ -105,5 +129,6 @@ int main() {
 
   LateReply();
   Reentry();
+  ClockOwner();
   ApplicationFailure();
 }

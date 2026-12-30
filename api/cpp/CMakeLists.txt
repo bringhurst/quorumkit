@@ -154,6 +154,7 @@ add_library(QuorumKit::AbdSimulation ALIAS quorumkit_abd_simulation)
 add_library(quorumkit_raft_simulation SHARED
   src/raft/simulation/schedule.cpp
   src/raft/simulation/simulation.cpp
+  src/raft/simulation/timeline.cpp
 )
 set_target_properties(quorumkit_raft_simulation PROPERTIES EXPORT_NAME RaftSimulation)
 target_compile_features(quorumkit_raft_simulation INTERFACE cxx_std_20)

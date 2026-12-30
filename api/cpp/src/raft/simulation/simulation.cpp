@@ -105,6 +105,15 @@ quorumkit_raft_sim_status quorumkit_raft_sim_next(quorumkit_raft_simulation* sim
   return QUORUMKIT_RAFT_SIM_OK;
 }
 
+quorumkit_raft_sim_status quorumkit_raft_sim_in_flight(quorumkit_raft_simulation* sim, uint64_t* packets) {
+  return Run(sim, [&](const Schedule& schedule) {
+    if (!packets) return QUORUMKIT_RAFT_SIM_INVALID;
+
+    *packets = schedule.InFlight();
+    return QUORUMKIT_RAFT_SIM_OK;
+  });
+}
+
 quorumkit_raft_sim_status quorumkit_raft_sim_voter(quorumkit_raft_simulation* sim, uint64_t id,
                                                    quorumkit_raft_sim_peer* out) {
   return Run(sim, [&](Schedule& schedule) {

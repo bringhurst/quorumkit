@@ -64,6 +64,11 @@ set_target_properties(installed_raft_simulation PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_raft_simulation PRIVATE QuorumKit::RaftSimulation)
 add_test(NAME installed_raft_simulation COMMAND installed_raft_simulation)
 
+add_executable(installed_raft_timeline ../c/raft/timeline.c)
+set_target_properties(installed_raft_timeline PROPERTIES C_STANDARD 11)
+target_link_libraries(installed_raft_timeline PRIVATE QuorumKit::RaftSimulation)
+add_test(NAME installed_raft_timeline COMMAND installed_raft_timeline)
+
 add_executable(installed_raft_simulation_cpp ../cpp/raft/simulation.cpp)
 target_link_libraries(installed_raft_simulation_cpp PRIVATE QuorumKit::RaftSimulation Threads::Threads)
 add_test(NAME installed_raft_simulation_cpp COMMAND installed_raft_simulation_cpp)
@@ -166,7 +171,8 @@ set(installed_tests vote correction_c correction_cpp installed_c
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
     installed_paxos_rollback installed_takeover installed_core
-    installed_abd_simulation installed_abd_simulation_cpp installed_raft_simulation installed_raft_simulation_cpp)
+    installed_abd_simulation installed_abd_simulation_cpp installed_raft_simulation installed_raft_simulation_cpp
+    installed_raft_timeline)
 
 if(TEST_SWIM OR TARGET QuorumKit::SwimC)
   add_executable(installed_swim_c ../c/swim/detector.c)

@@ -62,7 +62,6 @@ struct quorumkit_abd_simulation {
   std::vector<Door> doors;
   quorumkit::simulation::Network<Delivery> network;
   size_t queued = 0;
-  uint64_t now = 0;
   bool stopped = false;
 
   quorumkit_abd_simulation(size_t size, std::optional<Peer> writer, std::string initial, uint64_t seed)
@@ -96,31 +95,27 @@ struct quorumkit_abd_simulation {
     for (auto& packet : step.outgoing) {
       if (queued + packet.bytes.size() <= 64 * 1024 * 1024) {
         queued += packet.bytes.size();
-        network.Send(now, {peer, std::move(packet)});
+        network.Send({peer, std::move(packet)});
       }
     }
   }
 
   bool Wait(Peer peer, uint64_t timeout) {
-    if (now >= UINT64_MAX - timeout) {
+    if (network.Now() >= UINT64_MAX - timeout) {
       throw std::overflow_error("Simulation clock exhausted");
     }
 
-    const auto end = now + timeout;
+    const auto end = network.Now() + timeout;
     auto& caller = doors[peer];
     bool retried = false;
     while (!caller.answer) {
-      if (network.Next() == UINT64_MAX && !retried) {
+      if (network.Empty() && !retried) {
         Record(peer, caller.driver->Retry());
         retried = true;
       }
 
-      if (network.Next() > end) {
-        now = end;
-        return false;
-      }
+      if (!network.Advance(end)) return false;
 
-      now = network.Next();
       auto [sender, packet] = network.Take();
       queued -= packet.bytes.size();
       if (auto& target = doors.at(packet.to).driver) {
