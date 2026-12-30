@@ -1,5 +1,7 @@
 @PACKAGE_INIT@
 
+# A dependency can change PACKAGE_PREFIX_DIR in CMake before 3.30.
+set(_quorumkit_headers "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@/quorumkit/braft-proto")
 include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitTargets.cmake")
 
 if("Braft" IN_LIST QuorumKit_FIND_COMPONENTS OR "BraftRpc" IN_LIST QuorumKit_FIND_COMPONENTS OR
@@ -42,14 +44,18 @@ if("BraftNode" IN_LIST QuorumKit_FIND_COMPONENTS AND QuorumKit_BraftRpc_FOUND AN
     find_package(gflags CONFIG QUIET)
   endif()
 
-  find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h)
+  if(NOT @QUORUMKIT_BUNDLE_BRAFT_HEADERS@)
+    find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h)
+    set(_quorumkit_headers "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
+  endif()
+
   set(headers_match FALSE)
-  if(QUORUMKIT_STOCK_BRAFT_INCLUDE)
+  if(_quorumkit_headers)
     set(header_names "@QUORUMKIT_BRAFT_HEADER_NAMES@")
     set(header_hashes "@QUORUMKIT_BRAFT_HEADER_HASHES@")
     set(headers_match TRUE)
     foreach(header expected IN ZIP_LISTS header_names header_hashes)
-      set(header_path "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/${header}")
+      set(header_path "${_quorumkit_headers}/braft/${header}")
       if(NOT EXISTS "${header_path}")
         set(headers_match FALSE)
         break()
@@ -67,16 +73,19 @@ if("BraftNode" IN_LIST QuorumKit_FIND_COMPONENTS AND QuorumKit_BraftRpc_FOUND AN
     if(NOT TARGET QuorumKit::BraftHeaders)
       add_library(QuorumKit::BraftHeaders INTERFACE IMPORTED)
       set_target_properties(QuorumKit::BraftHeaders PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
+        INTERFACE_INCLUDE_DIRECTORIES "${_quorumkit_headers}")
     endif()
 
     include("${CMAKE_CURRENT_LIST_DIR}/QuorumKitBraftNodeTargets.cmake")
     set(QuorumKit_BraftNode_FOUND TRUE)
   elseif(QuorumKit_FIND_REQUIRED_BraftNode AND headers_match)
     set(QuorumKit_NOT_FOUND_MESSAGE "BraftNode requires the gflags package used to build it.")
+  elseif(QuorumKit_FIND_REQUIRED_BraftNode AND @QUORUMKIT_BUNDLE_BRAFT_HEADERS@)
+    set(QuorumKit_NOT_FOUND_MESSAGE "The bundled braft headers are missing or have changed. Reinstall QuorumKit.")
   elseif(QuorumKit_FIND_REQUIRED_BraftNode)
     set(QuorumKit_NOT_FOUND_MESSAGE "BraftNode requires the braft headers used to build it. Set QUORUMKIT_STOCK_BRAFT_INCLUDE.")
   endif()
 endif()
 
+unset(_quorumkit_headers)
 check_required_components(QuorumKit)
