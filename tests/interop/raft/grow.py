@@ -76,7 +76,7 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
     check_store(root, "a", entries)
 
 
-async def main(sdk: Path) -> None:
+async def rotations(sdk: Path) -> None:
     commands = {
         "C": ["./native/resize_c"],
         "C++": ["./native/resize_cpp"],
@@ -105,7 +105,3 @@ async def main(sdk: Path) -> None:
                 await resize(root, programs)
 
         languages = languages[1:] + languages[:1]
-
-
-if __name__ == "__main__":
-    asyncio.run(main(Path(sys.argv[1])))

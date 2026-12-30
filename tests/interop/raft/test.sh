@@ -21,11 +21,13 @@ awk '/^```java$/ { print_code = (++example == 2); next }
      print_code' website/docs/java/correction.md > "${work}/RegistryPeer.java"
 javac -proc:none -cp "${sdk}/quorumkit-all.jar" "${work}/RegistryPeer.java"
 
-UV_PROJECT_ENVIRONMENT="${work}/env" uv sync --locked --no-dev --group test --no-install-workspace
+project=${PWD}
+export UV_PROJECT_ENVIRONMENT="${work}/env"
+uv sync --locked --no-dev --group test --no-install-workspace
 uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
-cp api/python/examples/peer.py tests/interop/raft/{grow,mixed,records,resize,voters,test_fee_replay}.py "${work}"
+cp api/python/examples/peer.py tests/interop/raft/{grow,installed,mixed,records,resize,voters,test_fee_replay}.py "${work}"
 cp tests/interop/raft/fees.case "${work}"
 
 export LIBRARY_PATH="${sdk}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
@@ -61,10 +63,7 @@ cargo build --offline --manifest-path resize/Cargo.toml
 java --enable-native-access=ALL-UNNAMED -Djava.library.path="${sdk}/lib" \
   -cp ".:${sdk}/quorumkit-all.jar" org.quorumkit.raft.FeeReplay java.events
 
-for trace in c.events cpp.events java.events rust.events; do
-  diff -u fees.case "${trace}"
-done
-"${python}" -I -Werror -m pytest -q test_fee_replay.py
-
-"${python}" -Es -Werror mixed.py "${sdk}" "${consumer}"
-"${python}" -Es -Werror grow.py "${sdk}"
+# Keep the installed wheel and give pytest only the copied clients and recordings.
+export QUORUMKIT_CONSUMER="${consumer}"
+uv run --locked --no-sync --project "${project}" python -I -Werror -m pytest -qs \
+  test_fee_replay.py installed.py
