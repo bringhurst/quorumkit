@@ -85,8 +85,14 @@ void Reopen(const fs::path& path) {
 }  // namespace
 }  // namespace quorumkit::raft::peer
 
-int main() {
+int main(int argc, char** argv) {
   using namespace quorumkit::raft::peer;
+  if (argc == 2) {
+    // Leave the closed disk for the read-only command-line client.
+    TwoImages(argv[1]);
+    return 0;
+  }
+  assert(argc == 1);
   TwoImages({});
   auto path = (std::filesystem::temp_directory_path() / "quorumkit-session.XXXXXX").string();
   assert(mkdtemp(path.data()));
