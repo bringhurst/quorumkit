@@ -6,7 +6,7 @@ import org.jspecify.annotations.NullMarked;
 /// One peer in a Raft group. Live replicas accept concurrent calls from platform and virtual
 /// threads. Use try-with-resources to release the store and transport registration.
 ///
-/// When the next read goes to a nearby follower, pass along the write receipt:
+/// When the next read goes to a nearby follower, pass along the position of the write:
 ///
 /// ```
 /// var alice = leader.submitWithPosition("Steve");
@@ -54,12 +54,12 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.local();
   }
 
-  /// Wait for local application through the receipt, including recovery from a snapshot.
+  /// Wait for local application through the given entry, including recovery from a snapshot.
   ///
-  /// @param position receipt from a command or voter change in this group
+  /// @param position confirmed position from a command or voter change in this group
   /// @param timeout time to wait for the local applied index to catch up
   /// @return local state through that entry and possibly later commands
-  /// @throws IllegalArgumentException if the receipt names another group
+  /// @throws IllegalArgumentException if the group or term conflicts with the local history
   /// @throws RequestTimeoutException if the peer falls short of the index at the deadline
   /// @throws InterruptedException if interrupted while waiting for the peer
   public S readAtLeast(CommitPosition position, Duration timeout) throws InterruptedException {

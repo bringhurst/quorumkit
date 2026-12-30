@@ -28,7 +28,8 @@ enum class Op : int {
   Voters,
   Transfer,
   Restart,
-  ReadMembership
+  ReadMembership,
+  CheckApplied
 };
 
 class Bridge final : public quorumkit::java::Handle {
@@ -137,6 +138,13 @@ class Bridge final : public quorumkit::java::Handle {
         }
 
         return error;
+      }
+      case Op::CheckApplied: {
+        const auto group = input.Bytes();
+        const auto position = input.Position();
+        input.End();
+
+        return driver.CheckApplied(group, position);
       }
       case Op::CheckRead:
       case Op::CancelRead: {

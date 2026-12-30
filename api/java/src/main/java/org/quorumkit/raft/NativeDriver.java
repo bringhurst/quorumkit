@@ -29,7 +29,8 @@ final class NativeDriver implements AutoCloseable {
     VOTERS(9),
     TRANSFER(10),
     RESTART(11),
-    READ_MEMBERSHIP(12);
+    READ_MEMBERSHIP(12),
+    CHECK_APPLIED(13);
 
     final int code;
 
