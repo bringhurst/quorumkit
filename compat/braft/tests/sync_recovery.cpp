@@ -300,6 +300,52 @@ void RecoverAcrossReads(std::size_t left) {
   std::filesystem::remove_all(directory);
 }
 
+void ReadCurrentSegment() {
+  const auto directory = TempDirectory();
+  const auto file = directory / "log_inprogress_00000000000000000001";
+  const auto previous = directory / "previous";
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, {}, ec);
+  const compat::LogRecord entries[] = {{1, compat::EntryType::kData, "Dave"}, {2, compat::EntryType::kData, "Steve"}};
+  assert(log && !ec && !log->ReplaceSuffix(0, entries));
+
+  // Simulate losing the name after the first read. The descriptor can
+  // still read Steve. A missing segment must stop the replay.
+  compat::StoredLogRecord record;
+  assert(!log->Read(1, record) && record.payload == "Dave");
+  std::filesystem::rename(file, previous);
+  assert(log->Read(2, record) == std::errc::no_such_file_or_directory);
+  assert(record.payload == "Dave");
+  std::filesystem::rename(previous, file);
+
+  // Repeat with a damaged replacement under the original name. Then
+  // damage the same inode in place. Both reads must check the checksum.
+  assert(!log->Read(1, record));
+  std::filesystem::rename(file, previous);
+  std::filesystem::copy_file(previous, file);
+  const auto damage = [&] {
+    std::fstream out(file, std::ios::in | std::ios::out | std::ios::binary);
+    out.seekp(-1, std::ios::end).put('X');
+    out.close();
+    assert(out);
+  };
+  damage();
+  assert(log->Read(2, record) == std::errc::illegal_byte_sequence);
+  std::filesystem::rename(previous, file);
+  assert(!log->Read(1, record));
+  damage();
+  assert(log->Read(2, record) == std::errc::illegal_byte_sequence);
+
+  // Replacing the suffix under the directory lock must also drop the
+  // current reader. Reuse its next index for a different command.
+  assert(!log->Read(1, record));
+  const compat::LogRecord replacement{3, compat::EntryType::kData, "Shirley"};
+  assert(!log->ReplaceSuffix(1, {&replacement, 1}));
+  assert(!log->Read(2, record) && record.payload == "Shirley" && record.term == 3);
+  log.reset();
+  std::filesystem::remove_all(directory);
+}
+
 void RecoverAfterInterruptedSegmentCut() {
   const auto directory = TempDirectory();
   const auto log_path = directory / "log";
@@ -1157,6 +1203,7 @@ int main(int argc, char** argv) {
     RecoverAcrossReads(left);
   }
 
+  ReadCurrentSegment();
   RecoverAfterInterruptedSegmentCut();
   for (unsigned survivors = 0; survivors < 8; ++survivors) {
     InterruptedPrefix(survivors);

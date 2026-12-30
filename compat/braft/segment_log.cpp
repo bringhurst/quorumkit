@@ -46,6 +46,48 @@ struct Segment {
   int64_t Last() const { return first - 1 + static_cast<int64_t>(records.size()); }
 };
 
+// Replay usually asks for the next record in the same file. Keep one
+// descriptor between reads. A successful read still needs the named
+// file and a fresh check of the record at its indexed offset.
+struct SegmentReader {
+  File file{-1};
+  int64_t next = 0;
+  dev_t device{};
+  ino_t inode{};
+
+  std::error_code Open(int directory, const Segment& segment, int64_t index) {
+    struct stat info{};
+    if (next == index) {
+      if (fstatat(directory, segment.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) < 0) {
+        return SysError();
+      }
+
+      if (info.st_dev == device && info.st_ino == inode) {
+        return {};
+      }
+    }
+
+    // Drop the old descriptor first. A seek needs only one open file.
+    file = File{-1};
+    file = File{openat(directory, segment.name.c_str(), kOpenFlags | O_RDONLY)};
+    if (file.Get() < 0) {
+      return SysError();
+    }
+
+    // A read at the tip will close the descriptor immediately.
+    if (index < segment.Last()) {
+      if (fstat(file.Get(), &info) < 0) {
+        return SysError();
+      }
+
+      device = info.st_dev;
+      inode = info.st_ino;
+    }
+
+    return {};
+  }
+};
+
 std::string IndexName(int64_t index) {
   const auto number = std::to_string(index);
   return std::string(kIndexWidth - number.size(), '0') + number;
@@ -649,6 +691,7 @@ struct SegmentLog::Impl {
   Options options;
   int64_t first = 1;
   std::vector<Segment> segments;
+  SegmentReader reader;
   bool failed = false;
 };
 
@@ -734,25 +777,32 @@ std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
     return std::make_error_code(std::errc::state_not_recoverable);
   }
 
+  // Release the file on any error, on the last record or before the
+  // next mutation. No reader can outlive a cut or a segment rotation.
+  auto reader = std::exchange(impl_->reader, {});
   const auto* segment = impl_->Find(index);
   if (segment == nullptr) {
     return std::make_error_code(std::errc::no_such_file_or_directory);
   }
 
-  File file{openat(impl_->directory.Get(), segment->name.c_str(), kOpenFlags | O_RDONLY)};
-  if (file.Get() < 0) {
-    return SysError();
+  if (auto ec = reader.Open(impl_->directory.Get(), *segment, index)) {
+    return ec;
   }
 
   const auto& location = segment->records[index - segment->first];
   auto offset = location.offset;
   StoredLogRecord data;
-  if (auto ec = ReadSegmentRecord(file.Get(), segment->bytes, impl_->options.max_entry_bytes, offset, data)) {
+  if (auto ec = ReadSegmentRecord(reader.file.Get(), segment->bytes, impl_->options.max_entry_bytes, offset, data)) {
     return ec;
   }
 
   if (data.term != location.term || data.type != location.type) {
     return Corruption();
+  }
+
+  if (index < segment->Last()) {
+    reader.next = index + 1;
+    impl_->reader = std::move(reader);
   }
 
   record = std::move(data);
@@ -779,6 +829,7 @@ std::error_code SegmentLog::ReplaceSuffix(int64_t keep_through, std::span<const 
     previous = record.term;
   }
 
+  impl_->reader = {};
   impl_->failed = true;
   if (keep_through != LastIndex()) {
     if (auto ec = impl_->Truncate(keep_through)) {
@@ -807,6 +858,7 @@ std::error_code SegmentLog::CompactPrefix(int64_t first_index) {
     return {};
   }
 
+  impl_->reader = {};
   impl_->failed = true;
   if (auto ec = SaveFirstLogIndex(impl_->path, first_index)) {
     return ec;
@@ -835,6 +887,7 @@ std::error_code SegmentLog::Reset(int64_t first_index) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
+  impl_->reader = {};
   impl_->failed = true;
   std::vector<Segment> files;
   if (auto ec = ListSegments(impl_->path, files)) {
