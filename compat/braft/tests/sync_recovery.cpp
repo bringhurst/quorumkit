@@ -17,6 +17,7 @@
 #include "../configuration_record.hpp"
 #include "../segment_records.hpp"
 #include "../snapshot_cursor.hpp"
+#include "../storage/proto_file.hpp"
 #include "../storage/segment_storage.hpp"
 #include "child_process.hpp"
 #include "quorumkit/braft/append_entries.hpp"
@@ -448,6 +449,46 @@ void FailMarkerClose() {
     assert(!log->Read(2, record) && record.term == 2 && record.payload == "2");
     log.reset();
   }
+  std::filesystem::remove_all(directory);
+}
+
+void PublicationState() {
+  using compat::detail::Publication;
+  using compat::detail::WriteProtoFile;
+  const auto directory = TempDirectory();
+  const auto temporary = directory / "image.quorumkit.tmp";
+  const auto current = [&] {
+    std::optional<std::string> bytes;
+    assert(!compat::detail::ReadProtoFile(directory, "image", 32, bytes) && bytes);
+    return *bytes;
+  };
+
+  const auto first = WriteProtoFile(directory, "image", "7");
+  assert(first.state == Publication::kPublished && !first.error && current() == "7");
+  assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", temporary.c_str(), 1) == 0);
+  const auto closed = WriteProtoFile(directory, "image", "9");
+  assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
+  assert(closed.state == Publication::kUnchanged && closed.error == std::errc::io_error);
+  assert(current() == "7" && !std::filesystem::exists(temporary));
+
+  // Both rename outcomes report EIO. The owner has to stop and read
+  // the published file again before using the cut.
+  assert(setenv("QUORUMKIT_RENAME_IO_ERROR", directory.c_str(), 1) == 0);
+  const auto before = WriteProtoFile(directory, "image", "9");
+  assert(before.state == Publication::kUncertain && before.error == std::errc::io_error);
+  assert(current() == "7" && std::filesystem::exists(temporary));
+  assert(setenv("QUORUMKIT_ERROR_AFTER_RENAME", "1", 1) == 0);
+  const auto after = WriteProtoFile(directory, "image", "9");
+  assert(unsetenv("QUORUMKIT_ERROR_AFTER_RENAME") == 0);
+  assert(unsetenv("QUORUMKIT_RENAME_IO_ERROR") == 0);
+  assert(after.state == Publication::kUncertain && after.error == std::errc::io_error);
+  assert(current() == "9" && !std::filesystem::exists(temporary));
+
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
+  const auto unsynced = WriteProtoFile(directory, "image", "10");
+  assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
+  assert(unsynced.state == Publication::kUncertain && unsynced.error == std::errc::io_error);
+  assert(current() == "10");
   std::filesystem::remove_all(directory);
 }
 
@@ -898,6 +939,7 @@ int main(int argc, char** argv) {
     InterruptedPrefix(survivors);
   }
   FailMarkerClose();
+  PublicationState();
   FailVoteClose();
   KeepOverlappingPrefix();
   CheckBeforeCleanup();

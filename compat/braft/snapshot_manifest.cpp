@@ -7,9 +7,9 @@
 #include <utility>
 
 #include "peer_lists.hpp"
-#include "storage/proto_file.hpp"
 #include "snapshot_directories.hpp"
 #include "snapshot_names.hpp"
+#include "storage/proto_file.hpp"
 #include "storage_meta.pb.h"
 
 namespace quorumkit::braft {
@@ -195,7 +195,7 @@ std::error_code SaveSnapshotManifest(const std::filesystem::path& directory, con
     return ec;
   }
 
-  return detail::WriteProtoFile(directory, detail::kSnapshotMetadataName, payload);
+  return detail::WriteProtoFile(directory, detail::kSnapshotMetadataName, payload).error;
 }
 
 std::error_code detail::ListSnapshots(const std::filesystem::path& storage, SnapshotDirectories& snapshots) {

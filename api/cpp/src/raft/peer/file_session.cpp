@@ -98,7 +98,7 @@ FileSession::FileSession(const std::string& path, bool create, ReplicaConfig& co
     identity.Peers(config.initial_voters.peers);
 
     CheckDriver(braft::SaveHardState(files::StoragePaths(options_).raft_meta, {}));
-    CheckDriver(files::WriteProtoFile(root, kActive, identity.data));
+    CheckDriver(files::WriteProtoFile(root, kActive, identity.data).error);
     creating_ = true;
     return;
   }
@@ -176,7 +176,7 @@ std::unique_ptr<Storage> FileSession::OpenLog(LogPosition cut) {
 }
 
 std::error_code FileSession::Publish(std::string_view image) {
-  return files::WriteProtoFile(options_.data_directory, "image", image);
+  return files::WriteProtoFile(options_.data_directory, "image", image).error;
 }
 
 std::shared_ptr<const std::string> FileSession::Image() const {

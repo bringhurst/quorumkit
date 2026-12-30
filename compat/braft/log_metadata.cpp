@@ -43,7 +43,7 @@ std::error_code SaveFirstLogIndex(const std::filesystem::path& directory, int64_
     return std::make_error_code(std::errc::io_error);
   }
 
-  return detail::WriteProtoFile(directory, kFileName, payload);
+  return detail::WriteProtoFile(directory, kFileName, payload).error;
 }
 
 }  // namespace quorumkit::braft
