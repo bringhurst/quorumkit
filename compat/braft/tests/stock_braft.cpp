@@ -579,6 +579,11 @@ int main(int argc, char** argv) {
       return 0;
     }
 
+    if (argc == 2 && std::string_view(argv[1]) == "shared-groups") {
+      SharedGroups();
+      return 0;
+    }
+
     if (argc == 2 && std::string_view(argv[1]) == "peer-addresses") {
       RouteSamePeerOnBothAddressFamilies();
       DownloadSnapshot(SnapshotDownload::kIPv4Egress);
