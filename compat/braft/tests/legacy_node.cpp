@@ -2,6 +2,9 @@
 #include "first_voter.hpp"
 #include "learner_term.hpp"
 #include "legacy_fixture.hpp"
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+#include "snapshot_voter.hpp"
+#endif
 
 namespace legacy_test {
 
@@ -603,6 +606,13 @@ int main(int argc, char** argv) {
 #endif
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  if (argc == 6 && std::string_view(argv[1]) == "snapshot-voter") {
+    const braft::PeerId north(argv[3]), south(argv[4]);
+    Server server({}, south.addr);
+    quorumkit::braft::test::SnapshotVoter{}.Run(argv[2], north, south, argv[5]);
+    return 0;
+  }
+
   if (argc == 4 && std::string_view(argv[1]) == "copy-snapshot-fixture") {
     std::unique_ptr<braft::SnapshotStorage> storage(braft::SnapshotStorage::create(argv[2]));
     assert(storage && storage->init() == 0);

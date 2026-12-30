@@ -1,3 +1,4 @@
+#include "quorumkit/braft/segment_log.hpp"
 #include "stock_fixture.hpp"
 
 namespace stock_test {
@@ -465,6 +466,81 @@ void DownloadSnapshot(SnapshotDownload scenario) {
                    : std::make_error_code(std::errc::state_not_recoverable);
       },
       "recover the durable term without installing the snapshot");
+}
+
+// An abrupt exit must leave exactly one complete application file and
+// no published snapshot. The receiver may have created an empty second file.
+static void CheckInterrupted(const std::filesystem::path& root) {
+  const auto storage = root / "snapshot";
+  std::optional<compat::PublishedSnapshot> latest;
+  Check(compat::LoadLatestSnapshot(storage, latest), "inspect interrupted snapshot");
+  Require(!latest, "published a partial snapshot");
+
+  unsigned saved = 0;
+  for (const auto& file : std::filesystem::recursive_directory_iterator(storage)) {
+    const auto name = file.path().filename();
+    if ((name == "number" || name == "name") && file.file_size() > 0) {
+      std::ifstream input(file.path());
+      const std::string bytes{std::istreambuf_iterator<char>(input), {}};
+      Require(bytes == (name == "number" ? "1042" : "Dave"), "wrong staged contents");
+      ++saved;
+    }
+  }
+  Require(saved == 1, "missed the cut between files");
+}
+
+// Inspect the disk only after the child has stopped. Both the first
+// receiver and the other Node library must leave the same recovery point.
+static void CheckInstalled(const std::filesystem::path& root, const std::string& north, const std::string& south) {
+  compat::HardState state;
+  Check(compat::LoadHardState(root / "raft_meta", state), "read receiver vote");
+  Require(state.term == 5 && !state.voted_for, "changed term or vote during install");
+
+  std::optional<compat::PublishedSnapshot> latest;
+  Check(compat::LoadLatestSnapshot(root / "snapshot", latest), "read installed snapshot");
+  Require(latest && latest->manifest.index == 12 && latest->manifest.term == 4 && latest->manifest.files.size() == 2,
+          "wrong snapshot after restart");
+  Require(latest->manifest.old_peers.empty() &&
+              std::ranges::is_permutation(latest->manifest.peers, std::vector{north, south}),
+          "changed voters during install");
+
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(root / "log", {}, ec);
+  Check(ec, "open log after snapshot");
+  Require(log && log->FirstIndex() == 13 && log->LastIndex() == 13, "wrong log after snapshot");
+  compat::StoredLogRecord record;
+  Check(log->Read(13, record), "read correction");
+  Require(record.term == 5 && record.type == compat::EntryType::kData && record.payload == "Steve",
+          "correction changed on disk");
+}
+
+void SnapshotHandoff(const char* stock, const char* shim) {
+  // Keep the route and snapshot identical through the restart. Run the
+  // uninterrupted transfer on a separate disk for comparison.
+  std::string north, south;
+  {
+    StockServer source, receiver;
+    north = source.Peer().to_string();
+    south = receiver.Peer().to_string();
+  }
+
+  for (auto [writer, reader] : {std::pair{stock, shim}, std::pair{shim, stock}}) {
+    for (bool cut : {false, true}) {
+      TempDirectory root;
+      const auto run = [&](const char* binary, const char* mode) {
+        RunChild(binary, {"snapshot-voter", root.Path().string(), north, south, mode});
+      };
+      if (cut) {
+        run(writer, "cut");
+        CheckInterrupted(root.Path());
+      }
+
+      run(writer, "install");
+      CheckInstalled(root.Path(), north, south);
+      run(reader, "reopen");
+      CheckInstalled(root.Path(), north, south);
+    }
+  }
 }
 
 void CopySnapshotFixture(const char* path, const char* uri) {

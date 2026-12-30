@@ -368,6 +368,7 @@ enum class SnapshotDownload {
 void LimitServedSnapshotBytes();
 void ServeExternalSnapshot();
 void DownloadSnapshot(SnapshotDownload scenario);
+void SnapshotHandoff(const char* stock, const char* shim);
 void CopySnapshotFixture(const char* path, const char* uri);
 void CopyStockSnapshot(const char* fixture, const char* stock = nullptr);
 
