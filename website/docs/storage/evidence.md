@@ -93,7 +93,7 @@ records separate from service telemetry.
 [exchange]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SWIM/History/Exchange.lean
 [stream]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Stream.lean
 [requests]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Requests.lean
-[search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.py
+[search]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.cpp
 [returning]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_returning.py
 [race]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_transfer.py
 [cases]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/seal.case

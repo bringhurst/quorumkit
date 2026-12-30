@@ -108,13 +108,32 @@ bytes only on a read that covers the original offset. A short read gives
 
 ## Replay two failures
 
+Build the C++ scheduler and the Lean rules from the checkout root.
+The scheduler prints one delivery sequence per line. Run the model
+on each line to see the disk images after those deliveries.
+
 ```sh
-python3 -B tests/simulation/storage/segment.py --record /tmp/seal.replay
-python3 -B tests/simulation/storage/segment.py --replay /tmp/seal.replay
-python3 -B tests/simulation/storage/segment.py --replay tests/simulation/storage/seal.case
+work=$(mktemp -d)
+cmake -S tests -B .lake/build/smoke-cmake
+cmake --build .lake/build/smoke-cmake --target segment_schedule
+lake build QuorumKit.SegmentedLog.Directory
+.lake/build/smoke-cmake/segment_schedule all > "$work/deliveries"
+lake env lean --run tests/simulation/storage/Segment.lean < "$work/deliveries" > "$work/images"
+head "$work/images"
 ```
 
-The [scheduler](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.py)
+The [reader](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.py)
+rebuilds each disk from the deliveries. In the same shell, use
+[uv](../how-to/build-and-test.md#check-the-python-code) to run all three
+searches and compare the replay with the saved images.
+
+```sh
+uv run --locked python tests/simulation/storage/segment.py --record "$work/seal.replay"
+uv run --locked python tests/simulation/storage/segment.py --replay "$work/seal.replay"
+uv run --locked python tests/simulation/storage/segment.py --replay tests/simulation/storage/seal.case
+```
+
+The [scheduler](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/segment.cpp)
 starts with record 41 on three disks and 42 in flight. A and B save
 on delivery. C stages and flushes separately. Try one crash at C and
 one duplicate of its first ACK. Check every prefix, including schedules
@@ -129,10 +148,11 @@ longest shortest path to a state.
 
 Read [the short runs](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/seal.case).
 Uppercase letters deliver the append. Lowercase letters deliver ACKs.
-In `two`, A and B give a receipt and C seals just 41. In `early`, C
-reports 41, then saves 42. All three ACKs arrive. Both runs leave Bob
-with a receipt past the seal. The full run checks 10,884 observations
-and finds 112 failures across the two weaker rules.
+In `two`, the writer commits 42 after A and B reply. C seals just 41.
+In `early`, C reports 41, then saves 42. All three ACKs arrive. In both
+runs the writer commits a record that readers cannot find in the sealed
+segment. The full run checks 10,884 observations and finds 112 failures
+across the two weaker rules.
 
 Progress during a failure needs a live metadata quorum, a stable
 leader, delivery from at least one intact disk and space for a new
