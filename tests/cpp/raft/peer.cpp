@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -20,6 +21,7 @@
 namespace {
 
 using quorumkit::raft::AppliedData;
+using quorumkit::raft::LogPosition;
 using quorumkit::raft::Peer;
 
 static_assert(!std::is_copy_constructible_v<Peer>);
@@ -190,6 +192,63 @@ void Exchange(Peer& from, Peer& to, uint64_t now, const std::string& sender = "a
 
   const auto& call = calls.front();
   from.Complete(call.ticket, target, to.Receive(sender, call.data, now), now);
+}
+
+void Payments(const std::filesystem::path& path) {
+  using Outcome = Peer::Write::Outcome;
+  unsigned total = 0;
+  std::map<std::string, unsigned> saved;
+  std::map<uint64_t, unsigned> replies;
+  auto apply = [&](AppliedData entry) {
+    // A request ID buys one appointment for $3. A second log entry for
+    // that ID returns the original total even after another payment.
+    if (!saved.contains(entry.data)) {
+      total += 3;
+      saved.emplace(entry.data, total);
+    }
+
+    replies.emplace(entry.position.index, saved.at(entry.data));
+  };
+
+  auto a = Peer::Create({"fees", "a", path / "a", apply}, {"a", "b"}, 0);
+  auto b = Peer::Create({"fees", "b", path / "b", [](AppliedData) {}}, {"a", "b"}, 0);
+  const auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  for (int i = 0; i < 3; ++i) {
+    Exchange(a, b, now);
+  }
+
+  const auto term = a.GetStatus().term;
+  const auto deadline = now + 10;
+  auto lookup = [&](LogPosition position) { return replies.at(position.index); };
+  const auto early = a.QueueWrite(term, "41", deadline);
+  std::thread caller([early] { assert(early.Cancel() == Outcome::kCancelled); });
+  caller.join();
+  Refuses<Peer::Cancelled>([&] { (void)a.StartWrite(early, now); });
+
+  const auto lost = a.QueueWrite(term, "41", deadline);
+  assert(a.StartWrite(lost, now).index == 2);
+  assert(!a.CheckWrite(lost, lookup, now));
+  assert(lost.Cancel() == Outcome::kUnknown);
+  Exchange(a, b, now);
+  assert(total == 3);
+  Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckWrite(lost, lookup, now); });
+
+  const auto next = a.QueueWrite(term, "42", deadline);
+  assert(a.StartWrite(next, now).index == 3);
+  Exchange(a, b, now);
+  assert(total == 6);
+  Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckWrite(next, lookup, deadline); });
+
+  const auto retry = a.QueueWrite(term, "41", deadline + 10);
+  const auto proposal = a.StartWrite(retry, deadline);
+  Refuses<std::invalid_argument>([&] { (void)b.CheckWrite(retry, lookup, deadline); });
+  Exchange(a, b, deadline);
+  const auto reply = a.CheckWrite(retry, lookup, deadline).value();
+  assert(reply.commit.group == "fees" && reply.commit.position.term == term);
+  assert(reply.commit.position.index == proposal.index && proposal.index == 4);
+  assert(reply.result == 3 && total == 6);
+  assert(retry.Cancel() == Outcome::kApplied);
 }
 
 void Handoff(const std::filesystem::path& path) {
@@ -460,6 +519,7 @@ int main() {
 
   One(root / "one");
   Three(root / "three");
+  Payments(root / "payments");
   Handoff(root / "handoff");
   Retire(root / "resize");
   RemoveLeader(root / "remove", false);
