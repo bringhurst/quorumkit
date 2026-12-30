@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -99,6 +100,44 @@ class Peer final {
     LogPosition position;
   };
 
+  template <class Result>
+  struct Applied {
+    CommitPosition commit;
+    Result result;
+  };
+
+  // Copies share one decision. A caller can keep a copy to cancel from
+  // another thread while the owner saves the entry or applies it.
+  class Write {
+   public:
+    enum class Outcome { kCancelled, kUnknown, kApplied };
+
+    // Only kCancelled rules out a charge. For kUnknown, look up the
+    // request ID. For kApplied, the owner already confirmed application.
+    [[nodiscard]] Outcome Cancel() const {
+      switch (quorumkit_raft_write_cancel(handle_.get())) {
+        case QUORUMKIT_RAFT_PEER_CANCELLED:
+          return Outcome::kCancelled;
+        case QUORUMKIT_RAFT_PEER_UNKNOWN:
+          return Outcome::kUnknown;
+        case QUORUMKIT_RAFT_PEER_OK:
+          return Outcome::kApplied;
+        default:
+          throw std::logic_error("Pass a live Raft write");
+      }
+    }
+
+   private:
+    friend class Peer;
+    explicit Write(quorumkit_raft_write* write) : handle_(write, quorumkit_raft_write_close) {}
+    std::shared_ptr<quorumkit_raft_write> handle_;
+  };
+
+  class Cancelled final : public std::runtime_error {
+   public:
+    Cancelled() : std::runtime_error("The write was cancelled before admission") {}
+  };
+
   class Busy final : public std::runtime_error {
    public:
     Busy() : std::runtime_error("Finish the earlier Raft entries or voter change first") {}
@@ -111,7 +150,7 @@ class Peer final {
 
   class OutcomeUnknown final : public std::runtime_error {
    public:
-    OutcomeUnknown() : std::runtime_error("The voter change may have committed") {}
+    OutcomeUnknown() : std::runtime_error("The Raft request may have committed") {}
   };
 
   class NotLeader final : public std::runtime_error {
@@ -248,6 +287,37 @@ class Peer final {
     quorumkit_raft_log_position position;
     Finish(quorumkit_raft_peer_submit(Handle(), now_ms, term, Borrow(command), &position));
     return {position.term, position.index};
+  }
+
+  // Copy the command for the host's queue. Use one absolute deadline
+  // on the same monotonic clock as Tick, including time in the queue.
+  [[nodiscard]] Write QueueWrite(uint64_t term, std::string_view command, uint64_t deadline_ms) {
+    quorumkit_raft_write* write;
+    Finish(quorumkit_raft_peer_queue_write(Handle(), term, deadline_ms, Borrow(command), &write));
+    return Write(write);
+  }
+
+  // Start once. The proposal can still commit if the caller hangs up.
+  [[nodiscard]] LogPosition StartWrite(const Write& write, uint64_t now_ms = Now()) {
+    quorumkit_raft_log_position position;
+    Finish(quorumkit_raft_peer_start_write(Handle(), now_ms, write.handle_.get(), &position));
+    return {position.term, position.index};
+  }
+
+  // Drive the peer on nullopt. Once the command applies, copy the result
+  // saved at its position. Later commands may have changed the state.
+  template <class Lookup>
+  [[nodiscard]] auto CheckWrite(const Write& write, Lookup saved, uint64_t now_ms = Now())
+      -> std::optional<Applied<std::decay_t<std::invoke_result_t<Lookup&, const LogPosition&>>>> {
+    quorumkit_raft_commit_position commit;
+    const auto result = quorumkit_raft_peer_check_write(Handle(), now_ms, write.handle_.get(), &commit);
+    if (result == QUORUMKIT_RAFT_PEER_PENDING) {
+      return std::nullopt;
+    }
+
+    Finish(result);
+    const LogPosition position{commit.position.term, commit.position.index};
+    return Applied{CommitPosition{commit.group, position}, std::invoke(saved, position)};
   }
 
   // Ask another voter to campaign. Keep driving until GetStatus names
@@ -513,6 +583,9 @@ class Peer final {
     }
     if (result == QUORUMKIT_RAFT_PEER_STALE) {
       throw StaleMembership();
+    }
+    if (result == QUORUMKIT_RAFT_PEER_CANCELLED) {
+      throw Cancelled();
     }
     if (result == QUORUMKIT_RAFT_PEER_UNKNOWN) {
       throw OutcomeUnknown();
