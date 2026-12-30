@@ -23,7 +23,7 @@ class Membership final {
   uint64_t change_number() const { return changes_; }
   void Observe(const ReplicaView& view);
   quorumkit_raft_peer_result CheckChange(uint64_t number, const std::string& group,
-                                         quorumkit_raft_voter_receipt& out) const;
+                                         quorumkit_raft_commit_position& out) const;
 
  private:
   uint64_t reads_ = 0;

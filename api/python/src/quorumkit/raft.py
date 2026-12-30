@@ -21,6 +21,7 @@ from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._live import (
     ApplicationError,
     BusyError,
+    CommitPosition,
     Entry,
     LogPosition,
     Membership,
@@ -33,7 +34,6 @@ from quorumkit._live import (
     StaleMembershipError,
     Status,
     VoterChange,
-    VoterReceipt,
 )
 from quorumkit._native import uint64
 from quorumkit._simulation import SimulationSession
@@ -47,6 +47,7 @@ __all__ = [
     "ApplicationError",
     "BusyError",
     "Codec",
+    "CommitPosition",
     "CrashedVoter",
     "Entry",
     "Leader",
@@ -66,7 +67,6 @@ __all__ = [
     "Transition",
     "Voter",
     "VoterChange",
-    "VoterReceipt",
     "Voters",
 ]
 

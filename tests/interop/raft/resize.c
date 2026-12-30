@@ -5,6 +5,7 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -81,7 +82,7 @@ static void Change(struct Registry* registry, const char* names, bool add) {
       Drain(registry, quorumkit_raft_peer_remove_voter(registry->peer, Now(), &approved, voter, &ticket));
     }
 
-    quorumkit_raft_voter_receipt reply;
+    quorumkit_raft_commit_position reply;
     quorumkit_raft_peer_result result;
     while ((result = quorumkit_raft_peer_check_change(registry->peer, ticket, &reply)) == QUORUMKIT_RAFT_PEER_PENDING) {
       Step(registry);
@@ -108,10 +109,10 @@ static void Post(struct Registry* registry, const char* name) {
 }
 
 int main(int argc, char** argv) {
-  assert(argc == 6);
   setvbuf(stdout, NULL, _IOLBF, 0);
 
-  const bool reopen = strcmp(argv[1], "reopen") == 0;
+  const bool reopen = argc > 1 && strcmp(argv[1], "reopen") == 0;
+  assert(argc == (reopen ? 9 : 6));
   const bool leader = strcmp(argv[2], "a") == 0;
 
   struct Registry registry = {0};
@@ -128,6 +129,18 @@ int main(int argc, char** argv) {
   assert(result == QUORUMKIT_RAFT_PEER_OK);
   Drain(&registry, result);
   assert(quorumkit_raft_peer_connect(registry.peer, argv[4], 500) == QUORUMKIT_RAFT_PEER_OK);
+
+  if (reopen) {
+    // The previous process sent the group, term and index of B's removal.
+    const quorumkit_raft_commit_position removed = {argv[6],
+                                                    {strtoull(argv[7], NULL, 10), strtoull(argv[8], NULL, 10)}};
+    while ((result = quorumkit_raft_peer_check_applied(registry.peer, removed)) == QUORUMKIT_RAFT_PEER_PENDING) {
+      Step(&registry);
+    }
+
+    assert(result == QUORUMKIT_RAFT_PEER_OK);
+    puts(registry.edits);
+  }
 
   if (leader) {
     quorumkit_raft_peer_view view;

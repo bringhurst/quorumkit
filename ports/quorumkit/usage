@@ -31,7 +31,8 @@ Deploy the Lean shared library next to the QuorumKit shared library.
 
 With the braft feature, run a live voter with QuorumKit::RaftPeer.
 Include quorumkit/raft/peer.h and ship the voter shared library.
-Give each voter its own directory.
+Give each voter its own directory. To read through a committed position,
+call quorumkit_raft_peer_check_applied after draining local updates.
 
 For the braft packet driver:
 

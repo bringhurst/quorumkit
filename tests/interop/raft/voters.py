@@ -77,7 +77,7 @@ async def report(peer: str, voter: asyncio.subprocess.Process) -> str:
 
 @asynccontextmanager
 async def launch(
-    programs: dict[str, list[str]], root: Path
+    programs: dict[str, list[str]], root: Path, *extra: str
 ) -> AsyncGenerator[Processes, None]:
     """Keep the voters running until the caller has checked their reports."""
     running = root / "running"
@@ -91,6 +91,7 @@ async def launch(
                 root / f"log-{peer}",
                 root / peer,
                 running,
+                *extra,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 limit=1024,

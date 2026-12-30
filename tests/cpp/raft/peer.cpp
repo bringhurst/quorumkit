@@ -104,7 +104,11 @@ Peer::Request ToB(Peer& a, uint64_t now) {
 
 void Three(const std::filesystem::path& path) {
   auto ignore = [](AppliedData) {};
-  Peer::Options leader{"registry", "a", path / "a", ignore};
+  std::optional<Peer::CommitPosition> correction;
+  Peer::Options leader{"registry", "a", path / "a", [&](AppliedData entry) {
+                         assert(entry.data == kEdit);
+                         correction = Peer::CommitPosition{"registry", entry.position};
+                       }};
   Peer::Options follower{"registry", "b", path / "b", ignore};
   const std::vector<std::string> voters{"a", "b", "c"};
 
@@ -144,8 +148,11 @@ void Three(const std::filesystem::path& path) {
     exchange();  // Vote.
     exchange();  // Opening entry.
     const auto edit = a.Propose(a.GetStatus().term, kEdit, now);
+    assert(!correction);
     exchange();
     assert(a.GetStatus().applied == edit.index && b.GetStatus().applied < edit.index);
+    assert(correction && a.HasApplied(*correction) && !b.HasApplied(*correction));
+    Refuses<std::invalid_argument>([&] { (void)a.HasApplied({"fees", correction->position}); });
   }
 
   const auto next = a.GetStatus().deadline_ms;
@@ -159,6 +166,7 @@ void Three(const std::filesystem::path& path) {
 
   auto b = Peer::Reopen(follower, now);
   Refuses<BrokenSign>([&] { (void)b.Receive("a", commit.data, next); });
+  Refuses<Peer::Stopped>([&] { (void)b.HasApplied(*correction); });
   Refuses<Peer::Stopped>([&] { (void)b.TakeRequests(); });
   Refuses<Peer::Stopped>([&] { b.Tick(next); });
 
@@ -166,6 +174,7 @@ void Three(const std::filesystem::path& path) {
   follower.apply = [&](AppliedData entry) { sign = std::move(entry.data); };
   auto recovered = Peer::Reopen(follower, now);
   auto answer = recovered.Receive("a", commit.data, next);
+  assert(recovered.HasApplied(*correction));
   assert(sign == kEdit && !answer.empty());
 }
 
@@ -297,8 +306,9 @@ void Resize(const std::filesystem::path& path) {
 
   // A snapshot moves the guard. The reply still names the final entry.
   a.Snapshot({}, now);
-  const auto receipt = a.CheckChange(add).value();
-  assert(receipt.group == "registry" && receipt.position.term == term && receipt.position.index == 4);
+  const auto added = a.CheckChange(add).value();
+  assert(added.group == "registry" && added.position.term == term && added.position.index == 4);
+  assert(a.HasApplied(added) && b.HasApplied(added));
   Refuses<Peer::StaleMembership>([&] { (void)a.RemoveVoter("b", current, now); });
   const auto after = a.ReadMembership(term, now);
   Exchange(a, b, now);

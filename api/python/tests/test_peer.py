@@ -94,6 +94,17 @@ class TestPeer:
             assert images == [raft.Entry(edit, b"\x00image")]
             assert reopened.status.applied == edit.index
 
+            # The snapshot covers the first correction as well as the
+            # last one. Only the last entry's term survives on disk.
+            assert reopened.has_applied(raft.CommitPosition("registry", first))
+            assert reopened.has_applied(raft.CommitPosition("registry", edit))
+            rejects("Pass a CommitPosition", reopened.has_applied, edit)
+            with pytest.raises(ValueError, match="this group"):
+                reopened.has_applied(raft.CommitPosition("fees", edit))
+            with pytest.raises(OverflowError):
+                bad = raft.LogPosition(term, 1 << 64)
+                reopened.has_applied(raft.CommitPosition("registry", bad))
+
         (self.root / "a/quorumkit/identity.v1").write_bytes(b"bad")
         with pytest.raises(OSError):
             self.peer().__enter__()
@@ -262,17 +273,19 @@ class TestPeer:
             )
             for name in "bcd":
                 add = a.add_voter(name, current)
-                receipt = self.finish(a, followers, a.check_change, add)
+                added = self.finish(a, followers, a.check_change, add)
                 before, current = current, read()
                 assert current.voters == (*before.voters, name)
                 assert current.stable
                 assert current.old_voters == ()
                 assert current.target is None
-                assert receipt.group == "registry"
-                assert receipt.position == raft.LogPosition(
+                assert added.group == "registry"
+                assert added.position == raft.LogPosition(
                     term, before.applied + 2
                 )
-                assert current.configuration_index == receipt.position.index
+                assert current.configuration_index == added.position.index
+                assert a.has_applied(added)
+                assert followers[name].has_applied(added)
 
             # Shrinking to three still needs a majority of four
             # for the joint entry (Raft §6).
@@ -283,8 +296,8 @@ class TestPeer:
                 assert a.status.applied == current.applied
 
             del followers["d"]
-            receipt = self.finish(a, followers, a.check_change, remove)
-            assert receipt.position.index == current.applied + 2
+            removed = self.finish(a, followers, a.check_change, remove)
+            assert removed.position.index == current.applied + 2
             current = read()
             assert current.voters == ("a", "b", "c")
 
@@ -297,10 +310,10 @@ class TestPeer:
 
             for name in "cb":
                 change = a.remove_voter(name, current)
-                receipt = self.finish(a, followers, a.check_change, change)
+                removed = self.finish(a, followers, a.check_change, change)
                 current = read()
                 assert name not in current.voters
-                assert receipt.position.index == current.configuration_index
+                assert removed.position.index == current.configuration_index
 
             assert first.voters == current.voters
             with pytest.raises(raft.StaleMembershipError):
@@ -390,8 +403,8 @@ class TestPeer:
             second = a.add_voter("b", start)
             with pytest.raises(raft.OutcomeUnknownError):
                 a.check_change(first)
-            receipt = self.finish(a, {"b": b}, a.check_change, second)
-            assert receipt.position == raft.LogPosition(term, 3)
+            added = self.finish(a, {"b": b}, a.check_change, second)
+            assert added.position == raft.LogPosition(term, 3)
             with pytest.raises(raft.OutcomeUnknownError):
                 a.check_change(first)
 
@@ -539,10 +552,18 @@ class TestPeer:
 
             assert self.entries["a"] == [raft.Entry(position, b"Steve")]
             assert self.entries["b"] == []
+            edit = raft.CommitPosition(
+                "registry", self.entries["a"][0].position
+            )
+            assert a.has_applied(edit)
+            assert not b.has_applied(edit)
+
             b.close()
             with self.peer("b") as reopened:
+                assert not reopened.has_applied(edit)
                 self.advance(a)
                 self.exchange(a, reopened)
+                assert reopened.has_applied(edit)
                 assert self.entries["b"] == self.entries["a"]
 
 

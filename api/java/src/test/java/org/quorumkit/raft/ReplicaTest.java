@@ -86,7 +86,7 @@ class ReplicaTest {
   }
 
   @Test
-  void receiptCannotCrossGroups() throws InterruptedException {
+  void aPositionCannotCrossGroups() throws InterruptedException {
     try (var a = Raft.inMemory("a").open(SUMS);
         var b = Raft.inMemory("b").open(SUMS)) {
       var payment = a.submitWithPosition(7L);
@@ -94,6 +94,34 @@ class ReplicaTest {
       assertEquals(a.group(), payment.position().group());
       assertEquals("b", b.requireLeadership().group());
       assertThrows(IllegalArgumentException.class, () -> b.readAtLeast(payment.position(), WAIT));
+    }
+  }
+
+  @Test
+  void rejectInvalidPositionsFromAnotherProcess() {
+    assertThrows(IllegalArgumentException.class, () -> new CommitPosition("", 1, 1));
+    assertThrows(IllegalArgumentException.class, () -> new CommitPosition("fees", 0, 1));
+    assertThrows(IllegalArgumentException.class, () -> new CommitPosition("fees", 1, -1));
+  }
+
+  @Test
+  void checkTheTermAtTheSnapshotAndInTheLog() throws InterruptedException {
+    try (var a = Raft.inMemory("fees").open(SUMS)) {
+      var first = a.submitWithPosition(2L).position();
+      var cut = a.submitWithPosition(3L).position();
+      a.saveSnapshot();
+      var last = a.submitWithPosition(7L).position();
+
+      // Another process can send the right index with the wrong term.
+      // Only the term at the cut and those after it survive compaction.
+      for (var position : new CommitPosition[] {cut, last}) {
+        var wrong = new CommitPosition("fees", position.term() + 1, position.index());
+        assertThrows(IllegalArgumentException.class, () -> a.readAtLeast(wrong, WAIT));
+      }
+
+      assertEquals(12L, a.readAtLeast(first, WAIT));
+      assertEquals(12L, a.readAtLeast(cut, WAIT));
+      assertEquals(12L, a.readAtLeast(last, WAIT));
     }
   }
 

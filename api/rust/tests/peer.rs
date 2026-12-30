@@ -3,7 +3,7 @@
 
 #![cfg(feature = "raft-peer")]
 
-use quorumkit::raft::{Entry, LogPosition, Peer, PeerError, Request, StateMachine};
+use quorumkit::raft::{CommitPosition, Entry, LogPosition, Peer, PeerError, Request, StateMachine};
 use std::os::unix::fs::DirBuilderExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -179,9 +179,21 @@ fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
     let missing = Peer::reopen("registry", "a", registry.0.join("a"), Broken, now);
     assert!(matches!(missing, Err(PeerError::Application(_))));
 
-    let reopened = registry.reopen("a", now)?;
+    let mut reopened = registry.reopen("a", now)?;
     assert_eq!(reopened.state()?.restored, Some(edit));
     assert!(reopened.state()?.edits.is_empty());
+
+    // Restoring the last edit covers the earlier empty command too.
+    for position in [empty, edit] {
+        let commit = CommitPosition {
+            group: "registry".into(),
+            position,
+        };
+        assert_eq!(
+            reopened.read_at_least(&commit)?.unwrap().restored,
+            Some(edit)
+        );
+    }
     assert_eq!(reopened.state()?.name, b"S\0\xff");
     assert_eq!(reopened.status()?.applied, edit.index);
     drop(reopened);
@@ -425,6 +437,8 @@ fn a_learner_needs_both_voter_entries() -> Result<(), PeerError> {
     let added = a.check_change(add)?.unwrap();
     assert_eq!(added.group, "registry");
     assert_eq!(added.position, LogPosition { term, index: 4 });
+    assert!(a.read_at_least(&added)?.is_some());
+    assert!(b.read_at_least(&added)?.is_some());
     assert!(matches!(
         a.remove_voter(now, "b", &pair),
         Err(PeerError::StaleMembership)
@@ -464,7 +478,7 @@ fn a_learner_needs_both_voter_entries() -> Result<(), PeerError> {
 }
 
 #[test]
-fn only_the_second_attempt_can_get_a_receipt() -> Result<(), PeerError> {
+fn only_the_second_attempt_can_get_the_final_position() -> Result<(), PeerError> {
     let registry = Registry::new();
     let mut now = Instant::now();
     let mut a = registry.create("a", &["a"], now)?;
@@ -593,13 +607,26 @@ fn stale_reply_and_follower_restart() -> Result<(), PeerError> {
     exchange(&mut a, &mut b, now)?;
     assert_eq!(a.state()?.edits, [edit]);
     assert!(b.state()?.edits.is_empty());
+
+    let commit = CommitPosition {
+        group: "registry".into(),
+        position: a.state()?.edits[0],
+    };
+    let other = CommitPosition {
+        group: "fees".into(),
+        position: edit,
+    };
+    assert!(matches!(a.read_at_least(&other), Err(PeerError::Invalid)));
+    assert!(b.read_at_least(&commit)?.is_none());
     drop(b);
 
     let mut b = registry.reopen("b", now)?;
+    assert!(b.read_at_least(&commit)?.is_none());
     let now = a.status()?.deadline;
     a.tick(now)?;
     exchange(&mut a, &mut b, now)?;
-    assert_eq!(b.state()?.edits, [edit]);
-    assert_eq!(b.state()?.name, b"Steve");
+    let state = b.read_at_least(&commit)?.unwrap();
+    assert_eq!(state.edits, [edit]);
+    assert_eq!(state.name, b"Steve");
     Ok(())
 }

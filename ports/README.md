@@ -83,6 +83,10 @@ or use the [braft packet driver](../compat/braft/docs/index.md), replace
 
 For a live voter, include `quorumkit/raft/peer.h` and link the shared
 library. Give each voter its own directory and connect your transport.
+To [read through a committed position](../website/docs/reference/reads.md#has-the-south-office-applied-alices-correction),
+pass the group, term and index to `quorumkit_raft_peer_check_applied`.
+Keep driving the voter while the call returns `PENDING`.
+
 For a [fresh read](../website/docs/reference/reads.md#check-a-read-in-the-owner-loop),
 start a quorum round and drive the voter until it can answer. After a
 [leadership transfer](../website/docs/raft/processes.md#who-won-the-election),

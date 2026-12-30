@@ -76,8 +76,8 @@ void Change(Peer& peer, uint64_t term, Edit edit, std::string_view names) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  assert(argc == 6);
-  const bool reopen = std::string_view(argv[1]) == "reopen";
+  const bool reopen = argc > 1 && std::string_view(argv[1]) == "reopen";
+  assert(argc == (reopen ? 9 : 6));
   const bool leader = std::string_view(argv[2]) == "a";
 
   std::string edits;
@@ -89,6 +89,15 @@ int main(int argc, char** argv) {
 
   auto peer = Open(std::move(options), reopen);
   peer.Connect(argv[4], 500ms);
+
+  if (reopen) {
+    const Peer::CommitPosition removed{argv[6], {std::stoull(argv[7]), std::stoull(argv[8])}};
+    while (!peer.HasApplied(removed)) {
+      peer.Step();
+    }
+
+    std::cout << edits << std::endl;
+  }
 
   uint64_t term = 0;
   if (leader) {

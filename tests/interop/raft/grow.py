@@ -1,6 +1,7 @@
 """Grow from one voter to five, then send four home. Can A reopen alone?"""
 
 import asyncio
+import shutil
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,12 +22,13 @@ async def view(leader: asyncio.subprocess.Process, expected: str) -> int:
 
 async def position(
     leader: asyncio.subprocess.Process, term: int, index: int
-) -> None:
+) -> str:
     line = await report("a", leader)
     assert line == f"registry {term} {index}", line
+    return line
 
 
-async def resize(root: Path, programs: dict[str, list[str]]) -> None:
+async def resize(root: Path, programs: dict[str, list[str]]) -> str:
     growing = root / "growing"
     growing.touch()
     commands = {
@@ -53,25 +55,31 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
         growing.unlink()
 
         assert await view(a, "10 11 abcde") == term
-        await position(a, term, 13)
+        removed = await position(a, term, 13)
         for index, names in [(13, "abcd"), (15, "abc"), (17, "ab")]:
             assert await view(a, f"{index} {index} {names}") == term
-            await position(a, term, index + 2)
+            removed = await position(a, term, index + 2)
 
         assert await view(a, "19 19 a") == term
 
     entries = history(term)
     saved = {peer: check_store(root, peer, entries) for peer in PEERS}
     check_removals(saved)
+    return removed
 
-    # Hand A's log and key to the language that ran B. Only A can vote.
-    async with launch({"a": [*programs["b"], "reopen"]}, root) as voters:
+
+async def reopen(root: Path, command: list[str], removed: str) -> None:
+    group, term, index = removed.split()
+    program = {"a": [*command, "reopen"]}
+    async with launch(program, root, group, term, index) as voters:
         a = voters["a"]
+        assert await report("a", a) == "SteveShirley"
         later = await view(a, "19 20 a")
-        assert later > term
+        assert later > int(term)
         recovered = await report("a", a)
         assert recovered == "SteveShirleyGus", recovered
 
+    entries = history(int(term))
     entries.extend([record(later, 1, b""), record(later, 2, b"Gus")])
     check_store(root, "a", entries)
 
@@ -102,6 +110,17 @@ async def rotations(sdk: Path) -> None:
             root = Path(directory)
             enroll(root, PEERS)
             async with asyncio.timeout(30):
-                await resize(root, programs)
+                removed = await resize(root, programs)
+
+            # Start every reader with the original 19 entries. Only one
+            # process may use A's key and listen on its port at a time.
+            for reader, command in commands.items():
+                print("Reopen:", languages[0], "->", reader, flush=True)
+                copy = root / reader
+                for name in ("a", "log-a"):
+                    shutil.copytree(root / name, copy / name)
+
+                async with asyncio.timeout(15):
+                    await reopen(copy, command, removed)
 
         languages = languages[1:] + languages[:1]

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use std::{fmt, io};
 
 /// Where did the leader append the proposal? Match both fields and the
-/// command bytes in [`StateMachine::apply`] before issuing a receipt.
+/// command bytes in [`StateMachine::apply`] before replying.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(C)]
 pub struct LogPosition {
@@ -144,12 +144,12 @@ pub struct VoterChange {
     number: u64,
 }
 
-/// The final voter entry applied by the leader.
+/// A committed command, snapshot or voter entry in one group.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VoterReceipt {
-    /// Group that changed its voters.
+pub struct CommitPosition {
+    /// Give each new history a fresh group name.
     pub group: String,
-    /// Term and index of the final entry.
+    /// Term and index from application, restore or [`Peer::check_change`].
     pub position: LogPosition,
 }
 
@@ -410,6 +410,15 @@ impl<M: StateMachine> Peer<M> {
         self.run(now, |handle, ms| handle.transfer_to(ms, term, target))
     }
 
+    /// Borrow the local state once it includes this commit. The state may
+    /// include later entries too. Keep driving the voter on `None`.
+    /// Use a confirmed position. A proposal can still be lost. This read
+    /// makes no quorum request.
+    pub fn read_at_least(&mut self, commit: &CommitPosition) -> Result<Option<&M>, PeerError> {
+        let ready = self.with_handle(|handle| handle.check_applied(commit))?;
+        Ok(ready.then_some(&self.state))
+    }
+
     /// Ask for a fresh quorum after the caller requests a read. A successful
     /// start replaces the previous application read and leaves membership
     /// reads alone.
@@ -454,7 +463,7 @@ impl<M: StateMachine> Peer<M> {
         })
     }
 
-    /// Keep the voter running until [`Self::check_change`] returns a receipt.
+    /// Keep driving until [`Self::check_change`] returns the final position.
     pub fn remove_voter(
         &mut self,
         now: Instant,
@@ -466,10 +475,13 @@ impl<M: StateMachine> Peer<M> {
         })
     }
 
-    /// Keep driving the peer on `None`. Save the receipt before the next edit.
+    /// Keep driving the peer on `None`. Save the position before the next edit.
     /// After a timeout or [`PeerError::OutcomeUnknown`], read membership on
     /// the current leader before deciding what to do.
-    pub fn check_change(&mut self, change: VoterChange) -> Result<Option<VoterReceipt>, PeerError> {
+    pub fn check_change(
+        &mut self,
+        change: VoterChange,
+    ) -> Result<Option<CommitPosition>, PeerError> {
         self.with_handle(|handle| handle.check_change(change))
     }
 

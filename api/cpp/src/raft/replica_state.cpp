@@ -536,6 +536,34 @@ std::error_code ReplicaState::ReceiveElectionReply(std::string_view peer, std::o
 
 uint64_t ReplicaState::CommitIndex() const { return committed_; }
 
+std::error_code ReplicaState::CheckApplied(std::string_view group, LogPosition position, uint64_t applied) const {
+  if (failed_) {
+    return Stopped();
+  }
+  if (group != options_.group_id || !position.index || position.index > kMaxIndex || !position.term ||
+      position.term > kMaxTerm) {
+    return Invalid();
+  }
+
+  // An uncommitted suffix may still change. Wait for application before
+  // checking its term, even if the local entry already looks different.
+  if (position.index > applied) {
+    return std::make_error_code(std::errc::resource_unavailable_try_again);
+  }
+
+  // The snapshot includes its last entry. Earlier committed entries in
+  // this group belong to the same prefix (Raft §5.4). Only the term at
+  // the cut and the terms after it survive compaction.
+  const auto base = options_.snapshot;
+  if (position.index < base.index) {
+    return position.term <= base.term ? std::error_code{} : Invalid();
+  }
+
+  const auto offset = position.index - base.index;
+  const auto term = offset == 0 ? base.term : terms_.at(offset - 1);
+  return position.term == term ? std::error_code{} : Invalid();
+}
+
 std::error_code ReplicaState::ReadCommitted(uint64_t index, LogEntry& entry) const {
   if (failed_) {
     return Stopped();

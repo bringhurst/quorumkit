@@ -87,7 +87,9 @@ class Peer final {
     quorumkit_raft_voter_change change_;
   };
 
-  struct VoterReceipt {
+  // Pair the group with the position passed to apply or restore. A new
+  // history needs a new group name, even on the same machines.
+  struct CommitPosition {
     std::string group;
     LogPosition position;
   };
@@ -218,6 +220,25 @@ class Peer final {
     Finish(quorumkit_raft_peer_transfer(Handle(), now_ms, term, Name(target)));
   }
 
+  // Check a confirmed commit on any voter. A proposal alone can be lost.
+  // Drive the peer on false. On true the local state includes this entry
+  // and may include later ones. No quorum round runs here.
+  [[nodiscard]] bool HasApplied(const CommitPosition& commit) const {
+    const auto [term, index] = commit.position;
+    const auto result = quorumkit_raft_peer_check_applied(Handle(), {Name(commit.group), {term, index}});
+    if (result == QUORUMKIT_RAFT_PEER_INVALID) {
+      throw std::invalid_argument("Pass a committed position from this Raft group");
+    }
+    if (result == QUORUMKIT_RAFT_PEER_PENDING) {
+      return false;
+    }
+    if (result != QUORUMKIT_RAFT_PEER_OK) {
+      throw Stopped();
+    }
+
+    return true;
+  }
+
   // Start after the caller asks to read. A successful start replaces
   // the previous application read. Membership reads have their own slot.
   [[nodiscard]] QuorumRead BeginRead(uint64_t term, uint64_t now_ms = Now()) {
@@ -280,17 +301,17 @@ class Peer final {
     return Change(quorumkit_raft_peer_remove_voter, voter, expected, now_ms);
   }
 
-  // Save the receipt before starting another change. On OutcomeUnknown
+  // Save the position before starting another change. On OutcomeUnknown
   // or a timeout, read membership on the current leader before continuing.
-  [[nodiscard]] std::optional<VoterReceipt> CheckChange(VoterChange change) {
-    quorumkit_raft_voter_receipt receipt;
-    const auto result = quorumkit_raft_peer_check_change(Handle(), change.change_, &receipt);
+  [[nodiscard]] std::optional<CommitPosition> CheckChange(VoterChange change) {
+    quorumkit_raft_commit_position commit;
+    const auto result = quorumkit_raft_peer_check_change(Handle(), change.change_, &commit);
     if (result == QUORUMKIT_RAFT_PEER_PENDING) {
       return std::nullopt;
     }
 
     Finish(result);
-    return VoterReceipt{receipt.group, {receipt.position.term, receipt.position.index}};
+    return CommitPosition{commit.group, {commit.position.term, commit.position.index}};
   }
 
   // Requests and replies own their bytes. The transport can queue them.
