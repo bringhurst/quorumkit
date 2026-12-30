@@ -505,6 +505,35 @@ on disk. This measures a slow writer with a small image. The application
 still pays to freeze its state. Publication and trimming the log still
 run on the replica worker.
 
+### Can a follower's disk stop the leader of another group?
+
+Put a [follower](raft_live/follower.cpp) on the front desk's worker.
+Its leader sends Shirley at index 1 in term 5. Pause the follower just
+before it saves the new term. Alice now sends 32 corrections to her
+own district. Release the follower when her ninth call is due.
+
+```sh
+./build-live/benchmarks/raft_groups 1 1 total 25 append
+./build-live/benchmarks/raft_groups 1 1 total 25 append --append-workers 1
+```
+
+The follower has to save the term, write the entry, apply Shirley once
+and acknowledge the write. The program reopens the term file and log
+after shutdown. All 28 runs passed these checks. Each row gives the
+median of seven runs on the same machine. The reply column includes
+the range of the longest reply time in each run.
+
+| Replica workers | Append workers | Peak queue | Timer delay (ms) | Gap between appends (ms) | Reply (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 9 | 187 | 221 | 261 (256 to 271) |
+| 1 | 1 | 1 | 6 | 49 | 27 (19 to 166) |
+| 2 | 0 | 1 | 7 | 51 | 21 (19 to 45) |
+| 2 | 1 | 1 | 8 | 50 | 21 (19 to 166) |
+
+One storage thread let the shared worker serve Alice during the pause.
+With two replica workers the groups already ran on separate threads.
+Groups assigned to the same storage thread still wait for one another.
+
 ### When can Alice write again after a restart?
 
 Run the same disk program with a log full of corrections. The two

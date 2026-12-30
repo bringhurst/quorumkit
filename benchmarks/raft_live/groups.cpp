@@ -334,8 +334,18 @@ struct Workers {
 // reads the same map until the last listener closes.
 Runtime Listen(std::map<std::string, District>& directory, std::size_t office, Workers workers) {
   const auto authorize = [&directory, office](host::RpcMethod method, const host::RpcAddress& address) {
+    if (address.remote_ip != "127.0.0.1") {
+      return false;
+    }
+
+    // The neighboring follower receives one append on the front desk's
+    // listener. Keep it out of the measured districts' packet counts.
+    if (address.group == "neighbor") {
+      return office == 0 && method == host::RpcMethod::kAppendEntries;
+    }
+
     auto group = directory.find(address.group);
-    if (address.remote_ip != "127.0.0.1" || group == directory.end()) {
+    if (group == directory.end()) {
       return false;
     }
 
@@ -403,7 +413,7 @@ void Run(std::size_t count, Workers workers, std::string_view mode, std::chrono:
     group->Drain();
   }
 
-  // Open the neighbor last. With one worker both leaders run on the
+  // Open the neighbor last. With one worker both districts run on the
   // same thread. Release it before any replica joins, including on failure.
   std::unique_ptr<registry::Neighbor> neighbor;
   if (!fault.empty()) {
