@@ -17,6 +17,9 @@ namespace quorumkit::raft::peer {
 Endpoint::Endpoint(ReplicaConfig config, DriverOptions options, const std::string& path, bool create,
                    std::string format, TimeMs now)
     : config_(std::move(config)), options_(options), store_(Store::Open(path, create, config_, std::move(format))) {
+  // Two full images with their headers exceed the transport's 128 MiB
+  // send budget. Reserve one offer before reading or encoding any image.
+  options_.max_snapshot_flights = 1;
   Restart(now);
 }
 
