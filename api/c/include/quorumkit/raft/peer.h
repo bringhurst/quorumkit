@@ -127,6 +127,19 @@ void quorumkit_raft_peer_close(quorumkit_raft_peer* peer);
 quorumkit_raft_peer_result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect* out);
 quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_peer_view* out);
 
+// Inspect the handoff on this peer. The last leader seen in the current
+// term is a routing hint. NULL means no leader is known. Copy the name
+// before the next event or close. Read the term with inspect in this turn.
+quorumkit_raft_peer_result quorumkit_raft_peer_leadership(quorumkit_raft_peer* peer, const char** known_leader,
+                                                          bool* transferring);
+
+// Ask another voter to campaign after it catches up. A stale term returns
+// NOT_LEADER. The current leader cannot target itself. OK starts the attempt.
+// Keep driving Raft until this peer hears from the target in a later term
+// or the caller's deadline passes. Stopping the wait leaves Raft running.
+quorumkit_raft_peer_result quorumkit_raft_peer_transfer(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
+                                                        const char* target);
+
 // Tick by the next deadline. Only a ready leader can accept a command.
 // Submit borrows up to 64 MiB and returns its proposed log position.
 // Match term, index and bytes at APPLY to find the result. A timeout or
@@ -139,7 +152,7 @@ quorumkit_raft_peer_result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer,
 // A successful start replaces the previous application read on this peer.
 // Drain the event. Keep driving the peer while check_read returns PENDING.
 quorumkit_raft_peer_result quorumkit_raft_peer_begin_read(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
-                                                         quorumkit_raft_quorum_read* read);
+                                                          quorumkit_raft_quorum_read* read);
 
 // OK consumes this read. Read the applied state before the next event.
 // Start over if the term or voter list changed (NOT_LEADER), or if the

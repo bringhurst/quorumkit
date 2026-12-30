@@ -49,7 +49,7 @@ pub trait StateMachine {
 }
 
 /// One observation of local progress. A follower may be behind the leader.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Status {
     /// Latest term this voter has seen.
     pub term: u64,
@@ -59,8 +59,12 @@ pub struct Status {
     pub applied: u64,
     /// A custom transport must call [`Peer::tick`] by this time.
     pub deadline: Instant,
-    /// This leader can take proposals in this term.
+    /// The leader applied its opening entry in this term.
     pub leader_ready: bool,
+    /// Last leader seen in the current term. Use this as a routing hint.
+    pub known_leader: Option<String>,
+    /// A leader handing off the group refuses new proposals.
+    pub transferring: bool,
 }
 
 /// Keep this ticket with the local transport until the call ends. A
@@ -325,7 +329,9 @@ impl<M: StateMachine> Peer<M> {
 
     /// Inspect local progress and the next timer.
     pub fn status(&self) -> Result<Status, PeerError> {
-        let view = self.handle()?.inspect()?;
+        let handle = self.handle()?;
+        let view = handle.inspect()?;
+        let (known_leader, transferring) = handle.leadership()?;
         let deadline = self
             .start
             .checked_add(Duration::from_millis(view.deadline_ms))
@@ -337,6 +343,8 @@ impl<M: StateMachine> Peer<M> {
             applied: view.applied,
             deadline,
             leader_ready: view.leader_ready,
+            known_leader,
+            transferring,
         })
     }
 
@@ -393,6 +401,13 @@ impl<M: StateMachine> Peer<M> {
         command: &[u8],
     ) -> Result<LogPosition, PeerError> {
         self.run(now, |handle, ms| handle.propose(ms, term, command))
+    }
+
+    /// Ask another voter to campaign after it catches up. Keep driving until
+    /// [`Self::status`] names the target in a later term or time runs out.
+    /// Stopping the wait leaves the election running.
+    pub fn transfer_to(&mut self, now: Instant, term: u64, target: &str) -> Result<(), PeerError> {
+        self.run(now, |handle, ms| handle.transfer_to(ms, term, target))
     }
 
     /// Ask for a fresh quorum after the caller requests a read. A successful

@@ -431,6 +431,53 @@ class TestPeer:
         a.complete(call, "b", reply)
         a.complete(call, "b", reply)
 
+    def test_handoff_and_return(self) -> None:
+        voters = ["a", "b"]
+        with self.peer("a", voters) as a, self.peer("b", voters) as b:
+            peers = {"a": a, "b": b}
+
+            def send(sender: str) -> None:
+                source = peers[sender]
+                (call,) = source.take_requests()
+                target = peers[call.destination]
+                reply = target.receive(sender, call.data)
+                source.complete(call, call.destination, reply)
+
+            assert a.status.known_leader is None
+            self.advance(a)
+            for _ in range(3):
+                send("a")
+
+            first = a.status
+            assert first.known_leader == "a"
+            with pytest.raises(raft.NotLeaderError):
+                a.transfer_to(first.term - 1, "b")
+            with pytest.raises(ValueError):
+                a.transfer_to(first.term, "a")
+            with pytest.raises(ValueError):
+                a.transfer_to(first.term, "b\0c")
+
+            for old, new in [("a", "b"), ("b", "a")]:
+                leader = peers[old]
+                term = leader.status.term
+                leader.transfer_to(term, new)
+                assert leader.status.transferring
+                with pytest.raises(raft.BusyError):
+                    leader.propose(term, b"Steve")
+
+                # Send the handoff, the vote request and the opening entry.
+                send(old)
+                send(new)
+                send(new)
+                assert leader.status.known_leader == new
+                assert not leader.status.transferring
+                assert leader.status.term > term
+                assert peers[new].status.leader_ready
+
+            with pytest.raises(raft.NotLeaderError):
+                a.propose(first.term, b"Steve")
+            assert a.propose(a.status.term, b"Steve").index == 4
+
     def test_a_read_needs_a_new_reply(self) -> None:
         voters = ["a", "b", "c"]
         with self.peer("a", voters) as a, self.peer("b", voters) as b:

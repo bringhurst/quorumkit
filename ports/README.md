@@ -77,7 +77,9 @@ or use the [braft packet driver](../compat/braft/docs/index.md), replace
 For a live voter, include `quorumkit/raft/peer.h` and link the shared
 library. Give each voter its own directory and connect your transport.
 For a [fresh read](../website/docs/reference/reads.md#check-a-read-in-the-owner-loop),
-start a quorum round and drive the voter until it can answer.
+start a quorum round and drive the voter until it can answer. After a
+[leadership transfer](../website/docs/raft/processes.md#who-won-the-election),
+check the new leader's name and term before stopping the old voter.
 
 For the [three-process example](../website/docs/api/c.md#three-voters-in-separate-processes),
 build the SDK from source with braft and TLS enabled.

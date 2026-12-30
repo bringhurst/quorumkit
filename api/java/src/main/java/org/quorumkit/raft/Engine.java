@@ -525,7 +525,15 @@ final class Engine<S, C, R> {
         timeout,
         ignored -> {
           checkTerm(term);
+
+          // A transfer to ourselves queues no election. Waiting for the next
+          // term would turn a bad target into a timeout.
+          if (config.peer.equals(peer)) {
+            throw new IllegalArgumentException("Choose another voter to lead the group");
+          }
+
           requireSuccess(event(Op.TRANSFER, new Request().number(term).text(Raft.id(peer))));
+
           return () ->
               status().term() > term && status().knownLeader().filter(peer::equals).isPresent()
                   ? Optional.of(true)

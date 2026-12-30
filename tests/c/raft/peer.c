@@ -59,6 +59,11 @@ static void* OtherThread(void* peer) {
   assert(quorumkit_raft_peer_wait(peer, 5000, 0) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_step(peer, 5000) == QUORUMKIT_RAFT_PEER_INVALID);
 
+  const char* leader;
+  bool transferring;
+  assert(quorumkit_raft_peer_leadership(peer, &leader, &transferring) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_transfer(peer, 5000, 1, "b") == QUORUMKIT_RAFT_PEER_INVALID);
+
   quorumkit_raft_quorum_read round = {0};
   assert(quorumkit_raft_peer_begin_read(peer, 5000, 1, &round) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_check_read(peer, round) == QUORUMKIT_RAFT_PEER_INVALID);
@@ -430,6 +435,68 @@ static void Resize(void) {
   quorumkit_raft_peer_close(a);
 }
 
+// Deliver one request in a pair. A transfer can start a vote on the
+// receiver, so leave any new requests for the next turn.
+static void Pass(Peer* from, const char* sender, Peer* to, uint64_t now) {
+  const Effect send = Take(from, QUORUMKIT_RAFT_SEND);
+  Drained(from);
+
+  Bytes reply;
+  assert(quorumkit_raft_peer_receive(to, now, sender, send.bytes, &reply) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_complete(from, now, send.destination, send.ticket, reply) == QUORUMKIT_RAFT_PEER_OK);
+}
+
+static void Handoff(void) {
+  Peer *a, *b;
+  assert(quorumkit_raft_peer_create("fees", "a", "front", voters, 2, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_create("fees", "b", "north", voters, 2, 0, &b) == QUORUMKIT_RAFT_PEER_OK);
+
+  const char* leader;
+  bool transferring;
+  assert(quorumkit_raft_peer_leadership(a, &leader, &transferring) == QUORUMKIT_RAFT_PEER_OK);
+  assert(!leader && !transferring);
+
+  const uint64_t now = Inspect(a).deadline_ms;
+  assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  Pass(a, "a", b, now);  // Pre-vote.
+  Pass(a, "a", b, now);  // Vote.
+  Pass(a, "a", b, now);  // Opening entry.
+  const uint64_t term = Inspect(a).term;
+
+  // A stale handle has no say in the choice of target, even on A.
+  assert(quorumkit_raft_peer_transfer(a, now, term - 1, "a") == QUORUMKIT_RAFT_PEER_NOT_LEADER);
+  assert(quorumkit_raft_peer_transfer(a, now, term - 1, "b") == QUORUMKIT_RAFT_PEER_NOT_LEADER);
+  assert(quorumkit_raft_peer_transfer(b, now, term, "a") == QUORUMKIT_RAFT_PEER_NOT_LEADER);
+  assert(quorumkit_raft_peer_transfer(a, now, term, "a") == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_transfer(a, now, term, "c") == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_transfer(a, now, term, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+
+  assert(quorumkit_raft_peer_transfer(a, now, term, "b") == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_leadership(a, &leader, &transferring) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  const Effect handoff = Take(a, QUORUMKIT_RAFT_SEND);
+  Drained(a);
+  assert(quorumkit_raft_peer_leadership(a, &leader, &transferring) == QUORUMKIT_RAFT_PEER_OK);
+  assert(transferring && strcmp(leader, "a") == 0);
+
+  // B starts its campaign. A must refuse new charges even before
+  // it gets B's reply or learns about the higher term.
+  Bytes reply;
+  assert(quorumkit_raft_peer_receive(b, now, "a", handoff.bytes, &reply) == QUORUMKIT_RAFT_PEER_OK);
+  Position charge;
+  assert(quorumkit_raft_peer_submit(a, now, term, command, &charge) == QUORUMKIT_RAFT_PEER_BUSY);
+  assert(quorumkit_raft_peer_complete(a, now, "b", handoff.ticket, reply) == QUORUMKIT_RAFT_PEER_OK);
+  Pass(b, "b", a, now);  // Vote in the next term.
+  Pass(b, "b", a, now);  // B's first entry tells A who won.
+
+  assert(Inspect(b).leader_ready && Inspect(a).term > term);
+  assert(quorumkit_raft_peer_leadership(a, &leader, &transferring) == QUORUMKIT_RAFT_PEER_OK);
+  assert(!transferring && strcmp(leader, "b") == 0);
+  assert(quorumkit_raft_peer_submit(a, now, term, command, &charge) == QUORUMKIT_RAFT_PEER_NOT_LEADER);
+
+  quorumkit_raft_peer_close(b);
+  quorumkit_raft_peer_close(a);
+}
+
 static int Remove(const char* path, const struct stat* info, int kind, struct FTW* visit) {
   (void)info;
   (void)kind;
@@ -445,6 +512,7 @@ int main(void) {
   FailedSave();
   Three();
   Resize();
+  Handoff();
 
   assert(chdir("/") == 0 && nftw(path, Remove, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }

@@ -122,13 +122,19 @@ class Request:
 
 @dataclass(frozen=True, slots=True)
 class Status:
-    """Local Raft progress and the next deadline on the host clock."""
+    """Local Raft progress and the next deadline on the host clock.
+
+    The last leader seen in this term is a routing hint. During a
+    transfer the leader refuses new proposals until the attempt ends.
+    """
 
     term: int
     committed: int
     applied: int
     deadline_ms: int
     leader_ready: bool
+    known_leader: str | None
+    transferring: bool
 
 
 def _now() -> int:
@@ -288,12 +294,24 @@ class Peer(Session):
             if self._lib.quorumkit_raft_peer_inspect(self._handle, view):
                 raise RuntimeError("Cannot inspect the Raft voter")
 
+            # Read both views in one turn. Copy the name before the next
+            # event can change the leader or close the peer.
+            leader = ctypes.c_char_p()
+            transferring = ctypes.c_bool()
+            if self._lib.quorumkit_raft_peer_leadership(
+                self._handle, leader, transferring
+            ):
+                raise RuntimeError("Cannot inspect Raft leadership")
+
+            name = leader.value
             return Status(
                 view.term,
                 view.committed,
                 view.applied,
                 view.deadline_ms,
                 view.leader_ready,
+                name.decode() if name is not None else None,
+                transferring.value,
             )
 
     def connect(
@@ -351,6 +369,19 @@ class Peer(Session):
                 position,
             )
             return LogPosition(position.term, position.index)
+
+    def transfer_to(self, term: int, target: str) -> None:
+        """Ask another voter to campaign after it catches up.
+
+        Keep driving until status names the target in a later term or
+        the deadline passes. Stopping the wait leaves the election running.
+        """
+        with self._call():
+            self._event(
+                self._lib.quorumkit_raft_peer_transfer,
+                uint64(term),
+                _name(target),
+            )
 
     def begin_read(self, term: int) -> QuorumRead:
         """Start a fresh round after the caller asks to read.

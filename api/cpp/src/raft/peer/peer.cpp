@@ -262,6 +262,40 @@ Result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_pee
   return QUORUMKIT_RAFT_PEER_OK;
 }
 
+Result quorumkit_raft_peer_leadership(quorumkit_raft_peer* peer, const char** known_leader, bool* transferring) {
+  if (!known_leader || !transferring) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+
+  const auto& view = peer->view;
+  *known_leader = view.known_leader ? view.known_leader->c_str() : nullptr;
+  *transferring = view.transferring;
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
+Result quorumkit_raft_peer_transfer(quorumkit_raft_peer* peer, uint64_t now, uint64_t term, const char* target) {
+  if (!Name(target)) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  return Run(peer, now, [&] {
+    if (!peer->view.leader_ready || peer->view.term != term) {
+      return std::make_error_code(std::errc::operation_not_permitted);
+    }
+
+    // Handing the group to this same process would never start an election.
+    if (peer->endpoint.config().local_peer == target) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    return peer->endpoint.driver().TransferLeadership(now, term, target);
+  });
+}
+
 Result quorumkit_raft_peer_tick(quorumkit_raft_peer* peer, uint64_t now) {
   return Run(peer, now, [&] { return peer->endpoint.driver().Tick(now); });
 }
@@ -288,7 +322,7 @@ Result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now, uint6
 }
 
 Result quorumkit_raft_peer_begin_read(quorumkit_raft_peer* peer, uint64_t now, uint64_t term,
-                                       quorumkit_raft_quorum_read* out) {
+                                      quorumkit_raft_quorum_read* out) {
   if (!out) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }

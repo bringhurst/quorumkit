@@ -9,6 +9,7 @@ quorumkit_raft_peer_connect
 quorumkit_raft_peer_create
 quorumkit_raft_peer_inspect
 quorumkit_raft_peer_join_as_learner
+quorumkit_raft_peer_leadership
 quorumkit_raft_peer_next
 quorumkit_raft_peer_read_membership
 quorumkit_raft_peer_receive
@@ -18,4 +19,5 @@ quorumkit_raft_peer_snapshot
 quorumkit_raft_peer_step
 quorumkit_raft_peer_submit
 quorumkit_raft_peer_tick
+quorumkit_raft_peer_transfer
 quorumkit_raft_peer_wait

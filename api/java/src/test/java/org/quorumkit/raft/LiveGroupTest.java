@@ -84,6 +84,48 @@ class LiveGroupTest {
   }
 
   @Test
+  void handingTheGroupToTheCurrentLeaderCannotStartAnElection() throws InterruptedException {
+    try (var front = Raft.inMemory("fees").open(SUMS)) {
+      var leader = front.awaitLeadership(WAIT);
+      assertThrowsExactly(
+          IllegalArgumentException.class, () -> leader.transferTo(front.localPeer(), WAIT));
+
+      assertEquals(leader.term(), front.requireLeadership().term());
+      assertEquals(3L, leader.submit(3L, WAIT));
+    }
+  }
+
+  @Test
+  void theFirstHandleCannotChargeAnotherFeeWhenLeadershipReturns(@TempDir Path data)
+      throws InterruptedException {
+    var network = new Network();
+    var fees = Raft.group("fees").transport(network);
+    try (var front = fees.localPeer("a").directory(data.resolve("a")).bootstrap("a").open(SUMS);
+        var north = fees.localPeer("b").directory(data.resolve("b")).joinAsLearner().open(SUMS)) {
+      var first = front.awaitLeadership(WAIT);
+      first.addVoter("b", WAIT);
+      var payment = first.submitWithPosition(3L, WAIT);
+      assertEquals(3L, north.readAtLeast(payment.position(), WAIT));
+
+      first.transferTo("b", WAIT);
+      var second = north.awaitLeadership(WAIT);
+      assertTrue(second.term() > first.term());
+      assertEquals(5L, second.submit(2L, WAIT));
+
+      // The same process leads again. Its old handle must fail before
+      // the driver can reserve a position for a duplicate charge.
+      second.transferTo("a", WAIT);
+      var current = front.awaitLeadership(WAIT);
+      assertTrue(current.term() > second.term());
+      var before = current.readMembership(WAIT);
+      assertThrows(NotLeaderException.class, () -> first.transferTo("a", WAIT));
+      assertThrows(NotLeaderException.class, () -> first.submit(3L, WAIT));
+      assertEquals(before, current.readMembership(WAIT));
+      assertEquals(5L, current.readWithQuorum(WAIT));
+    }
+  }
+
+  @Test
   void interruptPromotionWhenTheFirstProbeLeaves(@TempDir Path data) throws Exception {
     var network = new Network();
     var local = Raft.group("sums").transport(network).localPeer("a").directory(data);
