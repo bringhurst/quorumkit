@@ -62,6 +62,7 @@ class ReplicaState final {
   [[nodiscard]] uint64_t ReplicationSequence() const { return replication_id_; }
   [[nodiscard]] uint64_t CommitIndex() const;
   [[nodiscard]] LogPosition SnapshotPosition() const { return options_.snapshot; }
+  [[nodiscard]] std::error_code CheckApplied(std::string_view group, LogPosition position, uint64_t applied) const;
   [[nodiscard]] std::error_code ReadCommitted(uint64_t index, LogEntry& entry) const;
   [[nodiscard]] const VoterConfiguration& LatestVoters() const;
   [[nodiscard]] std::error_code ReadMembership(uint64_t applied, MembershipView& view) const;

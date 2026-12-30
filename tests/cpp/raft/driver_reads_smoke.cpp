@@ -405,6 +405,16 @@ void ReadAppliedData() {
   assert(driver->ReadAppliedData(0, result) == std::errc::invalid_argument);
   assert(!driver->ReadAppliedData(3, result) && !result);
 
+  // A disk can already contain the requested bytes before the voter
+  // learns the commit. Reject foreign positions even while behind.
+  const LogPosition edit{3, 3};
+  assert(driver->CheckApplied("g", edit) == std::errc::resource_unavailable_try_again);
+  assert(driver->CheckApplied("fees", edit) == std::errc::invalid_argument);
+  assert(driver->CheckApplied("g", {0, 3}) == std::errc::invalid_argument);
+  assert(driver->CheckApplied("g", {3, 0}) == std::errc::invalid_argument);
+  assert(driver->CheckApplied("g", {3, UINT64_MAX}) == std::errc::invalid_argument);
+  assert(driver->CheckApplied("g", {UINT64_MAX, 3}) == std::errc::invalid_argument);
+
   protocol::AppendResponse reply;
   const protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
                                       .term = 4,
@@ -413,6 +423,10 @@ void ReadAppliedData() {
   assert(!driver->ReceiveAppend(1, append, {}, reply) && reply.success);
   assert(!driver->ReadAppliedData(1, result) && result);
   assert(result->position.index == 3 && result->position.term == 3 && result->data == "applied");
+  assert(!driver->CheckApplied("g", edit));
+  assert(!driver->CheckApplied("g", {2, 2}));
+  assert(driver->CheckApplied("g", {2, 3}) == std::errc::invalid_argument);
+  assert(driver->CheckApplied("g", {4, 5}) == std::errc::resource_unavailable_try_again);
   assert(!driver->ReadAppliedData(4, result) && !result);
   assert(!driver->ReadAppliedData(5, result) && !result);
 
@@ -423,6 +437,19 @@ void ReadAppliedData() {
   assert(driver->ReadAppliedData(3, result) == std::errc::result_out_of_range);
   assert(driver->ReadAppliedData(4, result) == std::errc::result_out_of_range);
   assert(!driver->ReadAppliedData(5, result) && !result);
+
+  // A later snapshot still lets Bob read through Alice's correction.
+  assert(!driver->CheckApplied("g", edit));
+  assert(!driver->CheckApplied("g", {3, 4}));
+  assert(driver->CheckApplied("g", {4, 3}) == std::errc::invalid_argument);
+  assert(driver->CheckApplied("g", {2, 4}) == std::errc::invalid_argument);
+  assert(driver->CheckApplied("fees", edit) == std::errc::invalid_argument);
+
+  auto next = append;
+  next.leader_commit = 5;
+  assert(!driver->ReceiveAppend(3, next, {}, reply) && reply.success);
+  assert(!driver->CheckApplied("g", {4, 5}));
+  assert(driver->CheckApplied("g", {3, 5}) == std::errc::invalid_argument);
 }
 
 void ReadWithinLeaderLease() {

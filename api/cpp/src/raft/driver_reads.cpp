@@ -10,6 +10,14 @@ namespace quorumkit::raft {
 // Follow the no-op, fresh quorum and lease checks below. Each has to rule out
 // an earlier change of leader (Ongaro's thesis, §6.4).
 
+std::error_code Driver::CheckApplied(std::string_view group, LogPosition position) const {
+  if (auto ec = StoreReady()) {
+    return ec;
+  }
+
+  return replica_->CheckApplied(group, position, applied_);
+}
+
 std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedData>& entry) const {
   if (auto ec = StoreReady()) {
     return ec;

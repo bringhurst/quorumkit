@@ -323,6 +323,14 @@ class Driver final {
   [[nodiscard]] std::error_code GetView(ReplicaView& view) const;
   [[nodiscard]] uint64_t AppliedIndex() const;
 
+  // Has this voter applied a committed position from the same group?
+  // Pass a position from a successful application or voter change. A
+  // proposal alone can be overwritten. A snapshot covers earlier entries
+  // without keeping their terms. Give a new history a new group name.
+  // On resource_unavailable_try_again, drive the voter and check again.
+  // Success gives a lower bound on local state. It makes no quorum call.
+  [[nodiscard]] std::error_code CheckApplied(std::string_view group, LogPosition position) const;
+
   // Find the first data entry from index through the local applied index.
   // Return result_out_of_range if index was compacted. An empty result means
   // there is no data entry in the range. Indexes start at one.
