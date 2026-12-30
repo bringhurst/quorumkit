@@ -1,4 +1,6 @@
+#include "callback_voter.hpp"
 #include "first_voter.hpp"
+#include "learner_term.hpp"
 #include "stock_fixture.hpp"
 
 namespace stock_test {
@@ -467,6 +469,26 @@ int main(int argc, char** argv) {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
+
+    if (argc == 2 && std::string_view(argv[1]) == "learner-term") {
+      TempDirectory root;
+      StockServer north, south;
+      const int result = compat::test::LearnerTerm{}.Run(root.Path(), north.Peer(), south.Peer());
+
+      // Stock braft queues the catch-up callback before updating the
+      // term. If that callback takes the node lock first, it reports
+      // ECATCHUP. If step_down takes it first, it reports EPERM.
+      Require(result == braft::ECATCHUP || result == EPERM, "unexpected learner failure");
+      return 0;
+    }
+
+    if (argc == 5 && std::string_view(argv[1]) == "callback-voter") {
+      const braft::PeerId peer(argv[3]);
+      StockServer server(peer.addr);
+      quorumkit::braft::test::CallbackVoter{}.Run(argv[2], peer, argv[4]);
+      return 0;
+    }
+
     if (argc == 5 && std::string_view(argv[1]) == "first-voter") {
       const braft::PeerId peer(argv[3]);
       StockServer server(peer.addr);
@@ -474,13 +496,18 @@ int main(int argc, char** argv) {
       return 0;
     }
 
-    if (argc == 3 && std::string_view(argv[1]) == "first-voter-handoff") {
+    if (argc == 3 && (std::string_view(argv[1]) == "first-voter-handoff" || std::string_view(argv[1]) == "fail" ||
+                      std::string_view(argv[1]) == "drain")) {
+      // Each pair gets a clean disk. Switch Node libraries only after the
+      // writer has exited so neither process can help the other recover.
+      const bool first = std::string_view(argv[1]) == "first-voter-handoff";
+      const auto voter = first ? "first-voter" : "callback-voter";
       for (auto writer : {argv[0], argv[2]}) {
         for (auto reader : {argv[0], argv[2]}) {
           TempDirectory root;
           const auto peer = StockServer{}.Peer().to_string();
-          RunChild(writer, {"first-voter", root.Path().string(), peer, "create"});
-          RunChild(reader, {"first-voter", root.Path().string(), peer, "reopen"});
+          RunChild(writer, {voter, root.Path().string(), peer, first ? "create" : argv[1]});
+          RunChild(reader, {voter, root.Path().string(), peer, "reopen"});
         }
       }
       return 0;

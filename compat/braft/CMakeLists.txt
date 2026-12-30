@@ -480,6 +480,16 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       COMMAND quorumkit_stock_braft first-voter-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
     set_tests_properties(quorumkit-first-voter-handoff PROPERTIES LABELS interop TIMEOUT 60)
 
+    add_test(NAME quorumkit-stock-learner-term COMMAND quorumkit_stock_braft learner-term)
+    add_test(NAME quorumkit-shim-learner-term COMMAND quorumkit_braft_cpp_node_test learner-term)
+    set_tests_properties(quorumkit-stock-learner-term quorumkit-shim-learner-term PROPERTIES LABELS interop TIMEOUT 30)
+
+    foreach(mode fail drain)
+      add_test(NAME quorumkit-callback-${mode}
+        COMMAND quorumkit_stock_braft ${mode} $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
+      set_tests_properties(quorumkit-callback-${mode} PROPERTIES LABELS interop TIMEOUT 60)
+    endforeach()
+
     add_test(NAME quorumkit-bootstrap-handoff
       COMMAND quorumkit_stock_braft bootstrap-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
     add_test(NAME quorumkit-stock-snapshot-copy

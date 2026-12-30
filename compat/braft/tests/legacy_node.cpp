@@ -1,4 +1,6 @@
+#include "callback_voter.hpp"
 #include "first_voter.hpp"
+#include "learner_term.hpp"
 #include "legacy_fixture.hpp"
 
 namespace legacy_test {
@@ -518,6 +520,23 @@ void BootstrapReplica(int64_t snapshot_index) {
 
 int main(int argc, char** argv) {
   using namespace legacy_test;
+
+  if (argc == 2 && std::string_view(argv[1]) == "learner-term") {
+    DataDirectory root;
+    Server north, south;
+
+    // The shim handles the higher term and ends the change on one worker.
+    const int result = quorumkit::braft::test::LearnerTerm{}.Run(root.Path(), north.peer(), south.peer());
+    assert(result == EPERM);
+    return 0;
+  }
+
+  if (argc == 5 && std::string_view(argv[1]) == "callback-voter") {
+    const braft::PeerId peer(argv[3]);
+    Server server({}, peer.addr);
+    quorumkit::braft::test::CallbackVoter{}.Run(argv[2], peer, argv[4]);
+    return 0;
+  }
 
   if (argc == 5 && std::string_view(argv[1]) == "first-voter") {
     const braft::PeerId peer(argv[3]);

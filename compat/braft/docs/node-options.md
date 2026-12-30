@@ -51,9 +51,14 @@ it, and how close must it get to the tip?
 
 With `NodeOptions::catchup_timeout_ms = 0`, the leader uses the election
 timeout. The shim renews while every lagging learner answers a request
-sent within the current election timeout. If a learner fails to catch up,
-the Node closure gets `braft::ECATCHUP`. Read the voter list again before
-retrying.
+sent within the current election timeout. If time runs out, the Node
+closure gets `braft::ECATCHUP`.
+
+The learner can also report a higher term. The shim steps down and
+returns `EPERM`. Stock braft schedules the catch-up callback and the
+term change on separate paths. The first to take the node lock decides
+which error the caller sees: `braft::ECATCHUP` for catch-up or `EPERM`
+for step-down. Read the voter list from the new leader before retrying.
 
 `NodeOptions::catchup_margin` permits a lag of 1,000 entries by stock
 default. Zero requires the tip. Even with a large margin, every new
