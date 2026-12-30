@@ -15,11 +15,12 @@ quorumkit/sharding.hpp. The C target is QuorumKit::ShardingC.
 
 For Raft, link QuorumKit::Raft and include quorumkit/raft/driver.hpp.
 To simulate a leader crash, link QuorumKit::RaftSimulation and include
-quorumkit/raft/simulation.h.
+quorumkit/raft/simulation.hpp in C++ or quorumkit/raft/simulation.h in C.
 
 For an atomic register, link QuorumKit::Abd and include
 quorumkit/abd/register.hpp. To lose the reply to a write,
-link QuorumKit::AbdSimulation and include quorumkit/abd/simulation.h.
+link QuorumKit::AbdSimulation and include quorumkit/abd/simulation.hpp
+in C++ or quorumkit/abd/simulation.h in C.
 
 For a single drawing, link QuorumKit::FastPaxos or QuorumKit::RingPaxos.
 The C targets are QuorumKit::AbdC, QuorumKit::PaxosC, QuorumKit::FastPaxosC,

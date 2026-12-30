@@ -61,6 +61,10 @@ reply, link the [ABD simulator](../api/c/include/quorumkit/abd/simulation.h)
 with `QuorumKit::AbdSimulation`. Ship each simulator's shared library
 with the client that uses it.
 
+Use the same targets from C++20. [Restart a Raft voter](../tests/cpp/raft/simulation.cpp)
+with `quorumkit/raft/simulation.hpp`. [Finish Alice's write](../tests/cpp/abd/simulation.cpp)
+with `quorumkit/abd/simulation.hpp` after the front desk loses power.
+
 See [the target list](quorumkit/usage) for Fast and Ring Paxos and the
 individual Raft transitions. To run a [live Raft voter](../api/c/include/quorumkit/raft/peer.h)
 or use the [braft packet driver](../compat/braft/docs/index.md), replace
