@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Lake fetches this commit from the checkout as a Git remote.
+          fetch-depth: 0
           persist-credentials: false
       - run: .github/install-lean.sh
       - run: |
@@ -40,6 +42,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
+      - name: Prove a client rule and run placement in another Lake project
+        run: ./tests/install/lean.sh
       - name: Check storage histories
         run: uv run --locked pytest tests/simulation/storage
       - name: Measure SWIM delays and replay the schedules
