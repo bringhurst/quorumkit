@@ -213,9 +213,11 @@ example : (History.view twice.state.book).lookup 42 change.value = some ⟨7, 1�
     have present : Input.packet cmd ∈ delayed := cut ▸ List.mem_append_right _ List.mem_cons_self
     simp [delayed, apply] at present
 
-  have frame : initial.book.commit writer 1 = some (corrected.book, change) := by decide
   have run : delayed.foldlM (Worker.step 7) waiting = some twice := by decide
-  have promise := Worker.after_sync (w := saving) aligned rfl frame rfl rfl packets run rfl
+  -- Both transmissions carried the decision. The old callback has no
+  -- vote or frame to offer. Recover the witness from the pending save.
+  obtain ⟨_, _, _, promise⟩ := retrySave.synced_append (replica := start) (segment := segment)
+    (slot := 2) (index := 1) (item := change) .idle aligned rfl rfl packets run rfl
   exact (promise.retry _ _).mpr ⟨rfl, rfl⟩
 
 -- Ticket 4 belongs to the payload write. A duplicate cannot stand in

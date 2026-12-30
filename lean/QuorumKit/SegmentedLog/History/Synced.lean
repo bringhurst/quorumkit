@@ -93,4 +93,37 @@ theorem Worker.after_sync {segment : Segment} {writer : Writer segment Batch.Rec
   rw [related.state]
   exact tail.guarantee stored commit
 
+/-- At the end of the input prefix, the pending write still carries the
+choice checked on delivery. The projection also recovers the disk
+witness after earlier restarts. -/
+private theorem writing {r : Replica} {cmd : Command} (related : Represents w r)
+    (aligned : Aligned origin r) (job : w.job = .save cmd) :
+    Stored origin w.disk w.state ∧ ∃ after, Chosen w.state cmd after := by
+  cases related <;> simp at job
+  case save decision =>
+    subst cmd
+    exact ⟨aligned, decision⟩
+
+/-- A sync callback carries only its ticket. Recover the writer, the
+committed frame and the saved result from the earlier delivery. Starting
+with a checked disk and checking packets suffices at every later sync. -/
+theorem Dispatch.synced_append {start : Worker} {replica : Replica} {earlier : List Input}
+    {events : List Event} {segment : Segment} {slot index : Nat} {item : Batch.Record}
+    (head : Dispatch origin start earlier w events) (initial : Represents start replica)
+    (aligned : Aligned origin replica) (job : w.job = .save ⟨slot, .append segment index item⟩)
+    (sync : w.step origin (.callback w.ticket .synced) = some pending)
+    (packets : Authorized origin pending inputs)
+    (run : inputs.foldlM (Worker.step origin) pending = some last) (idle : last.job = .idle) :
+    ∃ (writer : Writer segment Batch.Record) (book : Journal Batch.Bytes),
+      w.state.book.commit writer index = some (book, item) ∧
+      Specification.AppendGuarantee (History.result item) item.value (History.view book)
+        (History.view last.state.book) := by
+  obtain ⟨_, related, execution⟩ := head.project initial
+  obtain ⟨stored, _, chosen⟩ := writing related (execution.project aligned).1 job
+  -- The append constructor fixes the next partition slot and names the
+  -- exact item whose cumulative acknowledgments authorized this save.
+  cases chosen with
+  | append active commit =>
+    exact ⟨_, _, commit, Worker.after_sync stored active commit job sync packets run idle⟩
+
 end QuorumKit.SegmentedLog.Callbacks
