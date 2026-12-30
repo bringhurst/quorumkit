@@ -165,15 +165,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   endif()
 endif()
 
-if(TARGET brpc::brpc)
-  set(quorumkit_brpc brpc::brpc)
-elseif(QUORUMKIT_BUILD_BRPC)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(QUORUMKIT_BRPC REQUIRED IMPORTED_TARGET brpc)
-  set(quorumkit_brpc PkgConfig::QUORUMKIT_BRPC)
-endif()
+if(QUORUMKIT_BUILD_BRPC OR TARGET brpc::brpc)
+  include(../../cmake/QuorumKitBrpc.cmake)
+  if(NOT TARGET QuorumKit::BraftBrpc)
+    message(FATAL_ERROR "Install brpc with vcpkg or put brpc.pc on PKG_CONFIG_PATH")
+  endif()
 
-if(quorumkit_brpc)
   find_package(Threads REQUIRED)
   add_library(quorumkit_braft_rpc STATIC
     cli_client.cpp live_membership.cpp live_replica.cpp live_rpc.cpp live_runtime.cpp rpc.cpp rpc_endpoint.cpp cli.proto
@@ -181,9 +178,7 @@ if(quorumkit_brpc)
   protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
   target_include_directories(quorumkit_braft_rpc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_rpc
-    PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot
-      $<BUILD_INTERFACE:${quorumkit_brpc}>
-      $<INSTALL_INTERFACE:QuorumKit::BraftBrpc>
+    PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot QuorumKit::BraftBrpc
     PRIVATE quorumkit_braft_append Threads::Threads
   )
 
@@ -200,17 +195,28 @@ if(quorumkit_brpc)
 endif()
 
 if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
-  if(NOT quorumkit_brpc)
+  if(NOT TARGET quorumkit_braft_rpc)
     message(FATAL_ERROR "The braft C++ shim requires QUORUMKIT_BUILD_BRPC or an existing brpc target")
   endif()
 
-  find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h REQUIRED)
+  if(QUORUMKIT_BUNDLE_BRAFT_HEADERS)
+    # Build against exactly the headers that the downstream client will see.
+    set(QUORUMKIT_STOCK_BRAFT_INCLUDE "${QUORUMKIT_BRAFT_PROTO_DIR}")
+  else()
+    find_path(QUORUMKIT_STOCK_BRAFT_INCLUDE NAMES braft/raft.h REQUIRED)
+  endif()
+
   find_package(gflags CONFIG REQUIRED)
+  if(TARGET unofficial::brpc::brpc AND TARGET gflags::gflags)
+    # vcpkg's brpc target links this name. The static variant names the
+    # same archive a second time on the final application's link line.
+    set(GFLAGS_TARGET gflags::gflags)
+  endif()
+
   add_library(quorumkit_braft_state_machine STATIC legacy/state_machine.cpp)
   target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
   target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::RaftCore protobuf::libprotobuf
-    $<BUILD_INTERFACE:${quorumkit_brpc}>
-    $<INSTALL_INTERFACE:QuorumKit::BraftBrpc>
+    QuorumKit::BraftBrpc
     $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>
   )
   set_target_properties(quorumkit_braft_state_machine PROPERTIES EXPORT_NAME BraftStateMachine)
@@ -287,6 +293,12 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     set(legacy_proto_output "${CMAKE_CURRENT_BINARY_DIR}/legacy-proto")
     file(MAKE_DIRECTORY "${legacy_proto_output}")
     set(legacy_proto_names enum local_file_meta raft)
+    if(QUORUMKIT_BUNDLE_BRAFT_HEADERS)
+      # A stock build normally puts errno.pb.h next to raft.h.
+      list(APPEND legacy_proto_names errno)
+      list(APPEND header_names fsync.h)
+    endif()
+
     if("protobuf_file.h" IN_LIST header_names AND
        EXISTS "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/snapshot.h" AND
        EXISTS "${QUORUMKIT_BRAFT_PROTO_DIR}/braft/file_service.proto" AND
@@ -338,6 +350,16 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
       DEPENDS protobuf::protoc ${legacy_proto_inputs}
       VERBATIM
     )
+    if(QUORUMKIT_BUNDLE_BRAFT_HEADERS)
+      # Both archives include raft.h before the Node library links them.
+      # Parallel builds must wait for its generated headers too.
+      add_custom_target(quorumkit_braft_headers DEPENDS ${legacy_proto_headers})
+      foreach(target quorumkit_braft_state_machine quorumkit_braft_cpp_services)
+        add_dependencies(${target} quorumkit_braft_headers)
+        target_include_directories(${target} SYSTEM PUBLIC $<BUILD_INTERFACE:${legacy_proto_output}>)
+      endforeach()
+    endif()
+
     target_sources(quorumkit_braft_cpp_node PRIVATE
       legacy/local_snapshot.cpp legacy/registered_snapshot.cpp legacy/snapshot.cpp
       legacy/snapshot_adaptor.cpp legacy/snapshot_throttle.cpp legacy/stock_snapshot.cpp
@@ -372,6 +394,10 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
 
     foreach(header IN LISTS header_names)
       set(path "${QUORUMKIT_STOCK_BRAFT_INCLUDE}/braft/${header}")
+      if(QUORUMKIT_BUNDLE_BRAFT_HEADERS)
+        install(FILES "${path}" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/braft-proto/braft)
+      endif()
+
       set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
       file(SHA256 "${path}" hash)
       list(APPEND header_hashes "${hash}")

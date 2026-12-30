@@ -5,9 +5,10 @@ option(QUORUMKIT_BUILD_BENCHMARKS "Build the native benchmarks with Google Bench
 option(QUORUMKIT_BUILD_RAFT_PEER "Build the live Raft voter with disk storage and packet codecs" OFF)
 option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft adapter and live Raft voter" OFF)
 option(QUORUMKIT_BUILD_TRANSPORT "Build the mutual TLS packet transport" OFF)
-option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
+option(QUORUMKIT_BUILD_BRPC "Find brpc and build the RPC adapter" OFF)
 option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braft library" OFF)
 option(QUORUMKIT_BUILD_BRAFT_CPP_SHIM "Build the braft C++ shim" OFF)
+option(QUORUMKIT_BUNDLE_BRAFT_HEADERS "Build and ship the Node shim with headers from the braft source tree" OFF)
 option(QUORUMKIT_BUILD_BRAFT_MERGED_META "Enable LevelDB term and vote storage in the braft adapter" OFF)
 set(QUORUMKIT_BRAFT_PROTO_DIR "" CACHE PATH "Source directory containing the braft/*.proto files used by the C++ headers")
 set(QUORUMKIT_BRAFT_LICENSE "" CACHE FILEPATH "License for the source braft schemas when outside their checkout")
@@ -25,6 +26,10 @@ endif()
 
 if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM AND NOT QUORUMKIT_BUILD_BRAFT_COMPAT)
   message(FATAL_ERROR "The braft C++ shim requires QUORUMKIT_BUILD_BRAFT_COMPAT")
+endif()
+
+if(QUORUMKIT_BUNDLE_BRAFT_HEADERS AND (NOT QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR NOT QUORUMKIT_BRAFT_PROTO_DIR))
+  message(FATAL_ERROR "Bundling braft headers requires the C++ shim and QUORUMKIT_BRAFT_PROTO_DIR")
 endif()
 
 if(QUORUMKIT_BUILD_BRAFT_MERGED_META AND NOT QUORUMKIT_BUILD_BRAFT_COMPAT)
@@ -61,6 +66,7 @@ if(QUORUMKIT_INSTALL)
   endif()
 
   if(TARGET quorumkit_braft_rpc)
+    install(FILES cmake/QuorumKitBrpc.cmake DESTINATION "${package_directory}")
     install(EXPORT QuorumKitBraftRpcTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
   endif()
 
@@ -69,7 +75,7 @@ if(QUORUMKIT_INSTALL)
   endif()
 
   configure_package_config_file(cmake/QuorumKitConfig.cmake.in "${PROJECT_BINARY_DIR}/QuorumKitConfig.cmake"
-                                INSTALL_DESTINATION "${package_directory}")
+                                INSTALL_DESTINATION "${package_directory}" PATH_VARS CMAKE_INSTALL_INCLUDEDIR)
   install(EXPORT QuorumKitTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
   install(FILES "${PROJECT_BINARY_DIR}/QuorumKitConfig.cmake" DESTINATION "${package_directory}")
   install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/QuorumKit")

@@ -4,15 +4,32 @@ vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY)
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO bringhurst/quorumkit
-    REF 241732e4557911493562439bb08a4814d12c6520
-    SHA512 e5c1d55dfe4964590f21ce5b235c9c9f95da6ea7c6dcd1abac196335d2d8a60294d19cbb62ca3fbceb26bf29bae24d0a39e354bdc9446669f7c08f1c5f570cf6
+    REF 2c2590de79d8100838fac5c20c4d82d8db58a4ea
+    SHA512 c50dadf22f1468ad8d6fc81f929ce39e87bbea375f4e32043e1a7a780f22331dfb89827bfe52668607ed5a49a68acabd32ca25def7645274828cec3f15f1ab28
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS feature_options
     FEATURES
         braft       QUORUMKIT_BUILD_BRAFT_COMPAT
+        braft-node  QUORUMKIT_BUILD_BRAFT_CPP_SHIM
+        brpc        QUORUMKIT_BUILD_BRPC
         merged-meta QUORUMKIT_BUILD_BRAFT_MERGED_META
 )
+
+if("braft-node" IN_LIST FEATURES)
+    # Use the same headers as the stock interop job. The shim implements
+    # Node, so the application needs no stock braft library.
+    vcpkg_from_github(
+        OUT_SOURCE_PATH BRAFT_SOURCE
+        REPO baidu/braft
+        REF 8d0128e02a2959f9cc427d5f97ed730ee6a6b410
+        SHA512 f28afbf5fe8a354872c252580e2d679f7a66944a554f0c8e9331b8a68b6a87659d59fbbc41c3ada55e09a265032290bcef567c99a7428604d08f7885f97cf6d7
+    )
+    list(APPEND feature_options
+        -DQUORUMKIT_BUNDLE_BRAFT_HEADERS=ON
+        "-DQUORUMKIT_BRAFT_PROTO_DIR=${BRAFT_SOURCE}/src"
+    )
+endif()
 
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
@@ -30,7 +47,13 @@ vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/QuorumKit)
 file(INSTALL "${CURRENT_PORT_DIR}/usage" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
 
 set(licenses "${CURRENT_PACKAGES_DIR}/share/licenses/QuorumKit")
+if("braft-node" IN_LIST FEATURES)
+    file(INSTALL "${licenses}/braft" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
+    set(braft_license "${licenses}/braft/LICENSE")
+endif()
+
 vcpkg_install_copyright(FILE_LIST
+    ${braft_license}
     "${licenses}/LICENSE"
     "${licenses}/Lean/LICENSE"
     "${licenses}/Lean/LICENSES"

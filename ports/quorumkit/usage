@@ -35,3 +35,14 @@ For the braft packet driver:
 
     find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
     target_link_libraries(main PRIVATE QuorumKit::Braft)
+
+With the brpc feature, start the RPC server with LiveRuntime::Start:
+
+    find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftRpc)
+    target_link_libraries(main PRIVATE QuorumKit::BraftRpc)
+
+With the braft-node feature, include braft/raft.h and use the Node shim.
+The target includes the matching stock headers. Leave libbraft off the link line.
+
+    find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)
+    target_link_libraries(main PRIVATE QuorumKit::BraftNode)
