@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <iostream>
 #include <set>
 #include <string>
@@ -40,7 +41,8 @@ struct Result {
 // node. Include pending messages, remaining faults and the checker's memory
 // in State. The set compares whole states and keeps their addresses stable.
 template <class State, class Model>
-Result Explore(const State& initial, const Model& model, size_t limit) {
+Result Explore(const State& initial, const Model& model, size_t limit,
+               const std::function<void(const std::vector<std::string>&)>& record = {}) {
   struct Node {
     const State* state;
     size_t parent;
@@ -54,22 +56,38 @@ Result Explore(const State& initial, const Model& model, size_t limit) {
   const auto root = seen.insert(initial).first;
   queue.push_back({&*root, 0, 0, {}});
 
+  auto path = [&](size_t node) {
+    std::vector<std::string> events;
+    for (size_t j = node; j != 0; j = queue[j].parent) {
+      events.push_back(queue[j].event);
+    }
+
+    std::reverse(events.begin(), events.end());
+    return events;
+  };
+
   for (size_t i = 0; i < queue.size(); ++i) {
     const auto& state = *queue[i].state;
     const auto depth = queue[i].depth;
     result.depth = depth;
     result.failure = model.Check(state);
     if (!result.failure.empty()) {
-      for (size_t j = i; j != 0; j = queue[j].parent) {
-        result.path.push_back(queue[j].event);
-      }
-      std::reverse(result.path.begin(), result.path.end());
+      result.path = path(i);
       break;
     }
 
     const auto before = result.transitions;
     model.Expand(state, [&](std::string event, State next) {
       ++result.transitions;
+
+      // Two deliveries can lead to the same state and produce different replies.
+      // Record both paths before deciding whether to visit the successor.
+      if (record) {
+        auto trace = path(i);
+        trace.push_back(event);
+        record(trace);
+      }
+
       if (queue.size() >= limit) {
         if (!seen.contains(next)) {
           ++result.cutoffs;

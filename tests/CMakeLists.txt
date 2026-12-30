@@ -358,6 +358,15 @@ add_test(NAME paxos_reduce COMMAND "${CMAKE_COMMAND}"
   "-Ddesk=$<TARGET_FILE:paxos_reduction_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/simulation/paxos/reduce.cmake")
 set_tests_properties(paxos_reduce PROPERTIES LABELS simulation TIMEOUT 60)
 
+add_executable(segment_schedule simulation/storage/segment.cpp)
+target_compile_features(segment_schedule PRIVATE cxx_std_20)
+target_compile_options(segment_schedule PRIVATE -Wall -Wextra -Werror)
+target_include_directories(segment_schedule PRIVATE simulation/support)
+foreach(rule all two early)
+  add_test(NAME segment_schedule_${rule} COMMAND segment_schedule ${rule})
+  set_tests_properties(segment_schedule_${rule} PROPERTIES LABELS simulation TIMEOUT 10)
+endforeach()
+
 add_executable(registry_metadata simulation/storage/metadata.cpp)
 target_link_libraries(registry_metadata PRIVATE QuorumKit::Raft quorumkit_test_support)
 target_compile_options(registry_metadata PRIVATE -UNDEBUG -Wall -Wextra -Werror)
