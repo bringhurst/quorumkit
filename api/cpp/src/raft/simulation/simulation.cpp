@@ -2,7 +2,6 @@
 
 #include <utility>
 
-#include "../../instance.hpp"
 #include "../../simulation/network.hpp"
 #include "schedule.hpp"
 
@@ -22,8 +21,8 @@ bool ValidTimeout(uint64_t ms) { return ms > 0 && ms <= 60000; }
 }  // namespace
 
 struct quorumkit_raft_simulation {
-  const uint64_t group = quorumkit::NewInstance();
   Schedule schedule;
+  const uint64_t group = schedule.Group();
   std::string command;
   bool stopped = false;
 
@@ -232,13 +231,13 @@ quorumkit_raft_sim_status quorumkit_raft_sim_read_at_least(quorumkit_raft_simula
 }
 
 quorumkit_raft_sim_status quorumkit_raft_sim_crash(quorumkit_raft_simulation* sim, quorumkit_raft_sim_peer peer) {
-  return Run(sim, [&](Schedule&) {
+  return Run(sim, [&](Schedule& schedule) {
     auto* voter = sim->Find(peer);
     if (!voter || !voter->driver) {
       return QUORUMKIT_RAFT_SIM_INVALID;
     }
 
-    voter->driver.reset();
+    schedule.Crash(peer.id);
     return QUORUMKIT_RAFT_SIM_OK;
   });
 }

@@ -58,10 +58,79 @@ Schedule::Schedule(size_t count, uint64_t seed) : voters(count), elections_(seed
   }
 }
 
+std::error_code Schedule::Save(size_t peer, std::string state) {
+  auto& voter = voters.at(peer);
+  if (restore_ || !applied.empty() || !voter.driver) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  // Publish a complete generation before the driver removes any entries.
+  // A packet in flight can still own the previous image.
+  return voter.driver->SaveSnapshot(Now(), [&](const SnapshotMetadata& metadata) {
+    voter.published = std::make_shared<const Image>(Image{metadata, std::move(state)});
+    return SnapshotPublication{.error = {}, .published = true};
+  });
+}
+
+void Schedule::Crash(size_t peer) {
+  voters.at(peer).driver.reset();
+  if (restore_ && restore_->ticket.peer == peer) {
+    restore_.reset();
+  }
+}
+
 void Schedule::Start(size_t peer) {
   auto& voter = voters.at(peer);
-  if (++voter.generation == 0) {
+  if (restore_ || voter.driver) {
+    throw std::logic_error("Raft owner still running");
+  }
+  if (voter.generation == UINT64_MAX) {
     throw std::overflow_error("Raft voter generation exhausted");
+  }
+
+  ++voter.generation;
+  if (voter.published) {
+    restore_ = Restore{{group_, peer, voter.generation, Restore::Phase::kValidate}, voter.published};
+    return;
+  }
+  Open(peer);
+}
+
+bool Schedule::Finish(Restore::Ticket ticket) {
+  if (!restore_ || restore_->ticket != ticket) {
+    return false;
+  }
+
+  // The same cut can be loaded again after a crash. Both the opening
+  // generation and the phase distinguish the two completions.
+  if (ticket.phase == Restore::Phase::kValidate) {
+    Open(ticket.peer);
+  } else {
+    restore_.reset();
+  }
+  return true;
+}
+
+void Schedule::Open(size_t peer) {
+  auto& voter = voters.at(peer);
+  auto storage = std::make_unique<VolatileStorage>(voter.disk);
+  Startup startup;
+  if (auto image = voter.published) {
+    startup.find_snapshot = [image](std::optional<SnapshotMetadata>& saved) {
+      saved = image->metadata;
+      return std::error_code{};
+    };
+
+    // A crash after publication can leave a matching prefix on disk.
+    // Driver::Open checks the suffix before calling prepare. A short or
+    // conflicting log has already moved past the cut by then.
+    startup.prepare = [log = storage.get(), cut = image->metadata.position.index] {
+      return log->FirstIndex() <= cut ? log->CompactPrefix(cut + 1) : std::error_code{};
+    };
+    startup.load_snapshot = [this](const SnapshotMetadata&) {
+      restore_->ticket.phase = Restore::Phase::kActivate;
+      return std::error_code{};
+    };
   }
 
   // Keep language callbacks off the driver stack. The caller applies
@@ -80,12 +149,16 @@ void Schedule::Start(size_t peer) {
 
   std::error_code error;
   voter.driver = Driver::Open({.group_id = "simulation", .local_peer = names_[peer], .initial_voters = {names_, {}}},
-                              {.seed = elections_(), .send_snapshots = false},
-                              std::make_unique<VolatileStorage>(voter.disk), {}, Now(), std::move(apply), error);
+                              {.seed = elections_(), .send_snapshots = false}, std::move(storage), startup, Now(),
+                              std::move(apply), error);
   Check(error);
 }
 
 void Schedule::Send(size_t peer) {
+  if (restore_ && restore_->ticket.peer == peer) {
+    throw std::logic_error("Finish the pending restore before sending requests");
+  }
+
   for (auto& outbound : voters[peer].driver->TakeRequests()) {
     network_.Send({peer, std::move(outbound.token), std::move(outbound.request), std::nullopt});
   }
