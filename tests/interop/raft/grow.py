@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from records import check_removals, check_store, history, record
+from records import check_removals, check_snapshot, check_store, history, record
 from voters import enroll, launch, report, reports
 
 from quorumkit import raft
@@ -79,9 +79,11 @@ def files(disk: Path) -> dict[Path, bytes]:
     }
 
 
-async def reopen(root: Path, command: list[str], removed: str) -> None:
+async def reopen(
+    root: Path, command: list[str], removed: str, *, snapshot: bool = False
+) -> int:
     group, term, index = removed.split()
-    program = {"a": [*command, "reopen"]}
+    program = {"a": [*command, "snapshot" if snapshot else "reopen"]}
     disk = root / "log-b"
     expected = files(disk)
     async with launch(program, root, group, term, index, str(disk)) as voters:
@@ -92,9 +94,12 @@ async def reopen(root: Path, command: list[str], removed: str) -> None:
         recovered = await report("a", a)
         assert recovered == "SteveShirleyGus", recovered
 
-    entries = history(int(term))
-    entries.extend([record(later, 1, b""), record(later, 2, b"Gus")])
-    check_store(root, "a", entries)
+    if snapshot:
+        check_snapshot(root, later, restarted=False)
+    else:
+        entries = history(int(term))
+        entries.extend([record(later, 1, b""), record(later, 2, b"Gus")])
+        check_store(root, "a", entries)
 
     # Retirement must leave every byte of B's vote, snapshot and log in
     # place. A later start must fail before it can apply any command.
@@ -110,6 +115,17 @@ async def reopen(root: Path, command: list[str], removed: str) -> None:
         pytest.fail("The retired voter reopened")
     assert not edits
     assert files(disk) == expected
+    return later
+
+
+async def restore(root: Path, command: list[str], term: int) -> None:
+    # The saved state alone stops at Shirley. A read through index 21
+    # needs the first surviving command and a new leader to commit it.
+    program = {"a": [*command, "restore"]}
+    async with launch(program, root, "registry", str(term), "21") as voters:
+        assert await report("a", voters["a"]) == "SteveShirleyGus"
+
+    check_snapshot(root, term, restarted=True)
 
 
 async def rotations(sdk: Path) -> None:
@@ -150,5 +166,19 @@ async def rotations(sdk: Path) -> None:
 
                 async with asyncio.timeout(15):
                     await reopen(copy, command, removed)
+
+            # Use the original writer to snapshot A after all readers have
+            # closed. Give each reader the same cut and the same suffix.
+            async with asyncio.timeout(15):
+                term = await reopen(root, programs["a"], removed, snapshot=True)
+
+            for reader, command in commands.items():
+                print("Restore:", languages[0], "->", reader, flush=True)
+                copy = root / "snapshots" / reader
+                for name in ("a", "log-a"):
+                    shutil.copytree(root / name, copy / name)
+
+                async with asyncio.timeout(15):
+                    await restore(copy, command, term)
 
         languages = languages[1:] + languages[:1]
