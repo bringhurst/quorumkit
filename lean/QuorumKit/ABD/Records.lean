@@ -65,11 +65,17 @@ def checksum (data : ByteArray) : ByteArray :=
 
 def tag (t : Tag) : ByteArray := word t.counter ++ word t.writer
 
-def cell (c : Cell ByteArray) : ByteArray := tag c.tag ++ field c.value
+/-- Write the length before appending the value. A full register can
+carry 64 KiB. Avoid copying those bytes into a field and then a cell
+before adding them to the packet or image. -/
+def appendCell (out : ByteArray) (c : Cell ByteArray) : ByteArray :=
+  out ++ tag c.tag ++ (bytes 4 c.value.size).toByteArray ++ c.value
 
 def image (config : Register) (peer : Nat) (disk : Disk ByteArray) : ByteArray :=
-  let body := header config peer "AbdDisk1" ++ word disk.generation ++ word disk.sequence ++
-    word disk.reserved ++ cell disk.cell
+  let start := header config peer "AbdDisk1" ++ word disk.generation ++
+    word disk.sequence ++ word disk.reserved
+  let body := appendCell start disk.cell
+
   body ++ checksum body
 
 def packet (config : Register) (sender : Nat) (message : Message ByteArray) : ByteArray :=
@@ -77,8 +83,8 @@ def packet (config : Register) (sender : Nat) (message : Message ByteArray) : By
     (header config sender "Abd1").push kind ++ word id.owner ++ word id.sequence
   match message with
   | .query id => start 1 id
-  | .report id c => start 2 id ++ cell c
-  | .copy id c => start 3 id ++ cell c
+  | .report id c => appendCell (start 2 id) c
+  | .copy id c => appendCell (start 3 id) c
   | .ack id requested saved => start 4 id ++ tag requested ++ tag saved
 
 def readTag (data : ByteArray) (pos : Nat) : Option Tag := do

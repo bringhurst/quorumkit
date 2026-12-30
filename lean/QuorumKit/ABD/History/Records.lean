@@ -57,6 +57,14 @@ private theorem number (before after : ByteArray) {x : Nat} (fits : x < 2^64) :
     read (before ++ word x ++ after) before.size 8 = some x :=
   read_field before after (n := 8) fits
 
+private def cell (c : Cell ByteArray) : ByteArray := tag c.tag ++ field c.value
+
+/-- Appending the payload directly preserves the tag and the four-byte
+length at any position in a packet or disk image. -/
+theorem appended_cell (out : ByteArray) (c : Cell ByteArray) :
+    appendCell out c = out ++ (tag c.tag ++ field c.value) := by
+  simp [appendCell, field, ByteArray.append_assoc]
+
 private theorem contents (before after : ByteArray) (c : Cell ByteArray) :
     (before ++ cell c ++ after).extract (before.size + 20) (before.size + 20 + c.value.size) = c.value := by
   let start := before ++ tag c.tag ++ (bytes 4 c.value.size).toByteArray
@@ -126,12 +134,15 @@ theorem recover_image {config : Register} {peer : Nat} {disk : Disk ByteArray}
   have stop : (pos ++ cell disk.cell ++ check).size - 8 = pos.size + 20 + disk.cell.value.size := by
     rw [ByteArray.size_append, ByteArray.size_append, checkSize, cellSize]
     omega
+
+  -- Regroup the bytes into the fields used by the decoder lemmas above.
+  simp only [image, appended_cell]
   change recover config peer disk.generation (pos ++ cell disk.cell ++ check) = _
   unfold recover
   rw [stop]
   simp only [pos, start, ByteArray.size_append, width, ByteArray.append_assoc, Nat.reduceAdd] at seq reserve saved ⊢
   rw [seq, reserve, saved]
-  simp [Replica.reopen, valid, image, check, pos, start, ByteArray.append_assoc, guard]
+  simp [Replica.reopen, valid, image, appended_cell, cell, check, pos, start, ByteArray.append_assoc, guard]
 
 /-- Reject trailing bytes, a foreign owner or any other mismatch with
 the complete record for this peer. -/
