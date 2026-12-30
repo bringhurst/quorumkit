@@ -65,7 +65,18 @@ Stop other readers yourself.
 
 To automate that check, set `LiveReplica::Options::prune_snapshots`.
 A worker prunes after restore and new snapshots. The lock stays held
-until it finishes. Report maintenance errors through `Callbacks::prune_failed`.
+until it finishes. A busy reader or a file error leaves the cut pending.
+The owner schedules another pass one second later, even if the voter
+receives no commands. If the active snapshot changes, the next pass
+checks it again before removing anything.
+
+`Callbacks::pruned` reports the active index, files removed, busy
+generations and bytes still pinned after a successful pass. File counts
+include the manifest. A hard link counts once per name. Check allocated
+blocks on the volume to see how much space actually came back. Watch
+`Callbacks::prune_failed` for errors. The voter keeps running during a
+cleanup retry. Leave automatic cleanup off if a reader can access the
+files without taking a `SnapshotFiles` lease.
 
 For `braft::Node`, see the [snapshot callbacks](./node-snapshots.md).
 An [image store](./image-backend.md) can own cleanup and reader lifetimes.

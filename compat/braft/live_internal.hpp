@@ -12,8 +12,8 @@
 #include <thread>
 #include <utility>
 
-#include "storage/file.hpp"
 #include "quorumkit/braft/live_replica.hpp"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft {
 namespace detail {
@@ -86,7 +86,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   void Send(OutboundRequest request);
 
   void QueuePrune(uint64_t index);
-  void FinishPrune(uint64_t index, std::error_code error);
+  void FinishPrune(uint64_t index, std::error_code error, const SnapshotPrune& pass);
   std::error_code SaveSnapshot(TimeMs now);
 
   std::error_code TransferLeadership(const RpcPacket& packet);
@@ -132,7 +132,9 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::stop_source download_stop;
   std::optional<TimeMs> timer;
   std::optional<TimeMs> snapshot_due;
-  uint64_t prune_through = 0;
+  uint64_t prune_requested = 0;
+  uint64_t prune_completed = 0;
+  bool prune_retry = false;
   bool downloading = false;
   bool pruning = false;
   bool failed = false;

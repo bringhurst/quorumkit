@@ -3,6 +3,7 @@
 
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/rpc_endpoint.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 
 namespace brpc {
 class Authenticator;
@@ -109,6 +110,9 @@ class LiveReplica final {
 
     // Report maintenance errors on the replica worker. The driver keeps running.
     std::function<void(std::error_code)> prune_failed{};
+    // Called on the owner after every successful pass, including a pass
+    // that left an older generation pinned by a reader.
+    std::function<void(const SnapshotPrune&)> pruned{};
 
     // Observe follower transitions before applying entries from the leader.
     raft::FollowingChanged following_changed{};

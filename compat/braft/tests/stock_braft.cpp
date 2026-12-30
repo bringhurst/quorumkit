@@ -162,29 +162,49 @@ void MixedPeers() {
     return file ? std::error_code{} : std::make_error_code(std::errc::io_error);
   };
 
+  // Hold the first snapshot across the next publication. A successful
+  // pass must report the pin. Dropping the reader should finish the job
+  // without another capture or a client command.
+  std::promise<compat::SnapshotPrune> blocked, removed_files;
+  auto skipped = blocked.get_future();
+  auto cleaned = removed_files.get_future();
+  std::promise<std::error_code> failure;
+  auto failed_pass = failure.get_future();
+  std::once_flag first_skip, first_removal, first_error;
+  const auto observe = [&](const compat::SnapshotPrune& pass) {
+    if (pass.busy_generations) {
+      std::call_once(first_skip, [&] { blocked.set_value(pass); });
+    }
+    if (pass.removed_files) {
+      std::call_once(first_removal, [&] { removed_files.set_value(pass); });
+    }
+  };
+
   StockState stock_state;
   Applied applied;
-  auto replica =
-      compat::LiveReplica::Open(runtime,
-                                {.replica = {.data_directory = root.Path() / "quorumkit",
-                                             .group_id = kGroup,
-                                             .local_peer = local,
-                                             .snapshot_voters = {.peers = {local}, .old_peers = {}}},
-                                 .driver = {.election_timeout_ms = 1000, .election_jitter_ms = 0, .heartbeat_ms = 60},
-                                 .prune_snapshots = true},
-                                {.apply =
-                                     [&](auto, const auto& entry) {
-                                       if (entry.type == compat::EntryType::kData) {
-                                         applied.Append(entry.payload);
-                                       }
+  auto replica = compat::LiveReplica::Open(
+      runtime,
+      {.replica = {.data_directory = root.Path() / "quorumkit",
+                   .group_id = kGroup,
+                   .local_peer = local,
+                   .snapshot_voters = {.peers = {local}, .old_peers = {}}},
+       .driver = {.election_timeout_ms = 1000, .election_jitter_ms = 0, .heartbeat_ms = 60},
+       .prune_snapshots = true},
+      {.apply =
+           [&](auto, const auto& entry) {
+             if (entry.type == compat::EntryType::kData) {
+               applied.Append(entry.payload);
+             }
 
-                                       return std::error_code{};
-                                     },
-                                 .load = {},
-                                 .capture = capture,
-                                 .view = [&](const auto& view) { applied.Observe(view); },
-                                 .failed = {}},
-                                error);
+             return std::error_code{};
+           },
+       .load = {},
+       .capture = capture,
+       .view = [&](const auto& view) { applied.Observe(view); },
+       .failed = {},
+       .prune_failed = [&](auto ec) { std::call_once(first_error, [&] { failure.set_value(ec); }); },
+       .pruned = observe},
+      error);
   Check(error, "open mixed QuorumKit replica");
   const auto first_term = applied.WaitForLeader();
   Require(QueryLeader(runtime->Address(), kGroup, local, error) == local && !error, "query the local leader");
@@ -268,7 +288,29 @@ void MixedPeers() {
   const braft::Configuration both(std::vector{braft::PeerId(local), braft_peer});
   Require(braft::cli::change_peers(kGroup, cli_peers, both, cli).ok(), "replace the voter list through the CLI");
   applied.WaitForTwoVoters();
+  auto reader = compat::SnapshotFiles::Open(original->directory, {.reader_id = 42}, error);
+  Check(error, "pin the old snapshot");
   Require(save().ok() && captures == 3, "publish a snapshot with the new voters");
+  Require(skipped.wait_for(kWait) == std::future_status::ready, "report the pinned snapshot");
+  const auto pin = skipped.get();
+  Require(pin.busy_generations == 1 && pin.remaining_bytes >= first.size() && !pin.removed_files,
+          "keep the whole snapshot for the reader");
+  Require(std::filesystem::exists(original->directory / "state"), "serve the previous snapshot");
+
+  // A directory error during the retry must not mark this cut complete.
+  // Remove the bad name only after the owner has reported the failure.
+  const auto stray = snapshot_storage / "snapshot_incomplete";
+  Require(std::filesystem::create_directory(stray), "interrupt the next directory scan");
+  Require(failed_pass.wait_for(kWait) == std::future_status::ready, "report the directory error");
+  Require(failed_pass.get() == std::errc::illegal_byte_sequence, "reject the malformed snapshot name");
+  Require(std::filesystem::remove(stray), "restore the snapshot directory");
+
+  reader.reset();
+  Require(cleaned.wait_for(kWait) == std::future_status::ready, "retry pruning after reader close");
+  const auto pass = cleaned.get();
+  Require(pass.active_index == pin.active_index && pass.removed_files == 2 && !pass.busy_generations &&
+              !pass.remaining_bytes && captures == 3,
+          "remove the old manifest and state without another snapshot");
 
   const auto transfer = [&](const auto& peer) { return braft::cli::transfer_leader(kGroup, cli_peers, peer, cli); };
   Require(transfer(braft_peer).error_code() == EACCES, "deny transfer requests by method");

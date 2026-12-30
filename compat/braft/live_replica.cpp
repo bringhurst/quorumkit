@@ -3,8 +3,8 @@
 
 #include "live_internal.hpp"
 #include "peer_endpoint.hpp"
-#include "storage/segment_storage.hpp"
 #include "snapshot_payload.hpp"
+#include "storage/segment_storage.hpp"
 
 namespace quorumkit::braft {
 
@@ -164,25 +164,33 @@ std::error_code LiveReplica::Impl::Open() {
 }
 
 void LiveReplica::Impl::QueuePrune(uint64_t index) {
-  if (!options.prune_snapshots || pruning || index <= prune_through) {
+  if (!options.prune_snapshots || stop_pending || failed) {
+    return;
+  }
+
+  // A second publication can overtake a directory scan. One worker
+  // owns the whole directory. Merge later requests into the next pass.
+  prune_requested = std::max(prune_requested, index);
+  if (pruning || prune_retry || prune_requested <= prune_completed) {
     return;
   }
 
   pruning = true;
-  prune_through = index;
+  index = prune_requested;
   downloads.Post([weak = weak_from_this(), directory = detail::StoragePaths(options.replica).snapshot, index] {
-    const auto error = PruneSnapshots(directory, static_cast<int64_t>(index));
+    SnapshotPrune pass;
+    const auto error = PruneSnapshots(directory, static_cast<int64_t>(index), &pass);
     if (auto self = weak.lock()) {
-      self->worker.Post([weak, index, error] {
+      self->worker.Post([weak, index, error, pass] {
         if (auto state = weak.lock()) {
-          state->FinishPrune(index, error);
+          state->FinishPrune(index, error, pass);
         }
       });
     }
   });
 }
 
-void LiveReplica::Impl::FinishPrune(uint64_t index, std::error_code error) {
+void LiveReplica::Impl::FinishPrune(uint64_t index, std::error_code error, const SnapshotPrune& pass) {
   pruning = false;
   if (stop_pending) {
     MaybeFinishStop();
@@ -190,13 +198,33 @@ void LiveReplica::Impl::FinishPrune(uint64_t index, std::error_code error) {
   }
 
   ReplicaView view;
-  if (!driver->GetView(view)) {
-    if (error && view.snapshot.index == index && callbacks.prune_failed) {
-      callbacks.prune_failed(error);
-    }
-
-    QueuePrune(view.snapshot.index);
+  if (driver->GetView(view)) {
+    return;
   }
+  if (!error && callbacks.pruned) {
+    callbacks.pruned(pass);
+  }
+  if (error && view.snapshot.index == index && callbacks.prune_failed) {
+    callbacks.prune_failed(error);
+  }
+
+  if (!error && pass.busy_generations == 0) {
+    prune_completed = index;
+  } else if (view.snapshot.index == index) {
+    // A reader can outlive the last capture. Retry on a quiet voter
+    // without making a stuck reader or a disk error spin the worker.
+    prune_retry = true;
+    worker.Post(
+        [weak = weak_from_this()] {
+          if (auto self = weak.lock()) {
+            self->prune_retry = false;
+            self->QueuePrune(self->prune_requested);
+          }
+        },
+        detail::LiveNow() + 1000);
+  }
+
+  QueuePrune(view.snapshot.index);
 }
 
 void LiveReplica::Impl::AfterEvent() {
