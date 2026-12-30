@@ -7,3 +7,4 @@ import QuorumKit.HistoryChecks.Proofs.Observations
 import QuorumKit.HistoryChecks.Proofs.Ownership
 import QuorumKit.HistoryChecks.Proofs.Replay
 import QuorumKit.HistoryChecks.Proofs.ReplicatedLog
+import QuorumKit.HistoryChecks.Proofs.Seal

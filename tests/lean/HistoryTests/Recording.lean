@@ -1,4 +1,5 @@
 import QuorumKit.HistoryChecks.Proofs.Observations
+import QuorumKit.HistoryChecks.Proofs.Seal
 
 /-!
 # What can a reader check with no replicas running?
@@ -114,4 +115,43 @@ example : (view reading).reads 0 2 [[255]] := by
     rfl, rfl, rfl, rfl⟩
 
 end Cuts
+
+namespace Seal
+open QuorumKit.HistoryChecks.AppendTrace
+
+-- Save one fence. Lose the first report, then ask the same disk to
+-- report again. Only the last report can justify this seal.
+private def assignment : Assignment := ⟨0, 1, 1, [1], 0⟩
+private def closing : Move where
+  operation := 8
+  target := ⟨1, 1, 2, [2], 1⟩
+  fences := [1]
+
+private def recovered : State where
+  log := 7
+  active := assignment
+  records := [⟨41, 0, [255]⟩]
+  sequences := [(10, 1)]
+  phase := .moving closing
+
+private def rows := firstCommit ++ [⟨7, "save", [41, 7, 0]⟩, ⟨8, "lost", [41]⟩,
+  ⟨9, "intent", [8, 0, 1, 2, 2]⟩, ⟨10, "fence", [8, 0, 1, 1]⟩, ⟨11, "report", [8, 0, 1, 1]⟩,
+  ⟨12, "crash", [8]⟩, ⟨13, "recover", [8]⟩]
+
+example : replay { log := 7, active := assignment } rows = .ok recovered := rfl
+example : step recovered "seal" [8, 0, 1] = .error "seal without a current report" := rfl
+
+private def freshRows := rows ++ [⟨14, "report", [8, 0, 1, 1]⟩]
+private def reported : Move := { closing with reports := [1] }
+private def ready : State := { recovered with phase := .moving reported }
+
+example : CurrentReport freshRows 8 0 1 1 := by
+  have witness := seal_source (s := ready) (m := reported) (a := assignment) (log := 7)
+    (rows := freshRows) (op := 8) (segment := 0) (count := 1)
+    (t := { ready with phase := .moving { reported with sealed := true } }) rfl rfl rfl
+  obtain ⟨id, assigned, source⟩ := witness.2.2.2.1
+  obtain rfl := List.mem_singleton.mp assigned
+  exact source
+
+end Seal
 end HistoryTests.Recording
