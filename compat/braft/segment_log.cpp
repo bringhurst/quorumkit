@@ -306,7 +306,99 @@ std::error_code ScanLog(const std::filesystem::path& path, int directory, std::s
   return {};
 }
 
+bool AddBytes(uint64_t& total, uint64_t count) {
+  if (count > UINT64_MAX - total) {
+    return false;
+  }
+  total += count;
+  return true;
+}
+
+std::error_code MeasureSegment(int directory, const Segment& segment, bool obsolete, uint64_t cut,
+                               detail::LogInventory& report) {
+  struct stat info{};
+  if (fstatat(directory, segment.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) < 0) {
+    return SysError();
+  }
+  if (!S_ISREG(info.st_mode) || info.st_size < segment.bytes || info.st_blocks < 0) {
+    return Corruption();
+  }
+
+  // Linux and macOS report st_blocks in units of 512 bytes. A sparse
+  // file can use fewer blocks than its length would suggest.
+  const auto blocks = static_cast<uint64_t>(info.st_blocks);
+  const auto overflow = std::make_error_code(std::errc::value_too_large);
+  if (blocks > UINT64_MAX / 512 || !AddBytes(report.allocated_bytes, blocks * 512)) {
+    return overflow;
+  }
+
+  const auto size = static_cast<uint64_t>(info.st_size);
+  if (obsolete) {
+    ++report.obsolete_files;
+    return AddBytes(report.obsolete_bytes, size) ? std::error_code{} : overflow;
+  }
+
+  const auto bytes = static_cast<uint64_t>(segment.bytes);
+  if (!AddBytes(report.tail_bytes, size - bytes)) {
+    return overflow;
+  }
+  if (segment.records.empty()) {
+    return {};
+  }
+
+  // The first live record may be in the middle of a segment. Recovery
+  // must keep that file until its last record also falls below first.
+  const auto start = static_cast<uint64_t>(segment.first);
+  const auto live = std::max(report.first, start);
+  const auto& record = segment.records.at(live - start);
+  const auto overlap = static_cast<uint64_t>(record.offset);
+  if (!AddBytes(report.overlap_bytes, overlap) || !AddBytes(report.live_bytes, bytes - overlap)) {
+    return overflow;
+  }
+
+  if (live == report.first) {
+    report.first_term = record.term;
+  }
+  report.last = static_cast<uint64_t>(segment.Last());
+  report.last_term = segment.records.back().term;
+  if (live <= cut && cut <= report.last) {
+    report.cut_term = segment.records.at(cut - start).term;
+  }
+  return {};
+}
+
 }  // namespace
+
+std::error_code detail::InspectSegments(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
+                                        uint64_t cut, LogInventory& out) {
+  std::optional<int64_t> first;
+  std::vector<Segment> segments, obsolete;
+  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments, obsolete)) {
+    return ec;
+  }
+  if (!first) {
+    return Corruption();
+  }
+
+  LogInventory report;
+  report.first = static_cast<uint64_t>(*first);
+  report.last = report.first - 1;
+  for (const auto& segment : obsolete) {
+    if (auto ec = MeasureSegment(directory, segment, true, cut, report)) {
+      return ec;
+    }
+  }
+  for (const auto& segment : segments) {
+    // A crash can leave the old open file below the new first index.
+    const bool stale = segment.first < *first && segment.Last() < *first;
+    if (auto ec = MeasureSegment(directory, segment, stale, cut, report)) {
+      return ec;
+    }
+  }
+
+  out = report;
+  return {};
+}
 
 std::error_code detail::InspectLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
                                    uint64_t& last) {
