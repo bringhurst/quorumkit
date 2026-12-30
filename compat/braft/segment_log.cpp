@@ -8,6 +8,8 @@
 #include <array>
 #include <charconv>
 #include <limits>
+#include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -179,12 +181,45 @@ std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t>
     return ec;
   }
 
+  // The scan reads consecutive headers and payloads. Fill one window
+  // for many terms. A header or a payload can span two windows.
+  constexpr off_t window = 64 * 1024;
+  const auto capacity = static_cast<std::size_t>(std::min(size, window));
+  auto buffer = std::make_unique_for_overwrite<char[]>(capacity);
+  std::span<const char> pending;
+  const auto read = [&](off_t at, std::span<char> out) -> std::error_code {
+    while (!out.empty()) {
+      if (pending.empty()) {
+        // Read large payloads straight into the caller's storage.
+        if (out.size() >= capacity) {
+          return ReadAt(fd, at, out);
+        }
+
+        const auto count = static_cast<std::size_t>(std::min(size - at, window));
+        std::span<char> block(buffer.get(), count);
+        if (auto ec = ReadAt(fd, at, block)) {
+          return ec;
+        }
+
+        pending = block;
+      }
+
+      const auto bytes = std::min(pending.size(), out.size());
+      std::copy_n(pending.begin(), bytes, out.begin());
+      pending = pending.subspan(bytes);
+      out = out.subspan(bytes);
+      at += static_cast<off_t>(bytes);
+    }
+
+    return {};
+  };
+
   auto last = first - 1;
   StoredLogRecord record;
   off_t offset = 0;
   while (offset < size) {
     const auto start = offset;
-    if (auto ec = ReadSegmentRecord(fd, size, max_entry_bytes, offset, record)) {
+    if (auto ec = ReadRecord(read, size, max_entry_bytes, offset, record)) {
       if (ec != std::errc::no_message) {
         return ec;
       }
