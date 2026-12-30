@@ -6,16 +6,20 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
 
 #include "../configuration_record.hpp"
+#include "../segment_records.hpp"
 #include "../storage/segment_storage.hpp"
+#include "child_process.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
+#include "quorumkit/braft/log_metadata.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
@@ -244,6 +248,216 @@ void RecoverAfterInterruptedSegmentCut() {
   std::filesystem::remove_all(directory);
 }
 
+// Give each fee its own file. The last one stays open.
+void FiveSegments(const std::filesystem::path& directory) {
+  const auto options = compat::SegmentLog::Options{.segment_bytes = 1};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec);
+  for (int64_t i = 1; i <= 5; ++i) {
+    const auto value = std::to_string(i);
+    const compat::LogRecord record{i, compat::EntryType::kData, value};
+    assert(!log->ReplaceSuffix(i - 1, {&record, 1}));
+  }
+}
+
+// A crash after replacing log_meta can leave any of the old files.
+// Inspection must preserve the directory. Recovery owns the cleanup.
+void InterruptedPrefix(unsigned survivors) {
+  const auto directory = TempDirectory();
+  FiveSegments(directory);
+  const auto options = compat::SegmentLog::Options{.segment_bytes = 1};
+  const auto closed = [&](int64_t index) { return directory / compat::detail::ClosedSegmentName(index, index); };
+  std::error_code ec;
+  assert(!compat::SaveFirstLogIndex(directory, 4));
+  for (unsigned i = 1; i <= 3; ++i) {
+    if (!(survivors & (1u << (i - 1)))) {
+      assert(std::filesystem::remove(closed(i)));
+    }
+  }
+  std::ofstream(directory / "notes") << "unrelated";
+  {
+    std::vector<compat::detail::File> locks;
+    assert(!compat::detail::LockDirectory(directory, locks));
+    uint64_t last = 0;
+    assert(!compat::detail::InspectLog(directory, locks.front().Get(), options.max_entry_bytes, last));
+    assert(last == 5);
+  }
+
+  // The directory sync makes a rename from the previous process
+  // durable. A failed sync leaves the old prefix available.
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
+  assert(!compat::SegmentLog::Open(directory, options, ec) && ec == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
+  for (unsigned i = 1; i <= 3; ++i) {
+    assert(std::filesystem::exists(closed(i)) == bool(survivors & (1u << (i - 1))));
+  }
+
+  for (int pass = 0; pass < 2; ++pass) {
+    auto log = compat::SegmentLog::Open(directory, options, ec);
+    assert(log && !ec && log->FirstIndex() == 4 && log->LastIndex() == 5);
+    for (auto i : {4, 5}) {
+      compat::StoredLogRecord saved;
+      assert(log->Term(i) == i && !log->Read(i, saved) && saved.payload == std::to_string(i));
+    }
+    assert(!log->Term(3));
+    for (auto i : {1, 2, 3}) {
+      assert(!std::filesystem::exists(closed(i)));
+    }
+    assert(std::filesystem::exists(directory / "notes"));
+    log.reset();
+  }
+
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && !log->CompactPrefix(6));
+  log.reset();
+  log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && log->FirstIndex() == 6 && log->LastIndex() == 5);
+  assert(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}) == 2);
+  log.reset();
+  std::filesystem::remove_all(directory);
+}
+
+// The marker writer cannot create its temporary file. Nothing in the
+// old prefix is eligible for removal on this open or the next one.
+void FailBeforeMarker() {
+  const auto directory = TempDirectory();
+  FiveSegments(directory);
+  const auto temp = directory / "log_meta.quorumkit.tmp";
+  assert(std::filesystem::create_directory(temp));
+
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, {}, ec);
+  assert(log && !ec && log->CompactPrefix(4));
+  log.reset();
+  assert(std::filesystem::remove(temp));
+
+  for (int pass = 0; pass < 2; ++pass) {
+    log = compat::SegmentLog::Open(directory, {}, ec);
+    assert(log && !ec && log->FirstIndex() == 1 && log->LastIndex() == 5);
+    for (int i = 1; i <= 5; ++i) {
+      compat::StoredLogRecord record;
+      assert(!log->Read(i, record) && record.term == i && record.payload == std::to_string(i));
+    }
+    log.reset();
+  }
+  std::filesystem::remove_all(directory);
+}
+
+// The child stops on one side of a directory sync during the cut.
+// The parent observes the names before the next recovery can run.
+void StopDuringCut(const std::filesystem::path& directory, const char* number, bool after) {
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, {}, ec);
+  assert(log && !ec);
+
+  assert(setenv("QUORUMKIT_PREFIX_SYNC", number, 1) == 0);
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
+  if (after) {
+    assert(setenv("QUORUMKIT_AFTER_SYNC", "1", 1) == 0);
+  }
+  assert(!log->CompactPrefix(4));
+  assert(false);  // The selected sync did not happen.
+}
+
+void CheckCut(const char* binary, int number, bool after) {
+  const auto directory = TempDirectory();
+  FiveSegments(directory);
+  compat::test::RunChild(binary, {"prefix", directory.string(), std::to_string(number), after ? "after" : "before"});
+
+  // The first sync follows the marker rename. The next three follow
+  // the unlinks, advancing one file at a time.
+  for (int i = 1; i <= 4; ++i) {
+    const auto file = directory / compat::detail::ClosedSegmentName(i, i);
+    assert(std::filesystem::exists(file) == (i >= number));
+  }
+  std::optional<int64_t> first;
+  assert(!compat::LoadFirstLogIndex(directory, first) && first == 4);
+
+  for (int pass = 0; pass < 2; ++pass) {
+    std::error_code ec;
+    auto log = compat::SegmentLog::Open(directory, {}, ec);
+    assert(log && !ec && log->FirstIndex() == 4 && log->LastIndex() == 5);
+    for (int i : {4, 5}) {
+      compat::StoredLogRecord record;
+      assert(!log->Read(i, record) && record.term == i && record.payload == std::to_string(i));
+    }
+    assert(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}) == 3);
+  }
+  std::filesystem::remove_all(directory);
+}
+
+// A segment can straddle the cut. Keep all its bytes until the last
+// entry in it falls below the durable first index.
+void KeepOverlappingPrefix() {
+  const auto directory = TempDirectory();
+  const compat::SegmentLog::Options options{.segment_bytes = 28};
+  const std::array records{compat::LogRecord{1, compat::EntryType::kData, "one"},
+                           compat::LogRecord{2, compat::EntryType::kData, "two"},
+                           compat::LogRecord{3, compat::EntryType::kData, "three"}};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && !log->ReplaceSuffix(0, records));
+  log.reset();
+
+  const auto overlap = directory / compat::detail::ClosedSegmentName(1, 2);
+  const auto bytes = std::filesystem::file_size(overlap);
+  assert(!compat::SaveFirstLogIndex(directory, 2));
+  log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && !log->Term(1) && log->Term(2) == 2 && log->Term(3) == 3);
+  assert(std::filesystem::file_size(overlap) == bytes);
+  log.reset();
+
+  // This time the cut covers the open file as well. A sync failure
+  // leaves both files in place until the marker survives a restart.
+  assert(!compat::SaveFirstLogIndex(directory, 4));
+  const auto tail = directory / compat::detail::OpenSegmentName(3);
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
+  assert(!compat::SegmentLog::Open(directory, options, ec) && ec == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
+  assert(std::filesystem::exists(overlap) && std::filesystem::exists(tail));
+  log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && log->FirstIndex() == 4 && log->LastIndex() == 3);
+  assert(!std::filesystem::exists(overlap) && !std::filesystem::exists(tail));
+  log.reset();
+  std::filesystem::remove_all(directory);
+}
+
+// Recovery must finish checking the directory and the live chain
+// before acting on any candidate it found earlier in the scan.
+void CheckBeforeCleanup() {
+  const auto directory = TempDirectory();
+  const compat::SegmentLog::Options options{.segment_bytes = 1};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  const std::array records{compat::LogRecord{1, compat::EntryType::kData, "old"},
+                           compat::LogRecord{2, compat::EntryType::kData, "live"},
+                           compat::LogRecord{3, compat::EntryType::kData, "tail"}};
+  assert(log && !ec && !log->ReplaceSuffix(0, records));
+  log.reset();
+  assert(!compat::SaveFirstLogIndex(directory, 2));
+
+  const auto old = directory / compat::detail::ClosedSegmentName(1, 1);
+  const auto live = directory / compat::detail::ClosedSegmentName(2, 2);
+  const auto other = directory / "log_unrecognized";
+  std::ofstream(other) << "foreign";
+  assert(!compat::SegmentLog::Open(directory, options, ec) && ec == std::errc::illegal_byte_sequence);
+  assert(std::filesystem::exists(old) && std::filesystem::remove(other));
+
+  const auto saved = directory / "outside";
+  std::filesystem::rename(old, saved);
+  std::filesystem::create_symlink(live, old);
+  assert(!compat::SegmentLog::Open(directory, options, ec) && ec == std::errc::illegal_byte_sequence);
+  assert(std::filesystem::is_symlink(old) && std::filesystem::exists(live));
+  std::filesystem::remove(old);
+  std::filesystem::rename(saved, old);
+
+  std::filesystem::resize_file(live, 1);
+  assert(!compat::SegmentLog::Open(directory, options, ec) && ec == std::errc::illegal_byte_sequence);
+  assert(std::filesystem::exists(old) && std::filesystem::file_size(live) == 1);
+  std::filesystem::remove_all(directory);
+}
+
 void ResetLogAfterIncompleteRemoval() {
   const auto directory = TempDirectory();
   const auto options = compat::SegmentLog::Options{.segment_bytes = 1};
@@ -258,7 +472,6 @@ void ResetLogAfterIncompleteRemoval() {
   const auto saved = directory / "saved";
   assert(std::filesystem::copy_file(old, saved));
   assert(!log->CompactPrefix(2));
-  std::filesystem::rename(saved, old);
   log.reset();
 
   log = compat::SegmentLog::Open(directory, options, ec);
@@ -271,6 +484,9 @@ void ResetLogAfterIncompleteRemoval() {
   assert(unsetenv("QUORUMKIT_FAIL_DIRECTORY_SYNC") == 0);
   log = compat::SegmentLog::Open(directory, options, ec);
   assert(log && !ec && log->FirstIndex() == 2 && log->LastIndex() == 1);
+  // Give Reset a stale file outside the live index. It must scan the
+  // directory again before moving the first index backwards.
+  std::filesystem::rename(saved, old);
   assert(std::filesystem::exists(old));
   assert(!log->Reset(1));
   assert(!std::filesystem::exists(old));
@@ -530,11 +746,27 @@ void SyncSharedVoteBeforeReopen() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 5 && std::string(argv[1]) == "prefix") {
+    StopDuringCut(argv[2], argv[3], std::string(argv[4]) == "after");
+    return 1;
+  }
+
+  FailBeforeMarker();
+  for (int number = 1; number <= 4; ++number) {
+    CheckCut(argv[0], number, false);
+    CheckCut(argv[0], number, true);
+  }
+
   ReleaseDirectoryLock();
   SyncLogBeforeReopen();
   CheckAppendLimits();
   RecoverAfterInterruptedSegmentCut();
+  for (unsigned survivors = 0; survivors < 8; ++survivors) {
+    InterruptedPrefix(survivors);
+  }
+  KeepOverlappingPrefix();
+  CheckBeforeCleanup();
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
   SyncSnapshotBeforeRecovery();
