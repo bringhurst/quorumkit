@@ -210,9 +210,10 @@ inspect the disk before trying again.
 
 Retirement renames `quorumkit/identity.v1` to `quorumkit/retired.v1` and
 syncs the directory. If the reply gets lost, repeat the call. Each of the
-25 [restart runs][grow] gives A a copy of B's disk to retire. The launcher
-checks every file and tries to reopen B. The old log and vote remain on
-disk. B cannot start again.
+25 [full-log restarts][grow] gives A a copy of B's disk to retire. Each
+of the five snapshot writers also retires B before taking its snapshot.
+The launcher checks every file and tries to reopen B. The old log and
+vote stay on disk. B cannot start again.
 
 ## Why keep the leader running?
 
