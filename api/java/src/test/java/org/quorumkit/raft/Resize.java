@@ -110,9 +110,10 @@ final class Resize {
   }
 
   public static void main(String[] args) throws IOException, InterruptedException {
-    boolean transfer = args[0].equals("transfer");
+    boolean replay = args[0].equals("replay");
+    boolean transfer = replay || args[0].equals("transfer");
     boolean snapshot = args[0].equals("snapshot");
-    boolean restore = args[0].equals("restore");
+    boolean restore = replay || args[0].equals("restore");
     boolean reopen = snapshot || restore || args[0].equals("reopen");
     var local = args[1];
     var tls = Transport.tls(Path.of(args[3]), Duration.ofMillis(transfer ? 9000 : 500));
@@ -124,7 +125,7 @@ final class Resize {
             ? machine.snapshotsWith("padded/1", padded(restores))
             : machine.snapshotsWith("names/1", Codec.utf8());
 
-    if (!local.equals("a")) {
+    if (!local.equals("a") && !reopen) {
       try (var learner = group.joinAsLearner().open(edits)) {
         learner.awaitAppliedAfter(transfer ? 5 : 10, WAIT);
         if (transfer && restores.get() != 1) {
@@ -138,7 +139,15 @@ final class Resize {
     try (var replica = (reopen ? group : group.bootstrap("a")).open(edits)) {
       if (reopen) {
         var last = new CommitPosition(args[5], Long.parseLong(args[6]), Long.parseLong(args[7]));
-        report(replica.readAtLeast(last, WAIT));
+        var state = replica.readAtLeast(last, WAIT);
+        if (replay) {
+          if (restores.get() != 1) {
+            throw new AssertionError("Missing restore on reopen");
+          }
+          serve(Path.of(args[4]), state);
+          return;
+        }
+        report(state);
         if (restore) {
           return;
         }

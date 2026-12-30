@@ -167,6 +167,17 @@ async def transfer(root: Path, writer: list[str], reader: list[str]) -> None:
         assert await reports(voters) == dict.fromkeys(pair, "SteveShirleyGus")
     check_transfer(root, term)
 
+    # Reopen both stores in the opposite hosts. The old vote and local
+    # identity stay with each disk. A new election must confirm Gus at 6.
+    swapped = {"a": [*reader, "replay"], "b": [*writer, "replay"]}
+    async with (
+        asyncio.timeout(30),
+        launch(swapped, root, "registry", str(term), "6") as voters,
+    ):
+        assert await reports(voters) == dict.fromkeys(
+            swapped, "SteveShirleyGus"
+        )
+
 
 async def rotations(sdk: Path) -> None:
     commands = programs(sdk)

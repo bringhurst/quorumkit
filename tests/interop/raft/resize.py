@@ -53,8 +53,8 @@ def main(
     edits: list[raft.Entry] = []
     leader = local == "a"
     term = None
-    transfer = phase == "transfer"
-    reopen = phase in ("reopen", "snapshot", "restore")
+    transfer = phase in ("transfer", "replay")
+    reopen = phase in ("reopen", "snapshot", "restore", "replay")
 
     def prepare(image: raft.Entry) -> Callable[[], None]:
         assert not edits
@@ -75,7 +75,7 @@ def main(
         prepare_restore=prepare,
         snapshot_format="padded/1" if transfer else "names/1",
         bootstrap=[local] if leader and not reopen else None,
-        join_as_learner=not leader,
+        join_as_learner=not leader and not reopen,
     ) as peer:
         peer.connect(keys, timeout_ms=9000 if transfer else 500)
         if reopen:
@@ -86,6 +86,10 @@ def main(
                 peer.step()
 
             print("".join(edit.data.decode() for edit in edits), flush=True)
+            if phase == "replay":
+                while Path(running).exists():
+                    peer.step(50)
+                return
             if phase == "restore":
                 return
 

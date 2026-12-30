@@ -80,9 +80,10 @@ void Change(Peer& peer, uint64_t term, Edit edit, std::string_view names) {
 int main(int argc, char** argv) {
   assert(argc >= 6);
   const std::string_view phase(argv[1]);
-  const bool transfer = phase == "transfer";
-  const bool reopen = phase == "reopen" || phase == "snapshot" || phase == "restore";
-  assert(argc == (phase == "restore" ? 9 : reopen ? 10 : 6));
+  const bool transfer = phase == "transfer" || phase == "replay";
+  const bool restore = phase == "restore" || phase == "replay";
+  const bool reopen = phase == "reopen" || phase == "snapshot" || restore;
+  assert(argc == (restore ? 9 : reopen ? 10 : 6));
   const bool leader = std::string_view(argv[2]) == "a";
 
   std::string edits;
@@ -117,7 +118,12 @@ int main(int argc, char** argv) {
     }
 
     std::cout << edits << std::endl;
-    if (phase == "restore") {
+    if (restore) {
+      // Either voter can win the election. Keep the first one to
+      // apply Gus serving until the other learns the same commit.
+      while (transfer && std::filesystem::exists(argv[5])) {
+        peer.Step(50ms);
+      }
       return 0;
     }
   }

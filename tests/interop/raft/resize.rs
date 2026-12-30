@@ -111,7 +111,7 @@ fn change(
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().collect();
-    if args.get(1).is_some_and(|phase| phase == "transfer") {
+    if matches!(args.get(1).map(String::as_str), Some("transfer" | "replay")) {
         run::<true>(&args)
     } else {
         run::<false>(&args)
@@ -123,7 +123,7 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
         return Err("expected phase, peer, log, keys and run file".into());
     };
 
-    let reopen = matches!(phase.as_str(), "reopen" | "snapshot" | "restore");
+    let reopen = matches!(phase.as_str(), "reopen" | "snapshot" | "restore" | "replay");
     let leader = local == "a";
     let edits = Edits::<PADDED>::default();
     let now = Instant::now();
@@ -151,6 +151,12 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
         loop {
             if let Some(state) = peer.read_at_least(&committed)? {
                 println!("{}", state.0.concat());
+                if phase == "replay" {
+                    while Path::new(running).try_exists()? {
+                        peer.step(WAIT)?;
+                    }
+                    return Ok(());
+                }
                 if phase == "restore" {
                     return Ok(());
                 }

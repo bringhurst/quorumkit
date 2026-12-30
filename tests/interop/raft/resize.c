@@ -139,9 +139,10 @@ int main(int argc, char** argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
 
   assert(argc >= 6);
-  const bool transfer = strcmp(argv[1], "transfer") == 0;
+  const bool replay = strcmp(argv[1], "replay") == 0;
+  const bool transfer = replay || strcmp(argv[1], "transfer") == 0;
   const bool snapshot = strcmp(argv[1], "snapshot") == 0;
-  const bool restore = strcmp(argv[1], "restore") == 0;
+  const bool restore = replay || strcmp(argv[1], "restore") == 0;
   const bool reopen = snapshot || restore || strcmp(argv[1], "reopen") == 0;
   assert(argc == (restore ? 9 : reopen ? 10 : 6));
   const bool leader = strcmp(argv[2], "a") == 0;
@@ -176,6 +177,10 @@ int main(int argc, char** argv) {
     assert(result == QUORUMKIT_RAFT_PEER_OK);
     puts(registry.edits);
     if (restore) {
+      while (replay && access(argv[5], F_OK) == 0) {
+        Step(&registry);
+      }
+      assert(!replay || errno == ENOENT);
       quorumkit_raft_peer_close(registry.peer);
       return 0;
     }

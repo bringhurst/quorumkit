@@ -298,7 +298,9 @@ Now ask A to add Gus. Both computers must report `SteveShirleyGus`.
 
 After both close, the [disk reader][records] checks every byte of the
 image, its checksum and the four entries above the cut. It also checks
-that B kept its own identity and vote. Each pair starts a fresh group.
+that B kept its own identity and vote. Swap the programs and reopen
+both disks. After an election both readers wait through Gus at index 6.
+Each pair starts a fresh group.
 
 ## Can B use A's image?
 
