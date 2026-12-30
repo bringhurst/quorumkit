@@ -129,6 +129,34 @@ class Offices {
     return work_;
   }
 
+  // How many corrections has the front desk applied? The first half of
+  // the readers are waiting. The rest arrive during the first round.
+  uint64_t Read(std::span<uint64_t> answers, std::size_t limit) {
+    const auto before = work_.requests;
+    std::size_t waiting = answers.size() / 2;
+
+    while (!answers.empty()) {
+      // Freeze the callers before sending any requests. A voter who has
+      // already replied cannot vouch for a read that arrives afterward.
+      const auto batch = answers.first(std::min(limit, waiting));
+      ReadQuorum round;
+      Check(leader_->BeginReadQuorum(now_, 1, round));
+
+      // The second wave has now arrived. Leave it in the queue until
+      // this round ends and the owner takes another batch.
+      answers = answers.subspan(batch.size());
+      waiting = answers.size();
+      Deliver();
+
+      // A term change, a different voter list or an unapplied commit
+      // prevents a reply. Serve every caller before the next driver event.
+      Check(leader_->CheckReadQuorum(round));
+      std::ranges::fill(batch, work_.applied);
+    }
+
+    return work_.requests - before;
+  }
+
  private:
   void Tick() {
     now_ = leader_->NextDeadline().value();
@@ -228,6 +256,38 @@ BENCHMARK(WriteBurst)
     ->Args({3, 64, 1, 4096})
     ->Args({5, 64, 4, 4096})
     ->UseManualTime();
+
+// The same 64 readers arrive in two waves. Compare one round per call
+// with a round shared by everyone already waiting for an answer.
+void ReadBurst(benchmark::State& state) {
+  using Clock = std::chrono::steady_clock;
+  const auto voters = static_cast<uint64_t>(state.range(0));
+  const auto limit = static_cast<uint64_t>(state.range(1));
+  const std::vector<std::string> commands{"1042 Steve"};
+  constexpr uint64_t count = 64;
+  const auto rounds = count / std::min(limit, count / 2);
+
+  for (auto _ : state) {
+    Offices group(voters, 1, commands);
+    group.Submit();
+    std::vector<uint64_t> answers(count);
+
+    const auto start = Clock::now();
+    const auto requests = group.Read(answers, limit);
+    state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
+
+    if (requests != (voters - 1) * rounds || !std::ranges::all_of(answers, [](auto answer) { return answer == 1; })) {
+      state.SkipWithError("wrong quorum round count or reply");
+      break;
+    }
+  }
+
+  state.SetItemsProcessed(state.iterations() * count);
+  state.counters["append_requests"] = (voters - 1) * rounds;
+  state.counters["quorum_rounds"] = rounds;
+}
+
+BENCHMARK(ReadBurst)->Args({3, 1})->Args({3, 64})->Args({5, 1})->Args({5, 64})->UseManualTime();
 
 }  // namespace
 }  // namespace quorumkit::raft

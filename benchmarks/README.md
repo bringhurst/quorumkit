@@ -118,6 +118,42 @@ We tried keeping the match vector in each replica and clearing it before
 The driver keeps the vector local so a large voter list leaves no buffer
 behind after a change.
 
+### Which readers can share a quorum round?
+
+The front desk has applied Alice's correction to file 1042. Now 64
+readers ask how many corrections it has applied. The first 32 are
+waiting when the front desk starts the round. The rest arrive before
+the first reply. Can those replies cover the late arrivals?
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter=ReadBurst --benchmark_repetitions=7 --benchmark_min_time=0.08s
+```
+
+The arguments give the voter count and maximum readers per round.
+Freeze the first batch before calling `BeginReadQuorum`. After delivery,
+`CheckReadQuorum` checks the term, membership and application position.
+Answer that batch before handling another driver event. Start a fresh
+round for everyone still waiting. Each caller should get 1.
+
+Here are the elapsed times for all 64 calls on the same M3. The table
+shows the median and range across seven runs. Every round sends one
+request to each follower. The voters use memory and replies arrive in
+send order with zero network delay.
+
+| Voters | Readers per round | Rounds | Requests | Time in µs |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 64 | 128 | 117 (117 to 120) |
+| 3 | 32 | 2 | 4 | 3.97 (3.93 to 4.09) |
+| 5 | 1 | 64 | 256 | 257 (256 to 264) |
+| 5 | 32 | 2 | 8 | 8.45 (8.35 to 8.59) |
+
+[Delay one reply](../tests/cpp/raft/driver_reads_smoke.cpp) in
+`SeparateReadRounds`. The archive's first reply reaches the front desk
+during Dave's round. It comes from a request sent before Dave asked.
+Dave has to wait. The archive takes over before the next reply, so the
+front desk can no longer answer him.
+
 ## Which group has the file?
 
 Alice has 65,536 files to check at the National Goose Registry. How much
