@@ -15,6 +15,7 @@
 #include "../configuration_record.hpp"
 #include "../segment_records.hpp"
 #include "../storage/segment_storage.hpp"
+#include "child_process.hpp"
 #include "quorumkit/braft/append_entries.hpp"
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/hard_state.hpp"
@@ -247,12 +248,9 @@ void RecoverAfterInterruptedSegmentCut() {
   std::filesystem::remove_all(directory);
 }
 
-// A crash after replacing log_meta can leave any of the old files.
-// Inspection must preserve the directory. Recovery owns the cleanup.
-void InterruptedPrefix(unsigned survivors) {
-  const auto directory = TempDirectory();
+// Give each fee its own file. The last one stays open.
+void FiveSegments(const std::filesystem::path& directory) {
   const auto options = compat::SegmentLog::Options{.segment_bytes = 1};
-  const auto closed = [&](int64_t index) { return directory / compat::detail::ClosedSegmentName(index, index); };
   std::error_code ec;
   auto log = compat::SegmentLog::Open(directory, options, ec);
   assert(log && !ec);
@@ -261,8 +259,16 @@ void InterruptedPrefix(unsigned survivors) {
     const compat::LogRecord record{i, compat::EntryType::kData, value};
     assert(!log->ReplaceSuffix(i - 1, {&record, 1}));
   }
-  log.reset();
+}
 
+// A crash after replacing log_meta can leave any of the old files.
+// Inspection must preserve the directory. Recovery owns the cleanup.
+void InterruptedPrefix(unsigned survivors) {
+  const auto directory = TempDirectory();
+  FiveSegments(directory);
+  const auto options = compat::SegmentLog::Options{.segment_bytes = 1};
+  const auto closed = [&](int64_t index) { return directory / compat::detail::ClosedSegmentName(index, index); };
+  std::error_code ec;
   assert(!compat::SaveFirstLogIndex(directory, 4));
   for (unsigned i = 1; i <= 3; ++i) {
     if (!(survivors & (1u << (i - 1)))) {
@@ -288,7 +294,7 @@ void InterruptedPrefix(unsigned survivors) {
   }
 
   for (int pass = 0; pass < 2; ++pass) {
-    log = compat::SegmentLog::Open(directory, options, ec);
+    auto log = compat::SegmentLog::Open(directory, options, ec);
     assert(log && !ec && log->FirstIndex() == 4 && log->LastIndex() == 5);
     for (auto i : {4, 5}) {
       compat::StoredLogRecord saved;
@@ -302,13 +308,82 @@ void InterruptedPrefix(unsigned survivors) {
     log.reset();
   }
 
-  log = compat::SegmentLog::Open(directory, options, ec);
+  auto log = compat::SegmentLog::Open(directory, options, ec);
   assert(log && !ec && !log->CompactPrefix(6));
   log.reset();
   log = compat::SegmentLog::Open(directory, options, ec);
   assert(log && !ec && log->FirstIndex() == 6 && log->LastIndex() == 5);
   assert(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}) == 2);
   log.reset();
+  std::filesystem::remove_all(directory);
+}
+
+// The marker writer cannot create its temporary file. Nothing in the
+// old prefix is eligible for removal on this open or the next one.
+void FailBeforeMarker() {
+  const auto directory = TempDirectory();
+  FiveSegments(directory);
+  const auto temp = directory / "log_meta.quorumkit.tmp";
+  assert(std::filesystem::create_directory(temp));
+
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, {}, ec);
+  assert(log && !ec && log->CompactPrefix(4));
+  log.reset();
+  assert(std::filesystem::remove(temp));
+
+  for (int pass = 0; pass < 2; ++pass) {
+    log = compat::SegmentLog::Open(directory, {}, ec);
+    assert(log && !ec && log->FirstIndex() == 1 && log->LastIndex() == 5);
+    for (int i = 1; i <= 5; ++i) {
+      compat::StoredLogRecord record;
+      assert(!log->Read(i, record) && record.term == i && record.payload == std::to_string(i));
+    }
+    log.reset();
+  }
+  std::filesystem::remove_all(directory);
+}
+
+// The child stops on one side of a directory sync during the cut.
+// The parent observes the names before the next recovery can run.
+void StopDuringCut(const std::filesystem::path& directory, const char* number, bool after) {
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, {}, ec);
+  assert(log && !ec);
+
+  assert(setenv("QUORUMKIT_PREFIX_SYNC", number, 1) == 0);
+  assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
+  if (after) {
+    assert(setenv("QUORUMKIT_AFTER_SYNC", "1", 1) == 0);
+  }
+  assert(!log->CompactPrefix(4));
+  assert(false);  // The selected sync did not happen.
+}
+
+void CheckCut(const char* binary, int number, bool after) {
+  const auto directory = TempDirectory();
+  FiveSegments(directory);
+  compat::test::RunChild(binary, {"prefix", directory.string(), std::to_string(number), after ? "after" : "before"});
+
+  // The first sync follows the marker rename. The next three follow
+  // the unlinks, advancing one file at a time.
+  for (int i = 1; i <= 4; ++i) {
+    const auto file = directory / compat::detail::ClosedSegmentName(i, i);
+    assert(std::filesystem::exists(file) == (i >= number));
+  }
+  std::optional<int64_t> first;
+  assert(!compat::LoadFirstLogIndex(directory, first) && first == 4);
+
+  for (int pass = 0; pass < 2; ++pass) {
+    std::error_code ec;
+    auto log = compat::SegmentLog::Open(directory, {}, ec);
+    assert(log && !ec && log->FirstIndex() == 4 && log->LastIndex() == 5);
+    for (int i : {4, 5}) {
+      compat::StoredLogRecord record;
+      assert(!log->Read(i, record) && record.term == i && record.payload == std::to_string(i));
+    }
+    assert(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}) == 3);
+  }
   std::filesystem::remove_all(directory);
 }
 
@@ -671,7 +746,18 @@ void SyncSharedVoteBeforeReopen() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 5 && std::string(argv[1]) == "prefix") {
+    StopDuringCut(argv[2], argv[3], std::string(argv[4]) == "after");
+    return 1;
+  }
+
+  FailBeforeMarker();
+  for (int number = 1; number <= 4; ++number) {
+    CheckCut(argv[0], number, false);
+    CheckCut(argv[0], number, true);
+  }
+
   ReleaseDirectoryLock();
   SyncLogBeforeReopen();
   CheckAppendLimits();
