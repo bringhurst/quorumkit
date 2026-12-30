@@ -14,16 +14,26 @@ permissions:
 jobs:
   consumer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        package: [native, braft]
+        package: [native, braft, node]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: .github/install-lean.sh
+      # CMake 4.5 rejects a header path in Boost.Locale 1.92, which brpc uses.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.package == 'node'
+        with:
+          version: '0.14.0'
+      - name: Select CMake for the brpc dependencies
+        if: matrix.package == 'node'
+        run: |
+          uv tool install cmake==4.4.3
+          uv tool dir --bin >> "$GITHUB_PATH"
       - name: Bootstrap the manifest's vcpkg revision
         run: |
           baseline=$(jq -r '."builtin-baseline"' tests/vcpkg/vcpkg.json)
@@ -38,6 +48,8 @@ jobs:
           options=()
           if [[ '${{ matrix.package }}' == braft ]]; then
             options+=(-DVCPKG_MANIFEST_FEATURES=braft -DTEST_BRAFT=ON)
+          elif [[ '${{ matrix.package }}' == node ]]; then
+            options+=(-DVCPKG_MANIFEST_FEATURES=node -DTEST_BRAFT_RPC=ON -DTEST_BRAFT_NODE=ON)
           fi
 
           cmake -S tests/install -B consumer -G 'Ninja Multi-Config' \
@@ -50,6 +62,20 @@ jobs:
           for config in Debug Release; do
             cmake --build consumer --config "$config" --parallel 4
             ctest --test-dir consumer -C "$config" --output-on-failure
+          done
+      - name: Start the office server with the bundled Node headers
+        if: matrix.package == 'node'
+        run: |
+          # Build outside the checkout. Only the two client files move.
+          mkdir "$RUNNER_TEMP/office"
+          cp tests/vcpkg/{CMakeLists.txt,office.cpp} "$RUNNER_TEMP/office/"
+          cmake -S "$RUNNER_TEMP/office" -B office -G 'Ninja Multi-Config' \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_INSTALLED_DIR="$PWD/consumer/vcpkg_installed" \
+            -DVCPKG_MANIFEST_MODE=OFF
+          for config in Debug Release; do
+            cmake --build office --config "$config"
+            ctest --test-dir office -C "$config" --output-on-failure --no-tests=error
           done
       - name: Run the observability example against the installed driver
         if: matrix.package == 'native'

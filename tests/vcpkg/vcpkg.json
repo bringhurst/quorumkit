@@ -14,6 +14,18 @@
           ]
         }
       ]
+    },
+    "node": {
+      "description": "Open the brpc listener and name a voter through the Node shim",
+      "dependencies": [
+        {
+          "name": "quorumkit",
+          "features": [
+            "braft-node",
+            "merged-meta"
+          ]
+        }
+      ]
     }
   }
 }

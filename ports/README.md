@@ -56,8 +56,8 @@ own directory.
 
 To crash a leader and replay [two corrections](../tests/c/raft/simulation.c), link the
 [Raft simulator](../api/c/include/quorumkit/raft/simulation.h) with
-`QuorumKit::RaftSimulation`. To read the sign after a writer loses its
-receipt, link the [ABD simulator](../api/c/include/quorumkit/abd/simulation.h)
+`QuorumKit::RaftSimulation`. To read the sign after the writer loses the
+reply, link the [ABD simulator](../api/c/include/quorumkit/abd/simulation.h)
 with `QuorumKit::AbdSimulation`. Ship each simulator's shared library
 with the client that uses it.
 
@@ -89,6 +89,54 @@ find_package(QuorumKit CONFIG REQUIRED COMPONENTS Braft)
 target_link_libraries(my_replica PRIVATE QuorumKit::Braft)
 ```
 
-For the live brpc server, Node shim, or edits in your working tree,
+## Which address can the Registry give voter 7?
+
+Choose `brpc` for a live server and the RPC client. This enables `braft`.
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftRpc)
+target_link_libraries(my_replica PRIVATE QuorumKit::BraftRpc)
+```
+
+Choose `braft-node` to compile existing `braft::Node` calls. This enables
+`brpc` and adds the [Node shim](../compat/braft/docs/node.md). The port
+builds the shim and its protobuf files from the same stock revision.
+`QuorumKit::BraftNode` puts those headers on your include path. Leave
+`libbraft` off the link line. The shim implements `Node`.
+
+```json
+{ "name": "quorumkit", "features": ["braft-node"] }
+```
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED COMPONENTS BraftNode)
+target_link_libraries(my_replica PRIVATE QuorumKit::BraftNode)
+```
+
+Try [the office server](../tests/vcpkg/office.cpp). The operating system
+picks a free loopback port. The program checks that the voter ID includes
+that address and the local index 7. It refuses every RPC and exits before
+starting an election.
+
+Use the setup above and Ninja. For the brpc dependency tree use CMake
+4.4.3. CMake 4.5.2 rejects a header path in Boost.Locale 1.92. Copy the
+[project](../tests/vcpkg/CMakeLists.txt) and [manifest](../tests/vcpkg/vcpkg.json)
+into a fresh directory. The `node` feature in this manifest requests
+`braft-node` and `merged-meta`.
+
+```sh
+work=$(mktemp -d)
+cp "$QUORUMKIT/tests/vcpkg/"{CMakeLists.txt,office.cpp,vcpkg.json} "$work/"
+cmake -S "$work" -B "$work/build" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DVCPKG_OVERLAY_PORTS="$QUORUMKIT/ports" \
+  -DVCPKG_MANIFEST_FEATURES=node
+cmake --build "$work/build"
+"$work/build/office"
+rm -rf "$work"
+```
+
+Expect `fees: voter 7`. The overlay builds the revision in
+[portfile.cmake](quorumkit/portfile.cmake). To try local edits,
 [build from source](../website/docs/how-to/build-and-test.md).
-The overlay always builds the revision in [portfile.cmake](quorumkit/portfile.cmake).
