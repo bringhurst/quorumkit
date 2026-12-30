@@ -83,6 +83,15 @@ void Exchange(size_t turn) {
   assert(receipt.request.sequence == 4 * turn + 3);
 }
 
+// One process saves B's copy. A new process answers the next query from disk.
+void Serve() {
+  Disk first("first");
+  auto a = abd::Register::Reopen({"doors", 0, 2, std::nullopt, "Gale"}, first);
+  const auto step = a.Receive(1, Read("request"));
+  assert(step.outgoing.size() == 1 && step.outgoing.front().to == 1);
+  Write("response", step.outgoing.front().bytes);
+}
+
 // A and B both reserved one. B won the tie. A lost the reply to its first copy.
 // Can the delayed reply complete the next write after a change of hosts?
 void Writers() {
@@ -119,6 +128,11 @@ void Writers() {
 
 int main(int argc, char** argv) {
   assert(argc == 2);
+  if (std::string_view(argv[1]) == "serve") {
+    quorumkit::test::WithLock("first/lock", false, Serve);
+    return 0;
+  }
+
   if (std::string_view(argv[1]) == "writers") {
     quorumkit::test::WithLock("first/lock", false, [] { quorumkit::test::WithLock("second/lock", false, Writers); });
     return 0;
