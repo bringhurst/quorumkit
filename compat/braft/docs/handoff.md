@@ -83,6 +83,14 @@ CI runs a three-voter round trip. Two stock peers write while the third
 is down. It returns as QuorumKit, catches up, leads a write, then hands
 leadership back. All three apply the same sequence.
 
+Run `ctest --test-dir build --no-tests=error -R '^quorumkit-node-handoff$'`
+to make the same switch with `braft::Node`. The south office replays
+`Dave` from the stock log. It wins the next term, commits `Steve`, saves
+a snapshot and appends `checked`. The front desk takes over and appends
+`filed`. Stock braft reopens the south office with an empty voter list.
+It must load both names from the snapshot and both later entries from
+the log before it can confirm the correction.
+
 **Rollback:** transfer leadership first. Stop and join the replacement.
 Open the **latest stores** with the old binary. Friday's copy could
 lose blue. It could also make the north office forget a vote it granted

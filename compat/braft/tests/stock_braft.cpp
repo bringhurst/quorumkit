@@ -478,6 +478,11 @@ int main(int argc, char** argv) {
       return 0;
     }
 
+    if (argc == 3 && std::string_view(argv[1]) == "node-handoff") {
+      NodeHandoff(argv[2]);
+      return 0;
+    }
+
     if (argc == 3 && std::string_view(argv[1]) == "snapshot-handoff") {
       SnapshotHandoff(argv[0], argv[2]);
       return 0;
