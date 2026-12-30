@@ -1,7 +1,7 @@
 """Did the Registry charge Bob twice?
 
-Read a trace from an empty book. A second reply can repeat a receipt.
-A second issue for that request is a failure. Only committed changes to
+Read a trace from an empty book. A second reply can repeat the same
+saved result. Each request can have only one result. Only committed changes to
 write authority enter the owner table. Routing hints stay off this tape.
 """
 
@@ -101,9 +101,9 @@ class History:
             case ["issue", request, path, offset]:
                 position = number(path), number(offset)
                 if self.charges.get(number(request)) != position:
-                    raise ValueError("receipt without a matching charge")
+                    raise ValueError("result without a matching charge")
                 if number(request) in self.issued:
-                    raise ValueError("duplicate receipt")
+                    raise ValueError("result saved twice")
 
                 self.issued[number(request)] = position
 
@@ -112,7 +112,7 @@ class History:
                     number(path),
                     number(offset),
                 ):
-                    raise ValueError("unknown receipt")
+                    raise ValueError("reply has no matching result")
 
                 self.replies += 1
 
@@ -144,6 +144,6 @@ if __name__ == "__main__":
         book = check(source)
 
     print(
-        f"{len(book.records)} charges, {len(book.issued)} receipts, "
+        f"{len(book.records)} charges, {len(book.issued)} saved results, "
         f"{book.replies} replies"
     )
