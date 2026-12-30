@@ -123,14 +123,17 @@ std::error_code ReadSegmentSize(int fd, off_t& size) {
   return {};
 }
 
-std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
+// Recovery and indexed reads must reject the same malformed records.
+// Only the source of the bytes differs between the two paths.
+template <class Read>
+static std::error_code ReadRecord(Read read, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
                                   StoredLogRecord& record) {
   if (bytes - offset < static_cast<off_t>(detail::kRecordHeaderSize)) {
     return std::make_error_code(std::errc::no_message);
   }
 
   std::array<char, detail::kRecordHeaderSize> raw;
-  if (auto ec = ReadAt(fd, offset, raw)) {
+  if (auto ec = read(offset, raw)) {
     return ec;
   }
 
@@ -149,7 +152,7 @@ std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_byt
   }
 
   record.payload.resize(header.length);
-  if (auto ec = ReadAt(fd, payload_offset, record.payload)) {
+  if (auto ec = read(payload_offset, record.payload)) {
     return ec;
   }
 
@@ -161,6 +164,12 @@ std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_byt
   record.type = header.type;
   offset = payload_offset + header.length;
   return {};
+}
+
+std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
+                                  StoredLogRecord& record) {
+  const auto read = [fd](off_t at, std::span<char> data) { return ReadAt(fd, at, data); };
+  return ReadRecord(read, bytes, max_entry_bytes, offset, record);
 }
 
 std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t> closed_last,
