@@ -10,13 +10,13 @@
 #include <string_view>
 #include <utility>
 
-#include "storage/file.hpp"
 #include "quorumkit/braft/file_pieces.hpp"
 #include "snapshot_budget.hpp"
 #include "snapshot_directories.hpp"
 #include "snapshot_names.hpp"
 #include "snapshot_payload.hpp"
 #include "snapshot_transfer.pb.h"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -222,7 +222,41 @@ std::error_code detail::LoadRestorableSnapshot(const std::filesystem::path& stor
   return {};
 }
 
-std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t active_index) {
+namespace {
+
+// The directory lease excludes writers. A pinned reader can keep using
+// the old files throughout the count. Never follow links while measuring.
+std::error_code CountFiles(const std::filesystem::path& path, bool busy, SnapshotPrune& report) {
+  std::error_code ec;
+  std::filesystem::recursive_directory_iterator files(path, ec);
+  for (; !ec && files != std::filesystem::recursive_directory_iterator{}; files.increment(ec)) {
+    const auto type = files->symlink_status(ec).type();
+    if (ec) {
+      return ec;
+    }
+    if (type != std::filesystem::file_type::regular) {
+      continue;
+    }
+    if (!busy) {
+      ++report.removed_files;
+      continue;
+    }
+
+    const auto length = files->file_size(ec);
+    if (ec) {
+      return ec;
+    }
+    if (length > UINT64_MAX - report.remaining_bytes) {
+      return std::make_error_code(std::errc::value_too_large);
+    }
+    report.remaining_bytes += length;
+  }
+  return ec;
+}
+
+}  // namespace
+
+std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t active_index, SnapshotPrune* report) {
   const detail::File root(open(storage.c_str(), kReadFlags | O_DIRECTORY));
   if (root.Get() < 0) {
     return detail::SysError();
@@ -242,6 +276,7 @@ std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t act
     return ec;
   }
 
+  SnapshotPrune pass{.active_index = active_index};
   bool removed = false;
   for (const auto& [index, path] : directories) {
     if (index >= active_index) {
@@ -253,12 +288,18 @@ std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t act
       return detail::SysError();
     }
 
-    if (directory.Lock(LOCK_EX | LOCK_NB) != 0) {
-      if (errno == EWOULDBLOCK) {
-        continue;
-      }
-
+    const bool busy = directory.Lock(LOCK_EX | LOCK_NB) != 0;
+    if (busy && errno != EWOULDBLOCK) {
       return detail::SysError();
+    }
+    if (report) {
+      if (auto ec = CountFiles(path, busy, pass)) {
+        return ec;
+      }
+    }
+    if (busy) {
+      ++pass.busy_generations;
+      continue;
     }
 
     std::error_code ec;
@@ -270,7 +311,15 @@ std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t act
     removed = true;
   }
 
-  return removed ? detail::SyncDirectory(root.Get()) : std::error_code{};
+  if (removed) {
+    if (auto ec = detail::SyncDirectory(root.Get())) {
+      return ec;
+    }
+  }
+  if (report) {
+    *report = pass;
+  }
+  return {};
 }
 
 struct SnapshotFiles::Impl {

@@ -3,6 +3,88 @@
 
 namespace stock_test {
 
+// The timer fails on its first attempt. Will the next tick save the fee
+// without another command? A later manual save at the same cut can skip.
+void ObserveCapture() {
+  using Replica = compat::LiveReplica;
+  using Outcome = Replica::CaptureOutcome;
+  using Trigger = Replica::CaptureTrigger;
+  TempDirectory root;
+  std::error_code ec;
+  auto runtime =
+      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = [](auto, const auto&) { return true; }}, ec);
+  Check(ec, "start the snapshot timer runtime");
+  const auto local = runtime->Address() + ":7";
+
+  std::promise<Replica::CaptureResult> failed, saved, skipped;
+  std::promise<std::error_code> done;
+  auto reply = done.get_future();
+  auto failure = failed.get_future();
+  auto success = saved.get_future();
+  auto manual = skipped.get_future();
+  std::atomic<unsigned> attempts = 0;
+  const auto capture = [&](const auto& path, auto& files) {
+    if (++attempts == 1) {
+      return std::make_error_code(std::errc::no_space_on_device);
+    }
+
+    std::ofstream book(path / "fees");
+    book << "7";
+    book.close();
+    files.push_back({.name = "fees", .user_meta = {}, .source = {}, .checksum = {}});
+    return book ? std::error_code{} : std::make_error_code(std::errc::io_error);
+  };
+
+  const auto observe = [&](const Replica::CaptureResult& result) {
+    if (result.trigger == Trigger::kManual) {
+      skipped.set_value(result);
+    } else if (result.outcome == Outcome::kFailed) {
+      failed.set_value(result);
+    } else if (result.outcome == Outcome::kSaved) {
+      saved.set_value(result);
+    }
+  };
+
+  Applied applied;
+  const Replica::Options options{.replica = {.data_directory = root.Path(),
+                                             .group_id = kGroup,
+                                             .local_peer = local,
+                                             .snapshot_voters = {.peers = {local}, .old_peers = {}}},
+                                 .snapshot_interval_ms = 50,
+                                 .snapshot_min_index_gap = 2};
+  const Replica::Callbacks callbacks{.apply =
+                                         [&](auto, const auto& entry) {
+                                           if (entry.type == compat::EntryType::kData) applied.Append(entry.payload);
+                                           return std::error_code{};
+                                         },
+                                     .load = {},
+                                     .capture = capture,
+                                     .view = [&](const auto& view) { applied.Observe(view); },
+                                     .failed = {},
+                                     .captured = observe};
+  auto replica = Replica::Open(runtime, options, callbacks, ec);
+  Check(ec, "open the voter with periodic capture");
+  const auto term = applied.WaitForLeader();
+  Submit(*replica, term, "7");
+  applied.WaitForData({"7"});
+
+  Require(failure.wait_for(kWait) == std::future_status::ready, "report the periodic capture error");
+  const auto error = failure.get();
+  Require(error.error == std::errc::no_space_on_device && !error.cut, "keep the file error without claiming a cut");
+  Require(success.wait_for(kWait) == std::future_status::ready, "retry the capture at the next interval");
+  const auto published = success.get();
+  Require(!published.error && published.cut && published.cut->term == term && published.cut->index == 2,
+          "report the actual cut after publishing the fee");
+
+  Require(replica->SaveSnapshot([&](auto error) { done.set_value(error); }), "queue the manual save");
+  Require(reply.wait_for(kWait) == std::future_status::ready && !reply.get(), "preserve manual success on a skip");
+  Require(manual.wait_for(0s) == std::future_status::ready, "report the skip before the manual reply");
+  const auto skip = manual.get();
+  Require(skip.outcome == Outcome::kSkipped && !skip.error && skip.cut && skip.cut->term == term &&
+              skip.cut->index == 2 && attempts == 2,
+          "leave the cut alone below the threshold");
+}
+
 void LimitServedSnapshotBytes() {
   TempDirectory root;
   constexpr std::string_view payload = "snapshot payload";
@@ -260,6 +342,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   Check(error, "start the receiver runtime");
   const auto receiver = runtime->Address() + ":7";
   const bool expire = scenario == SnapshotDownload::kExpire;
+  const bool too_large = scenario == SnapshotDownload::kTooLarge;
   const bool fail_waiting = scenario == SnapshotDownload::kFailWaiting;
   const bool stall = fail_waiting || scenario == SnapshotDownload::kStopWaiting;
   const auto failure = std::make_error_code(std::errc::io_error);
@@ -279,14 +362,20 @@ void DownloadSnapshot(SnapshotDownload scenario) {
                                       }});
   }
 
-  const compat::LiveReplica::Options options{.replica = {.data_directory = destination,
-                                                         .group_id = kGroup,
-                                                         .local_peer = receiver,
-                                                         .snapshot_voters = {.peers = {sender}, .old_peers = {}}},
-                                             .download = {.chunk_bytes = 4, .rate_limit = budget},
-                                             .rpc_timeout_ms = expire ? 500 : 10000,
-                                             .install_timeout_ms = expire ? 500 : 120000};
+  const compat::LiveReplica::Options options{
+      .replica = {.data_directory = destination,
+                  .group_id = kGroup,
+                  .local_peer = receiver,
+                  .snapshot_voters = {.peers = {sender}, .old_peers = {}}},
+      .download = {.chunk_bytes = 4, .max_snapshot_bytes = too_large ? 3u : 1024u, .rate_limit = budget},
+      .rpc_timeout_ms = expire ? 500 : 10000,
+      .install_timeout_ms = expire ? 500 : 120000};
   std::atomic<int> restored = 0;
+  std::atomic<unsigned> errors = 0;
+  std::atomic<bool> reported = false;
+  const auto expected = expire      ? std::errc::timed_out
+                        : too_large ? std::errc::file_too_large
+                                    : std::errc::address_family_not_supported;
   const compat::LiveReplica::Callbacks callbacks{
       .apply = [&](auto, const auto&) { return fail_waiting ? failure : std::error_code{}; },
       .load =
@@ -302,7 +391,12 @@ void DownloadSnapshot(SnapshotDownload scenario) {
           },
       .capture = {},
       .view = {},
-      .failed = {}};
+      .failed = {},
+      .download_failed =
+          [&](auto position, auto ec) {
+            reported = position.index == 3 && position.term == 2 && ec == expected;
+            ++errors;
+          }};
   auto replica = compat::LiveReplica::Open(runtime, options, callbacks, error);
   Check(error, "open the snapshot receiver");
 
@@ -345,6 +439,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     braft::InstallSnapshotResponse response;
     Require(response.ParseFromString(packet.body) && !response.success() && file_calls == 0,
             "make no file requests outside the outbound family");
+    Require(errors == 1 && reported, "identify the refused file route and offered cut");
 
     installed = send_install(ipv4_egress ? address : "[0:0:0:0:0:0:0:1]" + port);
     const auto [allowed_error, allowed_packet] = wait_for_install();
@@ -364,13 +459,14 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     return;
   }
 
-  if (expire) {
+  if (expire || too_large) {
     const auto [ec, packet] = wait_for_install();
-    Check(ec, "finish the stalled snapshot install");
+    Check(ec, "finish the refused snapshot install");
     braft::InstallSnapshotResponse response;
     Require(response.ParseFromString(packet.body) && !response.success(), "refuse an incomplete snapshot");
-    Require(chunk_attempts > 0 && restored == 0 && std::filesystem::is_empty(storage),
-            "drop the staged snapshot when the retry window ends");
+    Require(errors == 1 && reported, "report the download error and offered cut before replying");
+    Require((!expire || chunk_attempts > 0) && restored == 0 && std::filesystem::is_empty(storage),
+            "drop the failed stage without activating the image");
     return;
   }
 
@@ -398,6 +494,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     braft::InstallSnapshotResponse installed_snapshot;
     Require(installed_snapshot.ParseFromString(packet.body) && installed_snapshot.success() && restored == 1,
             "restore the snapshot after the retry");
+    Require(errors == 0, "a successful retry reported a failed download");
     return;
   }
 

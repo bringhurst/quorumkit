@@ -20,6 +20,28 @@ trusting the manifest. Editing a linked file
 would also edit yesterday's snapshot. A link saves network traffic and
 still counts toward `max_snapshot_bytes`.
 
+## Did the timer save the fee?
+
+Set `LiveReplica::Options::snapshot_interval_ms` to schedule local saves.
+The default of zero leaves capture to the caller. A request below
+`snapshot_min_index_gap` returns success without writing a new image.
+The gap counts applied entries since the last cut, including no-ops.
+
+Use `LiveReplica::Callbacks::captured` to follow each request. It runs
+on the replica worker before the manual completion. Copy the result
+and let the worker continue. CLI requests count as manual saves.
+
+| Outcome | What the owner knows |
+| --- | --- |
+| `kSaved` | Publication and the log edit finished. `cut` names the new term and index. |
+| `kSkipped` | The gap was too small. `cut` names the current snapshot, or zero before the first save. |
+| `kFailed` | `error` records the failure. `cut` is empty. Check the files on reopen after an uncertain publication. |
+
+Suppose the first timer fires after A applies the opening entry and
+Bob's fee. The disk fills while A writes the private copy. The owner
+sees `kFailed`. Free some space and the next interval can save the fee
+at index 2. A manual request at the same index reports `kSkipped`.
+
 ## How many files can I send?
 
 Each empty file needs an inode and a request. A transfer can list up to
@@ -47,6 +69,15 @@ the first chunk waiting? There are two budgets, one at each end.
    Install only ahead of commit. Publish before editing the log, keep a
    suffix only at a matching term, then load the application.
 
+If the transfer fails, `LiveReplica::Callbacks::download_failed` gives
+the receiving voter the offered term and index and the file error.
+For example, a retry window can expire at offset 4. The callback runs
+once on the replica worker with `timed_out`. A retry that succeeds
+within the window produces no error. Copy the fields before returning.
+
+The driver still checks its current term and commit index before it
+answers the sender. A later commit can cover a cut whose download failed.
+
 ## Who takes out the trash?
 
 Suppose the receiver crashes after downloading the chunk. Who knows
@@ -65,7 +96,18 @@ Stop other readers yourself.
 
 To automate that check, set `LiveReplica::Options::prune_snapshots`.
 A worker prunes after restore and new snapshots. The lock stays held
-until it finishes. Report maintenance errors through `Callbacks::prune_failed`.
+until it finishes. A busy reader or a file error leaves the cut pending.
+The owner schedules another pass one second later, even if the voter
+receives no commands. If the active snapshot changes, the next pass
+checks it again before removing anything.
+
+`Callbacks::pruned` reports the active index, files removed, busy
+generations and bytes still pinned after a successful pass. File counts
+include the manifest. A hard link counts once per name. Check allocated
+blocks on the volume to see how much space actually came back. Watch
+`Callbacks::prune_failed` for errors. The voter keeps running during a
+cleanup retry. Leave automatic cleanup off if a reader can access the
+files without taking a `SnapshotFiles` lease.
 
 For `braft::Node`, see the [snapshot callbacks](./node-snapshots.md).
 An [image store](./image-backend.md) can own cleanup and reader lifetimes.

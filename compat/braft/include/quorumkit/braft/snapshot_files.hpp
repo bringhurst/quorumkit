@@ -15,11 +15,23 @@
 
 namespace quorumkit::braft {
 
+// One completed pass. Count regular files, including each manifest.
+// A hard link counts once per name. Remaining bytes measure file lengths
+// in skipped generations. The filesystem owns the physical block count.
+struct SnapshotPrune {
+  int64_t active_index = 0;
+  uint64_t removed_files = 0;
+  uint64_t busy_generations = 0;
+  uint64_t remaining_bytes = 0;
+};
+
 // Remove snapshots older than the active snapshot. The caller must have
 // restored or captured that snapshot and must hold the replica directory lock.
 // Skip directories in use by SnapshotFiles readers. Other readers must be
-// stopped before pruning.
-[[nodiscard]] std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t active_index);
+// stopped before pruning. On success, check busy_generations before
+// considering the pass complete. An error leaves the report untouched.
+[[nodiscard]] std::error_code PruneSnapshots(const std::filesystem::path& storage, int64_t active_index,
+                                             SnapshotPrune* report = nullptr);
 
 // Serve one published snapshot through braft's get_file method. The caller
 // assigns the reader ID. PruneSnapshots keeps the directory while the reader

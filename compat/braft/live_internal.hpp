@@ -12,8 +12,8 @@
 #include <thread>
 #include <utility>
 
-#include "storage/file.hpp"
 #include "quorumkit/braft/live_replica.hpp"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft {
 namespace detail {
@@ -79,15 +79,23 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   void AfterEvent();
   void Tick();
 
+  struct Download {
+    uint64_t id;
+    raft::LogPosition cut;
+    std::shared_ptr<StagedSnapshot> stage{};
+    std::error_code error{};
+  };
+
   void Receive(RpcMethod method, const RpcPacket& packet, RpcReply reply);
-  void FinishDownload(uint64_t id, std::shared_ptr<StagedSnapshot> stage);
+  void FinishDownload(Download result);
   void QueueReply(RequestToken token, std::error_code ec, RpcPacket reply, TimeMs sent = 0);
   void SendSnapshot(std::shared_ptr<brpc::Channel> channel, OutboundRequest request, std::shared_ptr<const void> slot);
   void Send(OutboundRequest request);
 
   void QueuePrune(uint64_t index);
-  void FinishPrune(uint64_t index, std::error_code error);
-  std::error_code SaveSnapshot(TimeMs now);
+  void FinishPrune(uint64_t index, std::error_code error, const SnapshotPrune& pass);
+  std::error_code SaveSnapshot(TimeMs now, CaptureTrigger trigger = CaptureTrigger::kManual);
+  void ReportCapture(CaptureTrigger trigger, std::error_code error, bool skipped);
 
   std::error_code TransferLeadership(const RpcPacket& packet);
   void ChangePeers(RpcMethod method, const RpcPacket& packet, RpcReply reply);
@@ -132,7 +140,9 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   std::stop_source download_stop;
   std::optional<TimeMs> timer;
   std::optional<TimeMs> snapshot_due;
-  uint64_t prune_through = 0;
+  uint64_t prune_requested = 0;
+  uint64_t prune_completed = 0;
+  bool prune_retry = false;
   bool downloading = false;
   bool pruning = false;
   bool failed = false;

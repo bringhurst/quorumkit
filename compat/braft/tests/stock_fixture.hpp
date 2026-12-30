@@ -363,6 +363,7 @@ void VoterChangeCompletion();
 enum class SnapshotDownload {
   kRetry,
   kExpire,
+  kTooLarge,
   kStop,
   kLocalLimit,
   kStopWaiting,
@@ -371,6 +372,7 @@ enum class SnapshotDownload {
   kIPv6Egress
 };
 
+void ObserveCapture();
 void LimitServedSnapshotBytes();
 void ServeExternalSnapshot();
 void DownloadSnapshot(SnapshotDownload scenario);
