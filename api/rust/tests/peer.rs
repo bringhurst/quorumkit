@@ -67,10 +67,12 @@ impl StateMachine for Sign {
         Ok(self.name.clone())
     }
 
-    fn restore(&mut self, image: Entry<'_>) -> io::Result<()> {
-        self.restored = Some(image.position);
-        self.name = image.data.to_vec();
-        Ok(())
+    fn prepare_restore(&self, image: Entry<'_>) -> io::Result<Self> {
+        Ok(Self {
+            name: image.data.to_vec(),
+            restored: Some(image.position),
+            edits: Vec::new(),
+        })
     }
 }
 
@@ -194,7 +196,7 @@ fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
             panic!("replayed a command before restoring the sign")
         }
 
-        fn restore(&mut self, _: Entry<'_>) -> io::Result<()> {
+        fn prepare_restore(&self, _: Entry<'_>) -> io::Result<Self> {
             Err(io::Error::other("cannot restore sign"))
         }
     }

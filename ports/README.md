@@ -86,6 +86,9 @@ library. Give each voter its own directory and connect your transport.
 Call `quorumkit_raft_peer_open` with the same [snapshot format](../website/docs/raft/processes.md#can-b-use-as-image)
 on every voter. The peer uses zlib to check the complete image. Rebuild
 all clients with the matching header before switching the group.
+Prepare the private state before confirming the image ticket. Activate
+it on `RESTORE`. When you drive your own transport, take the reply
+with `quorumkit_raft_peer_take_reply` after the last update.
 
 To [read through a committed position](../website/docs/reference/reads.md#has-the-south-office-applied-alices-correction),
 pass the group, term and index to `quorumkit_raft_peer_check_applied`.

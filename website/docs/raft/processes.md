@@ -33,6 +33,13 @@ You can run a different language at each address.
 4. The reply travels back on the same connection. A checks the group, both
    names and the call number. A late answer to a finished call has no effect.
 
+With your own transport in C, call `quorumkit_raft_peer_deliver` on B.
+Drain `quorumkit_raft_peer_next` through `EMPTY`. After a successful
+drain, call `quorumkit_raft_peer_take_reply` once and copy the bytes
+before the next event. A failed callback stops the drain. Close B and
+leave the caller to time out. The built-in TLS transport follows the
+same order.
+
 The three processes run under one account with access to all three keys.
 Use these keys only for this run. On separate hosts, generate each key
 on its own host.
@@ -47,8 +54,8 @@ says which peer owns a key. Raft decides who can vote.
 In C++, call `peer.Connect(keys, std::chrono::milliseconds(500))` after
 `Create` or `Reopen`. Run `peer.Step()` in the owner loop. It waits for
 one exchange or the next timer. Pass a shorter wait to check for other
-work. A step can apply several commands. Throw from `apply` or `restore`
-to stop the voter and drop the reply. Scope exit closes the listener.
+work. A step can apply several commands. An exception in application or
+restore stops the voter and drops the reply. Scope exit closes the listener.
 
 In Java, build with `./gradlew build -Ptransport=true`. Pass
 `Transport.tls(keys, Duration.ofMillis(500))` to `Raft.transport`.
@@ -270,17 +277,31 @@ writing new images.
 
 | Host | Select the format when opening the voter |
 | --- | --- |
-| C | Set `quorumkit_raft_peer_options.snapshot_format` to `"names/1"`. Handle `RESTORE` before using any reply. |
-| C++ | Set `Peer::Options::snapshot_format` and `restore`. |
+| C | Set `quorumkit_raft_peer_options.snapshot_format` to `"names/1"`. Decode on `PREPARE_IMAGE` and activate on `RESTORE`. |
+| C++ | Set `Peer::Options::snapshot_format` and `prepare_restore`. Return a function that installs the decoded state. |
 | Java | Call `snapshotsWith("names/1", Codec.utf8())` on the state machine. |
-| Python | Pass `snapshot_format="names/1"` and `restore` to `raft.Peer`. |
-| Rust | Set `StateMachine::SNAPSHOT_FORMAT` to `Some("names/1")` and implement `snapshot` and `restore`. |
+| Python | Pass `snapshot_format="names/1"` and `prepare_restore` to `raft.Peer`. Return a function that installs the decoded state. |
+| Rust | Set `StateMachine::SNAPSHOT_FORMAT` to `Some("names/1")`. Implement `snapshot` and return a new machine from `prepare_restore`. |
 
 A voter with no reader cannot save or install an image. Use one to 256
 UTF-8 bytes without NUL for each group, voter and format name. A new
 learner can start with no voters. Each image names 1 to 512 current
 voters and up to 512 previous voters. A voter can appear once on each
 list during a change.
+
+A checksum can pass for a book that the application cannot decode.
+Decode the image into a private copy on the voter thread. Keep the live
+state in place. On failure, stop the voter. A higher term it saved
+before the download still stands. A successful decode lets the owner
+publish the image and trim the log. On restart, the same check runs
+before log repair.
+
+In C, copy the candidate before calling `quorumkit_raft_peer_prepared`
+with the ticket from `PREPARE_IMAGE`. That call ends the borrow. Continue
+with `quorumkit_raft_peer_next`. On `RESTORE`, install the private state
+before asking for another effect. Close on any failure. Neither preparation
+nor a failed activation advances the last successful update. A new open
+can restore the same generation with a new ticket.
 
 The native file `quorumkit/image` starts with a four-byte record length.
 The same record travels in a snapshot request. Integers use network byte
@@ -301,6 +322,26 @@ that has already gone. The checksum detects accidental damage. The host
 must authenticate the sender and prevent rollback. Older unversioned
 images need a coordinated upgrade from a trusted copy. Stock braft uses
 its own snapshot files.
+
+## What if power fails before the log shrinks?
+
+A saves the fee book through index 7. Entry 8 adds 2. Power fails after
+publication and before A records first index 8. On reopen, the native
+peer decodes the book and checks the log. If entry 7 has the same term
+as the cut, A can keep the suffix. It advances the first index to 8.
+A file that spans the cut stays in place. Another reopen leaves the
+marker alone. The application still needs commit evidence before it can
+apply entry 8.
+
+A conflicting term at 7 means the suffix belongs to a different history.
+A verified image lets the driver discard it. A gap before the first live
+entry, an unreadable term inside the log or a failed decoder stops the
+open. Keep the files for diagnosis.
+
+[Published.finish_cut](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/SnapshotRecovery.lean)
+checks the model's suffix on both sides of the marker save. The [peer
+example](https://github.com/bringhurst/quorumkit/blob/master/api/python/tests/test_peer.py)
+reopens the same file twice and checks the surviving bytes.
 
 ## Can B restart after removal?
 

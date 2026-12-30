@@ -208,11 +208,32 @@ void SnapshotVoters(const fs::path& path) {
   auto damaged = packet;
   damaged[damaged.size() - 5] ^= 1;
   reject(damaged);
-  assert(!a.Receive(1, remote, packet).empty());
-  assert(a.TakeUpdates().at(0).data == "7");
+  // A failed decoder can close at this point. A higher term survives
+  // the restart. No image, application callback or success can escape.
+  assert(a.Receive(1, remote, packet).empty());
+  assert(a.Pending() && a.Pending()->State() == "7");
+  const auto old = a.Pending()->ticket;
+  assert(!fs::exists(path / "quorumkit" / "image") && a.TakeUpdates().empty());
   a.Restart(2);
+  assert(View(a).term == 3 && View(a).snapshot.index == 0);
+  assert(a.Receive(3, remote, packet).empty());
+  const auto current = a.Pending()->ticket;
+  assert(current != old);
+  try {
+    a.Prepared(3, old);
+    assert(false);
+  } catch (const raft::peer::InvalidPacket&) {
+    assert(a.Pending()->ticket == current);
+  }
+
+  assert(a.Pending()->State() == "7");
+  assert(!a.Prepared(3, current).empty());
+  assert(a.TakeUpdates().at(0).kind == Update::Kind::kSnapshot);
+  a.Restart(4);
+  assert(a.Pending() && !a.Pending()->download && a.Pending()->State() == "7");
+  assert(a.Prepared(4, a.Pending()->ticket).empty());
   assert(View(a).voters.peers == voters && View(a).voters.old_peers == voters);
-  assert(a.TakeUpdates().at(0).data == "7");
+  assert(a.TakeUpdates().at(0).kind == Update::Kind::kSnapshot);
 }
 
 // Both bridges reach this endpoint. A rejected image must leave the
@@ -243,9 +264,11 @@ void SnapshotSize(const fs::path& path) {
   assert(!a.driver().Submit(now, term, "1", fee));
   assert(fee.index == cut.index + 2 && a.TakeUpdates().size() == 1);
   a.Restart(now);
+  assert(a.Pending() && a.Pending()->State() == std::string(kLimit, '7'));
+  assert(a.Prepared(now, a.Pending()->ticket).empty());
   const auto restored = a.TakeUpdates();
   assert(restored.size() == 1 && Same(restored.front().position, cut));
-  assert(restored.front().data == std::string(kLimit, '7'));
+  assert(restored.front().kind == Update::Kind::kSnapshot && restored.front().data.empty());
   Tick(a);
   const auto tail = a.TakeUpdates();
   assert(tail.size() == 2 && tail[0].data == "2" && tail[1].data == "1");
@@ -305,9 +328,11 @@ void OversizedState(const fs::path& path) {
 
 void Reopen(const fs::path& path) {
   Endpoint b({"registry", "b", {}}, {}, path, false, "sign/1", 0);
+  assert(b.Pending() && b.Pending()->State() == "paid");
+  assert(b.Prepared(0, b.Pending()->ticket).empty());
   const auto recovered = b.TakeUpdates();
   assert(recovered.size() == 1 && recovered.front().kind == Update::Kind::kSnapshot);
-  assert(recovered.front().data == "paid");
+  assert(recovered.front().data.empty());
   assert(Same(recovered.front().position, View(b).snapshot));
   assert(View(b).voters.peers.size() == 3);
 }

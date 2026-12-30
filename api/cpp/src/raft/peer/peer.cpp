@@ -36,7 +36,7 @@ std::string_view Borrow(quorumkit_raft_bytes bytes) {
   return {reinterpret_cast<const char*>(bytes.data), bytes.size};
 }
 
-quorumkit_raft_bytes Bytes(const std::string& data) {
+quorumkit_raft_bytes Bytes(std::string_view data) {
   return {reinterpret_cast<const uint8_t*>(data.data()), data.size()};
 }
 
@@ -56,6 +56,8 @@ struct quorumkit_raft_peer {
   bool stopped = false;
   std::unique_ptr<raft::peer::Link> link;
   std::string reply;
+  bool reply_waiting = false;
+  bool preparing = false;
   std::vector<Update> updates;
   raft::LogPosition last_update{};
   std::vector<raft::peer::Call> calls;
@@ -69,6 +71,14 @@ struct quorumkit_raft_peer {
   }
 
   void Collect() {
+    if (endpoint.Pending()) {
+      // Reopen has no driver yet. An incoming offer may already have
+      // saved a higher term. Hold every effect until validation returns.
+      preparing = false;
+      pending = true;
+      return;
+    }
+
     auto& driver = endpoint.driver();
     raft::peer::CheckDriver(driver.GetView(view));
     membership.Observe(view);
@@ -96,7 +106,7 @@ Result Ready(const quorumkit_raft_peer* peer) {
     return result;
   }
 
-  return peer->pending ? QUORUMKIT_RAFT_PEER_NEEDS_DRAIN : QUORUMKIT_RAFT_PEER_OK;
+  return peer->pending || peer->reply_waiting ? QUORUMKIT_RAFT_PEER_NEEDS_DRAIN : QUORUMKIT_RAFT_PEER_OK;
 }
 
 template <typename Event>
@@ -229,6 +239,19 @@ Result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect
     return result;
   }
 
+  if (const auto* image = peer->endpoint.Pending()) {
+    if (peer->preparing) {
+      return QUORUMKIT_RAFT_PEER_NEEDS_DRAIN;
+    }
+
+    const auto cut = image->snapshot.position;
+    // A transport call always has a nonzero call number. Reserve zero
+    // for a candidate with a fresh identity on every open or install.
+    *out = {QUORUMKIT_RAFT_PREPARE_IMAGE, Bytes(image->State()), {cut.term, cut.index}, nullptr, {image->ticket, 0}};
+    peer->preparing = true;
+    return QUORUMKIT_RAFT_PEER_OK;
+  }
+
   // The driver may have advanced through the whole batch. Each call to
   // next confirms only the update the host just finished. A failure can
   // leave the remaining commands committed and still waiting for replay.
@@ -264,6 +287,37 @@ Result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect
 
   peer->pending = false;
   return QUORUMKIT_RAFT_PEER_EMPTY;
+}
+
+Result quorumkit_raft_peer_prepared(quorumkit_raft_peer* peer, quorumkit_raft_ticket ticket) {
+  if (auto result = Check(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  const auto* image = peer->endpoint.Pending();
+  if (!peer->preparing || !image || ticket.instance != image->ticket || ticket.number != 0) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  // Resume the same owner event. No driver call can run between the
+  // offer and its completion. Publication can fail after the rename.
+  try {
+    const bool install = image->download.has_value();
+    auto reply = peer->endpoint.Prepared(peer->now, image->ticket);
+    if (install) {
+      if (peer->link) {
+        peer->link->Hold(std::move(reply));
+      } else {
+        peer->reply = std::move(reply);
+      }
+    }
+
+    peer->preparing = false;
+    peer->Collect();
+    return QUORUMKIT_RAFT_PEER_OK;
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
 }
 
 Result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_peer_view* out) {
@@ -634,25 +688,43 @@ Result quorumkit_raft_peer_step(quorumkit_raft_peer* peer, uint64_t now) {
   });
 }
 
-Result quorumkit_raft_peer_receive(quorumkit_raft_peer* peer, uint64_t now, const char* sender,
-                                   quorumkit_raft_bytes request, quorumkit_raft_bytes* reply) {
-  if (!reply || !Name(sender) || !Valid(request, kPacket)) {
+Result quorumkit_raft_peer_deliver(quorumkit_raft_peer* peer, uint64_t now, const char* sender,
+                                   quorumkit_raft_bytes request) {
+  if (!Name(sender) || !Valid(request, kPacket)) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }
 
-  auto result = Run(peer, now, [&] {
+  return Run(peer, now, [&] {
     if (peer->link) {
       return std::make_error_code(std::errc::invalid_argument);
     }
 
     peer->reply = peer->endpoint.Receive(now, sender, Borrow(request));
+    peer->reply_waiting = true;
     return std::error_code{};
   });
+}
 
-  if (result == QUORUMKIT_RAFT_PEER_OK) {
-    *reply = Bytes(peer->reply);
+Result quorumkit_raft_peer_take_reply(quorumkit_raft_peer* peer, quorumkit_raft_bytes* reply) {
+  if (!reply) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
   }
-  return result;
+  if (auto result = Check(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!peer->reply_waiting) {
+    return QUORUMKIT_RAFT_PEER_EMPTY;
+  }
+
+  // The cursor advances when the host receives an update. Only the
+  // following call to next confirms that the application finished it.
+  if (peer->endpoint.Pending() || (!peer->updates.empty() && peer->pending && peer->cursor <= peer->updates.size())) {
+    return QUORUMKIT_RAFT_PEER_NEEDS_DRAIN;
+  }
+
+  *reply = Bytes(peer->reply);
+  peer->reply_waiting = false;
+  return QUORUMKIT_RAFT_PEER_OK;
 }
 
 Result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now, const char* sender,

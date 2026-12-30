@@ -16,6 +16,7 @@ class Link {
   virtual void Wait(uint32_t wait_ms) = 0;
   virtual std::error_code Step(Endpoint& endpoint, TimeMs now) = 0;
   virtual bool HasReply() const = 0;
+  virtual void Hold(std::string reply) = 0;
   virtual void Flush(const std::vector<Call>& calls) = 0;
 };
 

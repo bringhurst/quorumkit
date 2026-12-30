@@ -46,14 +46,15 @@ typedef enum {
   QUORUMKIT_RAFT_APPLY,
   QUORUMKIT_RAFT_RESTORE,
   QUORUMKIT_RAFT_SEND,
+  QUORUMKIT_RAFT_PREPARE_IMAGE,
 } quorumkit_raft_effect_kind;
 
 typedef struct {
   quorumkit_raft_effect_kind kind;
   quorumkit_raft_bytes bytes;
-  quorumkit_raft_log_position position;  // APPLY and RESTORE
+  quorumkit_raft_log_position position;  // APPLY, PREPARE_IMAGE and RESTORE
   const char* destination;               // SEND
-  quorumkit_raft_ticket ticket;          // SEND
+  quorumkit_raft_ticket ticket;          // SEND and PREPARE_IMAGE
 } quorumkit_raft_effect;
 
 typedef struct {
@@ -158,6 +159,13 @@ quorumkit_raft_peer_result quorumkit_raft_peer_retire(const char* local, const c
 // reply. Close on application failure. Output bytes and names last until
 // the next event or close. Copy anything needed for asynchronous I/O.
 quorumkit_raft_peer_result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect* out);
+
+// On PREPARE_IMAGE, decode the state into a private candidate. Close on
+// failure. On success pass its ticket once. The borrowed bytes expire at
+// this call. Continue next and activate the candidate only on RESTORE.
+// RESTORE carries the position and no bytes. A failed activation stops
+// the peer. Close without requesting a reply.
+quorumkit_raft_peer_result quorumkit_raft_peer_prepared(quorumkit_raft_peer* peer, quorumkit_raft_ticket ticket);
 quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_peer_view* out);
 
 // For failure reports. Copy the group before close. This call works after
@@ -283,10 +291,17 @@ quorumkit_raft_peer_result quorumkit_raft_peer_step(quorumkit_raft_peer* peer, u
 // For a host transport, leave the voter disconnected and handle SEND.
 // Authenticate each sender against the roster before delivery. Take its
 // name from the connection. Borrow packets up to 68 MiB for this call.
+// On OK drain next and take the reply once before starting another event.
+quorumkit_raft_peer_result quorumkit_raft_peer_deliver(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
+                                                       quorumkit_raft_bytes request);
+
+// NEEDS_DRAIN until the last APPLY or RESTORE succeeds and the caller
+// asks for the next effect. Close on application failure. EMPTY means
+// no reply is waiting. On OK borrow the bytes until the next event or close.
+quorumkit_raft_peer_result quorumkit_raft_peer_take_reply(quorumkit_raft_peer* peer, quorumkit_raft_bytes* reply);
+
 // Complete each SEND once with the destination's reply or zero bytes on
 // failure or timeout. A late reply to a finished call has no effect.
-quorumkit_raft_peer_result quorumkit_raft_peer_receive(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
-                                                       quorumkit_raft_bytes request, quorumkit_raft_bytes* reply);
 quorumkit_raft_peer_result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
                                                         quorumkit_raft_ticket ticket, quorumkit_raft_bytes reply);
 

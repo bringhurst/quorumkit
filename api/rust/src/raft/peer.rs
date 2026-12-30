@@ -34,20 +34,24 @@ pub struct Entry<'a> {
 /// A failed apply or restore stops the voter.
 pub trait StateMachine {
     /// Stable name for the snapshot bytes and retry rules. Set this together
-    /// with `snapshot` and `restore`. None disables snapshot exchanges.
+    /// with `snapshot` and `prepare_restore`. None disables snapshot exchanges.
     const SNAPSHOT_FORMAT: Option<&'static str> = None;
 
     /// Apply one committed command in log order.
     fn apply(&mut self, command: Entry<'_>) -> io::Result<()>;
 
     /// Encode the state through the last applied entry. Implement this
-    /// together with [`Self::restore`] on every voter that uses snapshots.
+    /// together with [`Self::prepare_restore`] on every voter that uses snapshots.
     fn snapshot(&self) -> io::Result<Vec<u8>> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
-    /// Replace the application state with a complete snapshot.
-    fn restore(&mut self, _snapshot: Entry<'_>) -> io::Result<()> {
+    /// Decode into a private replacement. The peer installs it only after
+    /// publication and log recovery finish. Leave the live state alone.
+    fn prepare_restore(&self, _snapshot: Entry<'_>) -> io::Result<Self>
+    where
+        Self: Sized,
+    {
         Err(io::ErrorKind::Unsupported.into())
     }
 }
@@ -366,15 +370,29 @@ impl<M: StateMachine> Peer<M> {
     fn drain(&mut self, handle: &mut Handle) -> Result<(), PeerError> {
         // Record each successful callback before asking for the next
         // update. An error or panic can stop replay in the same batch.
+        let mut candidate = None;
         while let Some(effect) = handle.next()? {
             match effect {
                 Effect::Apply(entry) => {
                     self.state.apply(entry).map_err(PeerError::Application)?;
                     self.progress.last_update = Some(entry.position);
                 }
-                Effect::Restore(image) => {
-                    self.state.restore(image).map_err(PeerError::Application)?;
-                    self.progress.last_update = Some(image.position);
+                Effect::Prepare(image, ticket) => {
+                    let next = self
+                        .state
+                        .prepare_restore(image)
+                        .map_err(PeerError::Application)?;
+                    // The candidate owns its bytes before the native call releases the image.
+                    candidate = Some((image.position, next));
+                    handle.prepared(ticket)?;
+                }
+                Effect::Restore(position) => {
+                    let (cut, next) = candidate.take().ok_or(PeerError::Stopped)?;
+                    if position != cut {
+                        return Err(PeerError::Stopped);
+                    }
+                    self.state = next;
+                    self.progress.last_update = Some(position);
                 }
                 Effect::Send(request) => self.requests.push(request),
             }
@@ -637,7 +655,8 @@ impl<M: StateMachine> Peer<M> {
         sender: &str,
         packet: &[u8],
     ) -> Result<Vec<u8>, PeerError> {
-        self.run(now, |handle, ms| handle.receive(ms, sender, packet))
+        self.run(now, |handle, ms| handle.deliver(ms, sender, packet))?;
+        self.with_handle(Handle::take_reply)
     }
 
     /// Pass the authenticated sender and reply for one outgoing request.

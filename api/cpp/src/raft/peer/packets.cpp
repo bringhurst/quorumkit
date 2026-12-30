@@ -1,3 +1,4 @@
+#include "../../instance.hpp"
 #include "dispatch.hpp"
 #include "image.hpp"
 #include "profile.hpp"
@@ -15,14 +16,14 @@ bool Matches(const SnapshotMetadata& left, const SnapshotMetadata& right) {
 
 // Send the whole image in one call. The driver decides whether
 // to accept the image and when to publish, compact and load it.
-protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, Store& store,
-                                   std::vector<Update>& updates) {
+std::optional<protocol::SnapshotResponse> Offer(Driver& driver, TimeMs now, const protocol::Route& route, Reader input,
+                                                const Store& store, std::optional<Candidate>& candidate) {
   if (input.Name() != route.group || input.Name() != route.from || input.Name() != route.to) {
     throw InvalidPacket();
   }
 
   const auto term = input.Number();
-  const auto image = ReadImage(input.data);
+  auto image = ReadImage(input.data);
   if (image.group != route.group || image.format != store.Format()) {
     throw InvalidPacket();
   }
@@ -34,27 +35,39 @@ protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::R
     return *done;
   }
 
-  // Leave room for the application event before publishing the image.
-  updates.reserve(updates.size() + 1);
-  std::string state(image.state);
-  StagedInstall stage{
-      .verify =
-          [&](const auto& expected) {
-            return Matches(expected, metadata) ? std::error_code{} : std::make_error_code(std::errc::invalid_argument);
-          },
-      .actions = {.publish = [&] { return store.Publish(input.data); },
-                  .load =
-                      [&] {
-                        updates.push_back({Update::Kind::kSnapshot, metadata.position, std::move(state)});
-                        return std::error_code{};
-                      }}};
-
-  protocol::SnapshotResponse result;
-  CheckDriver(driver.CompleteSnapshotInstall(now, std::get<uint64_t>(admission), &stage, result));
-  return result;
+  // The transport can reuse its request after this event. Keep offsets
+  // into our own copy so moving a short record cannot invalidate a view.
+  const auto offset = static_cast<size_t>(image.state.data() - input.data.data());
+  candidate.emplace(Candidate{NewInstance(), std::get<uint64_t>(admission), std::move(image.snapshot),
+                              std::string(input.data), offset, image.state.size()});
+  return std::nullopt;
 }
 
 }  // namespace
+
+std::string Install(Driver& driver, TimeMs now, Store& store, const Candidate& candidate,
+                    std::vector<Update>& updates) {
+  // Leave room for the application event before publishing the image.
+  updates.reserve(updates.size() + 1);
+  const auto& metadata = candidate.snapshot;
+  StagedInstall stage{.verify =
+                          [&](const auto& expected) {
+                            return Matches(expected, metadata) ? std::error_code{}
+                                                               : std::make_error_code(std::errc::invalid_argument);
+                          },
+                      .actions = {.publish = [&] { return store.Publish(candidate.record); },
+                                  .load =
+                                      [&] {
+                                        updates.push_back({Update::Kind::kSnapshot, metadata.position, {}});
+                                        return std::error_code{};
+                                      }}};
+
+  protocol::SnapshotResponse result;
+  CheckDriver(driver.CompleteSnapshotInstall(now, candidate.download.value(), &stage, result));
+  braft::RpcPacket reply;
+  CheckDriver(wire::EncodeSnapshotReply(result, reply));
+  return std::move(reply.body);
+}
 
 std::string Encode(const OutboundRequest& request, const Store& store) {
   Writer out;
@@ -88,8 +101,8 @@ std::string Encode(const OutboundRequest& request, const Store& store) {
   return std::move(out.data);
 }
 
-std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, Store& store,
-                    std::vector<Update>& updates) {
+std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, const Store& store,
+                    std::optional<Candidate>& candidate) {
   const auto method = static_cast<braft::RpcMethod>(input.Byte());
   braft::RpcPacket reply;
 
@@ -98,7 +111,11 @@ std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Re
       throw InvalidPacket();
     }
 
-    CheckDriver(wire::EncodeSnapshotReply(Install(driver, now, route, input, store, updates), reply));
+    auto result = Offer(driver, now, route, input, store, candidate);
+    if (!result) {
+      return {};
+    }
+    CheckDriver(wire::EncodeSnapshotReply(*result, reply));
   } else {
     const braft::RpcPacket request{input.Bytes(), std::string(input.data)};
     CheckDriver(wire::ReceivePacket(driver, now, method, request, reply, {}, route.from));
