@@ -28,6 +28,31 @@ struct File {
   bool background = false;
   std::thread::id owner{};
   bool fail_save = false;
+  std::vector<compat::LiveReplica::CaptureResult> captures{};
+
+  void CheckCaptures() const {
+    using Replica = compat::LiveReplica;
+    using Outcome = Replica::CaptureOutcome;
+    Require(captures.size() == (background ? 3 : 1), "report each manual request once");
+    for (const auto& result : captures) {
+      Require(result.trigger == Replica::CaptureTrigger::kManual, "keep the trigger with its writer");
+    }
+
+    if (background) {
+      Require(captures[0].outcome == Outcome::kFailed && captures[0].error == std::errc::io_error && !captures[0].cut,
+              "report the private write failure");
+      Require(captures[1].outcome == Outcome::kFailed && captures[1].error == std::errc::operation_in_progress &&
+                  !captures[1].cut,
+              "report the second request while the writer is busy");
+    }
+
+    // A background writer can finish after the application reaches 2.
+    // Its image still ends at the first command, Dave.
+    const auto& saved = captures.back();
+    Require(
+        saved.outcome == Outcome::kSaved && !saved.error && saved.cut && saved.cut->term == 5 && saved.cut->index == 1,
+        "report the published cut after the writer finishes");
+  }
 
   std::unique_ptr<compat::LiveReplica> Open(const std::shared_ptr<compat::LiveRuntime>& runtime,
                                             const std::filesystem::path& root, const std::string& sender,
@@ -83,6 +108,7 @@ struct File {
       };
     }
 
+    callbacks.captured = [this](const auto& result) { captures.push_back(result); };
     callbacks.load = [this](const auto& directory, const auto& manifest) {
       std::ifstream in(directory / "name");
       if (manifest.index != 1 || manifest.term != 5 || !(in >> name)) {
@@ -200,7 +226,6 @@ void Run(bool background) {
   if (background) {
     Require(append(north, 3, "late") == std::errc::no_such_file_or_directory, "stop serving before the writer returns");
     Require(saving.wait_for(std::chrono::seconds(0)) == std::future_status::timeout, "wait for the save on stop");
-    Require(north.owner == south.owner, "both groups must apply on the same thread");
   }
 
   release.set_value();
@@ -210,6 +235,13 @@ void Run(bool background) {
   Require(append(north, 2, "absent") == std::errc::no_such_file_or_directory, "close only the north office route");
   Check(append(south, 2, "checked"), "keep serving the south office");
   b.reset();
+
+  // Both workers have stopped writing their observations.
+  north.CheckCaptures();
+  south.CheckCaptures();
+  if (background) {
+    Require(north.owner == south.owner, "both groups must apply on the same thread");
+  }
 
   // Reverse the open order. The next write carries the commit index
   // that lets each voter replay the entries past its snapshot.
