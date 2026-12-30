@@ -15,7 +15,9 @@ class=org/quorumkit/abd/SignHandoff.class
 mkdir -p "${work}/$(dirname "${class}")"
 cp "api/java/build/classes/java/test/${class}" "${work}/${class}"
 
-UV_PROJECT_ENVIRONMENT="${work}/env" uv sync --locked --no-dev --no-install-workspace
+project=${PWD}
+export UV_PROJECT_ENVIRONMENT="${work}/env"
+uv sync --locked --no-dev --group test --no-install-workspace
 uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
@@ -40,4 +42,6 @@ cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
 cargo add --offline --manifest-path writer/Cargo.toml --path quorumkit-*/
 cargo build --offline --manifest-path writer/Cargo.toml
-"${python}" -I -Werror handoff.py "${sdk}"
+
+# Keep the installed wheel when running the checkout's locked pytest.
+uv run --locked --no-sync --project "${project}" python -I -Werror -m pytest -qs handoff.py

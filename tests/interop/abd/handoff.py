@@ -7,6 +7,7 @@ See Lynch and Shvartsman, Robust Emulation of Shared Memory, section 4.
 """
 
 import fcntl
+import os
 import struct
 import subprocess
 import sys
@@ -15,6 +16,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
+
 from quorumkit import abd
 
 if sys.version_info >= (3, 12):
@@ -22,6 +25,7 @@ if sys.version_info >= (3, 12):
 else:
     from typing_extensions import override
 
+WORK = Path(__file__).resolve().parent
 BOARDS = abd.Options(name=b"doors", peers=2, writer="all", initial=b"Gale")
 FIRST = Path("first")
 SECOND = Path("second")
@@ -161,7 +165,9 @@ def read() -> None:
         )
 
 
-def main(sdk: str) -> None:
+def test_handoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    sdk = Path(os.environ["QUORUMKIT_NATIVE"]).parent.parent
     FIRST.mkdir()
     SECOND.mkdir()
 
@@ -171,17 +177,17 @@ def main(sdk: str) -> None:
     check_image(1, 3, 1, 1, 1, 1, FEATHER)
     check_packet("late-ack", 1, 4, 0, 1, word(1), word(0), word(1), word(1))
 
-    subprocess.run(["./native/abd_exchange", "writers"], check=True)
+    subprocess.run([WORK / "native/abd_exchange", "writers"], check=True)
     check_image(0, 6, 2, 2, 2, 0, GOOSE)
     check_image(1, 6, 2, 3, 3, 1, BINARY)
     check_packet("late-copy", 1, 3, 1, 2, word(3), word(1), field(BINARY))
 
     with locked():
-        subprocess.run(["./native/ack"], check=True)
+        subprocess.run([WORK / "native/ack"], check=True)
         check_image(0, 7, 2, 2, 3, 1, BINARY)
         check_packet("old-ack", 0, 4, 1, 2, word(3), word(1), word(3), word(1))
 
-        subprocess.run(["./target/debug/writer"], check=True)
+        subprocess.run([WORK / "target/debug/writer"], check=True)
         check_image(0, 7, 2, 2, 3, 1, BINARY)
         check_image(1, 8, 3, 4, 4, 1, LARGE)
         check_packet("large-copy", 1, 3, 1, 3, word(4), word(1), field(LARGE))
@@ -192,7 +198,7 @@ def main(sdk: str) -> None:
             "--enable-native-access=ALL-UNNAMED",
             f"-Djava.library.path={sdk}/lib",
             "-cp",
-            f"{sdk}/quorumkit-all.jar:.",
+            f"{sdk}/quorumkit-all.jar:{WORK}",
             "org.quorumkit.abd.SignHandoff",
         ],
         check=True,
@@ -206,7 +212,3 @@ def main(sdk: str) -> None:
     check_image(0, 11, 4, 2, 5, 1, b"")
     check_image(1, 10, 4, 5, 5, 1, b"")
     print("Python -> C++ -> C -> Rust -> Java -> Python: tag (5, 1)")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1])

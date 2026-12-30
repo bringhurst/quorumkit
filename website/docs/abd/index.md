@@ -105,7 +105,8 @@ Reopen B in Rust and start a third write. Can the old reply finish it?
 
 Build and move the [Java SDK](../how-to/package.md#will-the-java-bridge-find-the-driver).
 Keep `kit` from that example. From the repository root, with Python 3.11
-or later, `venv`, pip and Rust 1.85 or later, run:
+or later, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and Rust 1.85 or later, run:
 
 ```sh
 ./tests/interop/abd/test.sh "$kit/sdk"
