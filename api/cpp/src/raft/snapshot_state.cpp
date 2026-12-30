@@ -4,6 +4,7 @@
 
 #include "peer_ids.hpp"
 #include "replica_state.hpp"
+#include "snapshot_index.hpp"
 
 namespace quorumkit::raft::detail {
 namespace {
@@ -38,7 +39,7 @@ std::error_code ReplicaState::ReceiveSnapshot(protocol::SnapshotRequest request,
   const auto& [position, voters] = request.snapshot;
   if (request.route.group != options_.group_id || request.route.to != options_.local_peer ||
       request.route.from == options_.local_peer || !ValidId(request.route.from) || !prepare || request.term == 0 ||
-      request.term > kMaxPosition || position.index == 0 || position.index >= kMaxPosition || position.term == 0 ||
+      request.term > kMaxPosition || !ValidSnapshotIndex(position.index) || position.term == 0 ||
       position.term > request.term || voters.peers.empty() || !ValidPeers(voters.peers) ||
       !ValidPeers(voters.old_peers)) {
     return Invalid();
@@ -165,7 +166,7 @@ std::error_code ReplicaState::CaptureAt(uint64_t applied, const CaptureSnapshot&
     return ec;
   }
 
-  if (applied <= options_.snapshot.index || applied > committed_ || !capture) {
+  if (!ValidSnapshotIndex(applied) || applied <= options_.snapshot.index || applied > committed_ || !capture) {
     return Invalid();
   }
 

@@ -273,6 +273,8 @@ class Driver final {
                                                      SnapshotAdmission& admission);
   [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
                                                         protocol::SnapshotResponse& reply);
+  // The cut includes the last applied entry. At INT64_MAX the next log
+  // index would not fit on disk. Refuse that cut before calling capture.
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const CaptureSnapshot& capture);
 
   // Pause new data proposals on this replica. Followers report the setting

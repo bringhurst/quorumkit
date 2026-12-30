@@ -16,6 +16,79 @@ std::unique_ptr<Driver> Open(Disk& disk, const std::string& peer) {
   return driver;
 }
 
+// The last entry fits on disk. A snapshot through that entry would
+// need a first index one past the largest signed index on reopen.
+void LastSnapshotCut() {
+  Disk disk;
+  disk.term_vote.term = 1;
+  disk.first = INT64_MAX - 1;
+  SnapshotMetadata image{.position = {1, INT64_MAX - 2}, .voters = Config({"a"}).initial_voters};
+  unsigned loads = 0;
+  const Startup startup{.find_snapshot =
+                            [&](auto& found) {
+                              found = image;
+                              return std::error_code{};
+                            },
+                        .prepare = {},
+                        .load_snapshot =
+                            [&](const auto&) {
+                              ++loads;
+                              return std::error_code{};
+                            }};
+  std::error_code ec;
+  const auto open = [&] {
+    return Driver::Open(
+        Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), startup, 0,
+        [](auto, const auto&) { return std::error_code{}; }, ec);
+  };
+
+  unsigned captures = 0;
+  const auto save = [&](const SnapshotMetadata& next) {
+    ++captures;
+    image = next;
+    return SnapshotPublication{.error = {}, .published = true};
+  };
+  auto driver = open();
+  assert(driver && !ec && loads == 1);
+  assert(driver->SaveSnapshot(0, save) == std::errc::invalid_argument);
+
+  // Reject an unusable offer before staging files or changing the term.
+  const protocol::SnapshotRequest offer{.route = {.group = "g", .from = "b", .to = "a"},
+                                        .term = 5,
+                                        .snapshot = {.position = {5, INT64_MAX}, .voters = kVoters}};
+  SnapshotAdmission admission;
+  const auto prepare = [] {
+    assert(false);
+    return std::error_code{};
+  };
+  assert(driver->BeginSnapshotInstall(1, offer, prepare, admission) == std::errc::invalid_argument);
+  assert(disk.term_vote.term == 1);
+
+  assert(!driver->Tick(40));
+  assert(!driver->SaveSnapshot(41, save));
+  assert(captures == 1 && image.position.index == INT64_MAX - 1 && disk.first == INT64_MAX);
+
+  LogPosition fee{};
+  assert(!driver->Submit(42, 2, "7", fee) && fee.index == INT64_MAX);
+  assert(driver->SaveSnapshot(43, save) == std::errc::invalid_argument);
+  assert(captures == 1 && disk.first == INT64_MAX && disk.log.size() == 1);
+  assert(!driver->CheckApplied("g", fee));
+  std::optional<AppliedData> entry;
+  assert(!driver->ReadAppliedData(fee.index, entry) && entry && entry->data == "7");
+
+  // Reopen the prior cut. The fee stays on disk until the driver has
+  // commit evidence for the suffix again.
+  driver.reset();
+  driver = open();
+  assert(driver && !ec && loads == 2 && driver->AppliedIndex() == INT64_MAX - 1);
+  assert(disk.log.size() == 1 && disk.log.front().term == fee.term && disk.log.front().data == "7");
+
+  driver.reset();
+  image.position = fee;
+  assert(!open() && ec == std::errc::invalid_argument && loads == 2);
+  assert(disk.first == INT64_MAX && disk.log.size() == 1 && disk.log.front().data == "7");
+}
+
 void RejectUnreadableSnapshotBoundary() {
   Disk disk;
   disk.term_vote.term = 1;
@@ -449,6 +522,7 @@ void CaptureUpdatesSnapshotPosition() {
 }  // namespace quorumkit::raft::test
 
 int main() {
+  quorumkit::raft::test::LastSnapshotCut();
   quorumkit::raft::test::RejectUnreadableSnapshotBoundary();
   quorumkit::raft::test::RetryAfterFollowerCompaction();
   quorumkit::raft::test::RestoreBeforeTraffic();

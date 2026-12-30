@@ -712,6 +712,84 @@ void VerifyBeforeRebasing() {
   std::filesystem::remove_all(data);
 }
 
+// Start two entries short of the signed index limit. A can still put
+// the last fee on disk. The previous snapshot must remain readable.
+void LastSnapshotCut() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-last-cut.XXXXXX").string();
+  assert(mkdtemp(pattern.data()));
+  const std::filesystem::path root = pattern;
+  const auto storage = root / "snapshot";
+  std::filesystem::create_directory(storage);
+  std::filesystem::create_directory(root / "log");
+  std::filesystem::create_directory(root / "raft_meta");
+  assert(!compat::SaveHardState(root / "raft_meta", {.term = 1, .voted_for = {}}));
+
+  constexpr auto kLocal = "127.0.0.1:5000:0";
+  constexpr int64_t kBase = INT64_MAX - 2;
+  unsigned captures = 0;
+  const auto capture = [&](const auto& path, auto& files) {
+    std::ofstream(path / "state") << ++captures;
+    files.push_back({.name = "state"});
+    return std::error_code{};
+  };
+  std::error_code ec;
+  auto stage = compat::StagedSnapshot::CaptureLocal(
+      storage, {.index = kBase, .term = 1, .peers = {kLocal}, .old_peers = {}, .files = {}}, capture, ec);
+  assert(stage && !ec && !stage->Publish());
+  stage.reset();
+
+  // A host can name a cut before the driver elects a leader. Only the
+  // published prefix has committed. No new cut is available yet.
+  auto follower = compat::FollowerReceiver::Open({.data_directory = root,
+                                                  .group_id = "g",
+                                                  .local_peer = kLocal,
+                                                  .snapshot = {1, kBase},
+                                                  .snapshot_voters = {.peers = {kLocal}, .old_peers = {}}},
+                                                 ec);
+  assert(follower && !ec && follower->CommitIndex() == kBase);
+  for (auto index : {int64_t{0}, kBase, kBase + 1, kBase + 2}) {
+    assert(follower->SaveSnapshot(index, capture) == std::errc::invalid_argument);
+  }
+  assert(captures == 1);
+  follower.reset();
+
+  unsigned loads = 0;
+  const auto load = [&](const auto& path, const auto& manifest) {
+    unsigned value = 0;
+    assert(std::ifstream(path / "state") >> value);
+    assert(manifest.index == kBase + loads && value == loads + 1);
+    ++loads;
+    return std::error_code{};
+  };
+  const compat::Driver::StartupCallbacks startup{.prepare = {}, .load = load};
+  const auto open = [&] {
+    return compat::Driver::Open(
+        {.data_directory = root, .group_id = "g", .local_peer = kLocal, .snapshot_voters = {}},
+        {.election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10}, 0,
+        [](auto, const auto&) { return std::error_code{}; }, ec, &startup);
+  };
+
+  auto driver = open();
+  assert(driver && !ec && loads == 1);
+  assert(driver->SaveSnapshot(0, capture) == std::errc::invalid_argument);
+  assert(!driver->Tick(40) && !driver->SaveSnapshot(41, capture));
+  quorumkit::raft::LogPosition fee{};
+  assert(!driver->Submit(42, 2, "7", fee) && fee.index == INT64_MAX);
+  assert(driver->SaveSnapshot(43, capture) == std::errc::invalid_argument);
+  assert(captures == 2 && driver->AppliedIndex() == fee.index);
+  driver.reset();
+
+  driver = open();
+  assert(driver && !ec && loads == 2 && driver->AppliedIndex() == INT64_MAX - 1);
+  driver.reset();
+  auto log = compat::SegmentLog::Open(root / "log", {}, ec);
+  assert(log && !ec && log->FirstIndex() == INT64_MAX && log->LastIndex() == INT64_MAX);
+  compat::StoredLogRecord saved;
+  assert(!log->Read(INT64_MAX, saved) && saved.term == 2 && saved.payload == "7");
+  log.reset();
+  std::filesystem::remove_all(root);
+}
+
 void RecoverPublishedSnapshot(bool matching) {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-published.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -957,6 +1035,7 @@ int main() {
   CheckLeaseWithWireReplies();
   RejectInvalidStorageDirectories();
   VerifyBeforeRebasing();
+  LastSnapshotCut();
   RecoverPublishedSnapshot(true);
   RecoverPublishedSnapshot(false);
   RemoveOnlyAbandonedSnapshots();

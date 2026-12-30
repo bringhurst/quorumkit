@@ -1,15 +1,14 @@
 #include "quorumkit/raft/snapshot.hpp"
 
-#include <limits>
+#include "snapshot_index.hpp"
 
 namespace quorumkit::raft {
 
 std::error_code CommitSnapshotInstall(LogStorage& log, LogPosition snapshot, bool keep_suffix,
                                       const SnapshotActions& actions) {
   const auto first = log.FirstIndex();
-  if (first == 0 || snapshot.index < first - 1 || snapshot.index == 0 ||
-      snapshot.index == std::numeric_limits<uint64_t>::max() || snapshot.term == 0 || !actions.publish ||
-      !actions.load) {
+  if (first == 0 || snapshot.index < first - 1 || !detail::ValidSnapshotIndex(snapshot.index) || snapshot.term == 0 ||
+      !actions.publish || !actions.load) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
