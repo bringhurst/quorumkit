@@ -53,8 +53,7 @@ std::unique_ptr<ReplicaState> ReplicaState::Open(ReplicaOptions options, std::un
                                                  const VerifySnapshot& verify, std::error_code& ec) {
   const auto snapshot = options.snapshot;
   const bool empty_config = options.snapshot_voters.peers.empty() && options.snapshot_voters.old_peers.empty();
-  if (!storage || !ValidId(options.group_id) || !ValidId(options.local_peer) || snapshot.index >= kMaxIndex ||
-      (snapshot.index == 0) != (snapshot.term == 0) ||
+  if (!storage || !ValidId(options.group_id) || !ValidId(options.local_peer) ||
       (!ValidVoters(options.snapshot_voters) && !(snapshot.index == 0 && empty_config))) {
     ec = Invalid();
     return nullptr;

@@ -159,6 +159,33 @@ void RejectUnavailableTerm() {
   assert(storage.FirstIndex() == 1 && storage.LastIndex() == 3);
 }
 
+void RequireRoomForFirstIndex() {
+  RecoveryFixture storage;
+  const auto original = storage.terms;
+  std::error_code ec;
+  const auto verify = [](auto) {
+    assert(false);
+    return std::error_code{};
+  };
+
+  for (const uint64_t index : {uint64_t{0}, uint64_t{INT64_MAX}, uint64_t{INT64_MAX} + 1, uint64_t{UINT64_MAX}}) {
+    const quorumkit::raft::LogPosition cut{.term = 2, .index = index};
+    assert(!quorumkit::raft::RecoverLog(storage, cut, verify, ec) && ec == std::errc::invalid_argument);
+    for (bool keep : {false, true}) {
+      assert(quorumkit::raft::CommitSnapshotInstall(storage, cut, keep, storage.Actions()) ==
+             std::errc::invalid_argument);
+    }
+    assert(storage.steps.empty() && storage.first == 1 && storage.terms == original);
+  }
+
+  // An empty suffix still records the next index on disk.
+  const quorumkit::raft::LogPosition last{.term = 2, .index = INT64_MAX - 1};
+  assert(!quorumkit::raft::CommitSnapshotInstall(storage, last, false, storage.Actions()));
+  assert(storage.first == INT64_MAX && storage.terms.empty());
+  const auto recovered = quorumkit::raft::RecoverLog(storage, last, verify, ec);
+  assert(recovered && !ec && recovered->last_log.index == last.index && recovered->log_terms.empty());
+}
+
 void KeepMatchingSuffixOnInstall() {
   RecoveryFixture storage;
   const quorumkit::raft::LogPosition snapshot{.term = 2, .index = 2};
@@ -196,6 +223,7 @@ int main() {
   RequirePublishedSnapshotBeforeAdvancingLogBase();
   RejectMissingTermAtSnapshotBoundary();
   RejectUnavailableTerm();
+  RequireRoomForFirstIndex();
   KeepMatchingSuffixOnInstall();
   StopSnapshotInstallAtFirstError();
 }

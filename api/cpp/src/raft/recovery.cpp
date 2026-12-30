@@ -1,7 +1,8 @@
 #include "quorumkit/raft/recovery.hpp"
 
-#include <limits>
 #include <utility>
+
+#include "snapshot_index.hpp"
 
 namespace quorumkit::raft {
 
@@ -12,7 +13,8 @@ namespace quorumkit::raft {
 std::optional<RecoveredLog> RecoverLog(Storage& storage, LogPosition snapshot, const VerifySnapshot& verify_snapshot,
                                        std::error_code& ec) {
   const auto base = snapshot.index;
-  if ((base == 0) != (snapshot.term == 0) || base == std::numeric_limits<uint64_t>::max()) {
+  // Only a store with no snapshot uses the zero position.
+  if (snapshot.term == 0 ? base != 0 : !detail::ValidSnapshotIndex(base)) {
     ec = std::make_error_code(std::errc::invalid_argument);
     return std::nullopt;
   }
