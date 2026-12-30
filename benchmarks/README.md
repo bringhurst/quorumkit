@@ -111,6 +111,13 @@ processing the last reply. The CPU column also includes opening and
 closing the group, electing the leader and applying its opening barrier.
 Every iteration starts with empty disks and the same delivery order.
 
+We tried keeping the match vector in each replica and clearing it before
+`CheckCommit`. On the same M3, ten runs of `WriteBurst/3/64/1/64` took
+75.5 µs per burst (74.4 to 78.5) with a local vector and 75.7 µs (73.8 to
+76.3) with reuse. The difference fits inside the run-to-run variation.
+The driver keeps the vector local so a large voter list leaves no buffer
+behind after a change.
+
 ## Which group has the file?
 
 Alice has 65,536 files to check at the National Goose Registry. How much
