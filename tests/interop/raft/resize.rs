@@ -97,8 +97,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     peer.connect(keys, Duration::from_millis(500))?;
     if reopen {
-        let [group, term, index] = last else {
-            return Err("expected group, term and index of B's removal".into());
+        let [group, term, index, _] = last else {
+            return Err("expected group, term, index of removal and B's directory".into());
         };
         let removed = CommitPosition {
             group: group.clone(),
@@ -125,7 +125,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         term = peer.status()?.term;
         if reopen {
-            membership(&mut peer, term)?;
+            membership(&mut peer, term)?.retire("b", &last[3])?;
             peer.propose(Instant::now(), term, b"Gus")?;
         } else {
             peer.propose(Instant::now(), term, b"Steve")?;
