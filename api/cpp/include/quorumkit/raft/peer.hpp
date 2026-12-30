@@ -456,7 +456,12 @@ class Peer final {
       throw std::logic_error("Open the voter with a snapshot reader");
     }
 
-    Finish(quorumkit_raft_peer_snapshot(peer, now_ms, Borrow(state)));
+    const auto result = quorumkit_raft_peer_snapshot(peer, now_ms, Borrow(state));
+    if (result == QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE) {
+      throw std::length_error("Snapshot state: " + std::to_string(state.size()) + " bytes, limit " +
+                              std::to_string(QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES));
+    }
+    Finish(result);
   }
 
  private:

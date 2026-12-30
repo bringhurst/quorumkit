@@ -28,6 +28,9 @@ typedef enum {
   QUORUMKIT_RAFT_PEER_PENDING,      // Keep driving the voter and check again.
   QUORUMKIT_RAFT_PEER_UNKNOWN,      // An admitted write or change may have committed.
   QUORUMKIT_RAFT_PEER_CANCELLED,    // The queued write will never be proposed.
+
+  // Compare the encoded state size with QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES.
+  QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE,
 } quorumkit_raft_peer_result;
 
 typedef struct {
@@ -305,8 +308,12 @@ quorumkit_raft_peer_result quorumkit_raft_peer_take_reply(quorumkit_raft_peer* p
 quorumkit_raft_peer_result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
                                                         quorumkit_raft_ticket ticket, quorumkit_raft_bytes reply);
 
+#define QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES (64u * 1024u * 1024u)
+
 // Capture the application state through the last applied entry. Borrow
 // up to 64 MiB for this call. Keep the same codec across all voters.
+// On SNAPSHOT_TOO_LARGE report state.size and the limit above. The
+// previous image and log stay in place and the voter can still serve.
 quorumkit_raft_peer_result quorumkit_raft_peer_snapshot(quorumkit_raft_peer* peer, uint64_t now_ms,
                                                         quorumkit_raft_bytes state);
 

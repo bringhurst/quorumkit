@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
@@ -92,6 +93,48 @@ class ReplicaTest {
       assertEquals(12L, recovered.readAtLeast(position, WAIT));
       assertEquals(position, recovered.lastUpdate().orElseThrow());
       assertEquals(13L, recovered.submit(1L));
+    }
+  }
+
+  @Test
+  void snapshotStateSizes(@TempDir Path data) throws InterruptedException {
+    int limit = 64 * 1024 * 1024;
+    var bytes = new AtomicInteger();
+    var codec =
+        Codec.<Long>of(
+            total -> {
+              var state = new byte[bytes.get()];
+              Arrays.fill(state, total.byteValue());
+              return state;
+            },
+            state -> {
+              assertEquals(limit, state.length);
+              for (byte value : state) {
+                if (value != 3) {
+                  throw new AssertionError("The saved book changed");
+                }
+              }
+              return 3L;
+            });
+    var book = SUMS.snapshotsWith("totals/1", codec);
+    var local = Raft.group("fees").localPeer("a").directory(data);
+    CommitPosition last;
+    try (var replica = local.bootstrap("a").open(book)) {
+      var leader = replica.awaitLeadership(WAIT);
+      for (int size : new int[] {0, 1, limit - 1, limit}) {
+        bytes.set(size);
+        replica.saveSnapshot();
+        leader.submit(1L, WAIT);
+      }
+      assertEquals(4, replica.status().snapshotIndex());
+      last = leader.submitWithPosition(1L, WAIT).position();
+      assertEquals(6, last.index());
+    }
+
+    try (var reopened = local.open(book)) {
+      assertEquals(3L, reopened.readLocal());
+      assertEquals(5L, reopened.readAtLeast(last, WAIT));
+      assertEquals(last, reopened.lastUpdate().orElseThrow());
     }
   }
 

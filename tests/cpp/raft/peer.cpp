@@ -50,6 +50,48 @@ Peer::PrepareRestore Sign(std::function<void(AppliedData)> display) {
   };
 }
 
+void SnapshotSizes(const std::filesystem::path& path) {
+  constexpr size_t limit = 64 * 1024 * 1024;
+  int total = 0;
+  auto apply = [&](AppliedData entry) {
+    assert(entry.data == "1");
+    ++total;
+  };
+  auto load = Sign([&](AppliedData image) {
+    assert(image.position.index == 4 && image.data.size() == limit);
+    assert(image.data.find_first_not_of(char{3}) == std::string::npos);
+    total = 3;
+  });
+  Peer::Options options{"fees", "a", path, apply, load, "totals/1"};
+  {
+    auto a = Peer::Create(options, {"a"}, 0);
+    const auto now = a.GetStatus().deadline_ms;
+    a.Tick(now);
+    const auto term = a.GetStatus().term;
+    for (const size_t size : {size_t{0}, size_t{1}, limit - 1, limit}) {
+      a.Snapshot(std::string(size, static_cast<char>(total)), now);
+      (void)a.Propose(term, "1", now);
+    }
+
+    for (const size_t size : {limit + 1, size_t{68} * 1024 * 1024}) {
+      try {
+        a.Snapshot(std::string(size, static_cast<char>(total)), now);
+        assert(false);
+      } catch (const std::length_error& error) {
+        assert(error.what() == "Snapshot state: " + std::to_string(size) + " bytes, limit 67108864");
+      }
+      assert(total == 4 && a.Progress().last_update.value().index == 5);
+    }
+    assert(a.Propose(term, "1", now).index == 6 && total == 5);
+  }
+
+  total = 0;
+  auto a = Peer::Reopen(options, 0);
+  assert(total == 3);
+  a.Tick(a.GetStatus().deadline_ms);
+  assert(total == 5 && a.Progress().last_update.value().index == 6);
+}
+
 void One(const std::filesystem::path& path) {
   std::string sign;
   auto update = [&](AppliedData entry) { sign = std::move(entry.data); };
@@ -595,6 +637,7 @@ int main() {
   assert(mkdtemp(directory));
   const std::filesystem::path root(directory);
 
+  SnapshotSizes(root / "sizes");
   One(root / "one");
   Three(root / "three");
   Payments(root / "payments");
