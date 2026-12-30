@@ -49,6 +49,14 @@ class LogPosition:
 
 
 @dataclass(frozen=True, slots=True)
+class ApplicationProgress:
+    """Last command or snapshot the application finished on this open."""
+
+    group: str
+    last_update: LogPosition | None
+
+
+@dataclass(frozen=True, slots=True)
 class QuorumRead:
     """One application read on the peer that started it."""
 
@@ -205,6 +213,7 @@ class Peer(Session):
         super().__init__(lib.quorumkit_raft_peer_close)
         self._lib = lib
         self._group = _name(group)
+        self._last_update: LogPosition | None = None
         self._local = _name(local)
         self._directory = _directory(directory)
 
@@ -296,8 +305,12 @@ class Peer(Session):
                 raise RuntimeError("The voter needs a snapshot reader")
         except Exception as error:
             raise ApplicationError(
-                f"Cannot apply log index {position.index}"
+                f"Cannot apply log index {position.index} in {self._group.decode()}"
             ) from error
+
+        # A failed or interrupted callback leaves the previous position
+        # available after the native handle closes.
+        self._last_update = position
 
     def _drain(self) -> None:
         effect = native.Effect()
@@ -336,6 +349,16 @@ class Peer(Session):
             raise BusyError("Finish earlier Raft work first")
         if result == native.STALE:
             raise StaleMembershipError("Read membership again")
+
+    @property
+    def progress(self) -> ApplicationProgress:
+        """Report the group and last successful update even after failure.
+
+        A new voter starts with no updates. No-ops and voter changes
+        skip the application. Later commands may have committed.
+        """
+        self._check_owner()
+        return ApplicationProgress(self._group.decode(), self._last_update)
 
     @property
     def status(self) -> Status:
