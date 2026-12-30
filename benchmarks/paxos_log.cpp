@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "log.hpp"
 #include "paxos_journal.hpp"
@@ -110,6 +111,7 @@ void PaxosMissing(benchmark::State& state) {
   const auto commands = static_cast<Slot>(state.range(0));
   const auto missing = static_cast<Slot>(state.range(1));
   const auto before = (commands - missing) / 2;
+  std::vector<std::string> dropped;
   CountingJournal first, second, third;
   auto a = Driver::Create({"file", 0, kQuorum}, first);
   auto b = Driver::Create({"file", 1, kQuorum}, second);
@@ -124,9 +126,12 @@ void PaxosMissing(benchmark::State& state) {
     (void)a.Receive(1, To(b.Receive(0, To(decision, 1)), 0));
     if (slot <= before || slot > before + missing) {
       (void)a.Receive(2, To(c.Receive(0, To(decision, 2)), 0));
+    } else {
+      dropped.push_back(To(decision, 2));
     }
   }
 
+  const auto saves = first.saves;
   for (auto _ : state) {
     bool more;
     do {
@@ -136,21 +141,34 @@ void PaxosMissing(benchmark::State& state) {
     } while (more);
   }
 
+  // Deliver one pass outside the timed loop. Count every slot once, even
+  // when the gap crosses a batch boundary. A retry needs no new save.
   size_t packets = 0;
   size_t bytes = 0;
   size_t batches = 0;
   for (;;) {
     const auto step = a.Retry();
     ++batches;
-    packets += step.outgoing.size();
     bytes += Bytes(step);
+    for (const auto& packet : step.outgoing) {
+      if (packet.to != 2 || packet.bytes != dropped.at(packets)) {
+        throw std::runtime_error("Retry changed a missing decision");
+      }
+      ++packets;
+      const auto reply = c.Receive(0, packet.bytes);
+      (void)a.Receive(2, To(reply, 0));
+    }
+
     if (!step.more) {
       break;
     }
   }
-  if (packets != missing) {
-    throw std::runtime_error("Retry missed the gap");
+
+  if (packets != missing || c.GetStatus().delivered != commands || !a.Retry().outgoing.empty() ||
+      first.saves != saves) {
+    throw std::runtime_error("Retry failed to close the gap");
   }
+
   state.counters["packets"] = packets;
   state.counters["wire_bytes"] = bytes;
   state.counters["batches"] = batches;
@@ -171,6 +189,10 @@ void Duplicate(benchmark::State& state, Log log) {
   for (auto _ : state) {
     auto step = pair.voter.Receive(0, pair.last);
     benchmark::DoNotOptimize(step);
+  }
+
+  if (pair.b.written != 0) {
+    throw std::runtime_error("Duplicate accept rewrote a saved vote");
   }
 
   state.counters["disk_bytes"] = static_cast<double>(pair.b.written) / state.iterations();
