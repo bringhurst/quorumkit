@@ -65,6 +65,13 @@ Use the same targets from C++20. [Restart a Raft voter](../tests/cpp/raft/simula
 with `quorumkit/raft/simulation.hpp`. [Finish Alice's write](../tests/cpp/abd/simulation.cpp)
 with `quorumkit/abd/simulation.hpp` after the front desk loses power.
 
+To run [two groups on one clock](../tests/c/raft/timeline.c), link
+`QuorumKit::RaftSimulation` and include `quorumkit/raft/timeline.h`.
+The Registry can cut the south office off from the fee book and still
+send print jobs there. Save each packet under its ticket. When the
+clock returns that ticket, check whether the link dropped the packet
+before delivering it to the current voter. Release the packet either way.
+
 See [the target list](quorumkit/usage) for Fast and Ring Paxos and the
 individual Raft transitions. To run a [live Raft voter](../api/c/include/quorumkit/raft/peer.h)
 or use the [braft packet driver](../compat/braft/docs/index.md), replace

@@ -16,6 +16,7 @@ quorumkit/sharding.hpp. The C target is QuorumKit::ShardingC.
 For Raft, link QuorumKit::Raft and include quorumkit/raft/driver.hpp.
 To simulate a leader crash, link QuorumKit::RaftSimulation and include
 quorumkit/raft/simulation.hpp in C++ or quorumkit/raft/simulation.h in C.
+Use quorumkit/raft/timeline.h to run groups on one virtual clock.
 
 For an atomic register, link QuorumKit::Abd and include
 quorumkit/abd/register.hpp. To lose the reply to a write,
