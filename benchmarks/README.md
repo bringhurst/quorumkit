@@ -445,6 +445,25 @@ The wait column includes the range. All times are in ms.
 | Missing segment | 1 | 5 (5–11) | 17 | 47 | 5 |
 | Missing segment | 2 | 5 (5–7) | 19 | 47 | 4 |
 
+In one profile, 190 samples on the replica worker landed in
+`SaveSnapshot`. The pause held up Alice's writes and heartbeats on
+that same worker. `frozen` gives the snapshot worker the same file and
+pause. Run both paths with one replica worker:
+
+```sh
+./build-live/benchmarks/raft_groups 1 1 total 25 snapshot
+./build-live/benchmarks/raft_groups 1 1 total 25 frozen
+```
+
+In seven more shuffled rounds on the same machine, the longest reply
+time fell from 269 ms (266–274) to 17 ms (15–19). The longest gap at a
+follower fell from 228 ms to 46 ms. The queue peaked at one call in all
+seven `frozen` runs. With two replica workers, both paths took 16–19 ms
+for the slowest reply. All 28 runs checked the snapshot index and name
+on disk. This measures a slow writer with a small image. The application
+still pays to freeze its state. Publication and trimming the log still
+run on the replica worker.
+
 ### When can Alice write again after a restart?
 
 Run the same disk program with a log full of corrections. The two

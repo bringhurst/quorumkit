@@ -20,8 +20,8 @@ constexpr std::size_t kQueue = 8;
 Neighbor::Neighbor(std::string_view fault, const std::shared_ptr<host::LiveRuntime>& runtime,
                    const std::filesystem::path& root)
     : fault_(fault), root_(root / "neighbor") {
-  if (fault != "snapshot" && fault != "apply" && fault != "queue" && fault != "disk") {
-    throw std::invalid_argument("choose snapshot, apply, queue or disk");
+  if (fault != "snapshot" && fault != "frozen" && fault != "apply" && fault != "queue" && fault != "disk") {
+    throw std::invalid_argument("choose snapshot, frozen, apply, queue or disk");
   }
 
   const auto peer = runtime->Address() + ":7";
@@ -40,7 +40,10 @@ Neighbor::Neighbor(std::string_view fault, const std::shared_ptr<host::LiveRunti
       elected_.set_value(view.status.hard_state.term);
     }
   };
-  callbacks.capture = [this](const auto& path, auto& files) {
+
+  // Both writers wait for the same eight arrivals and save the same file.
+  // Only the worker running the write changes.
+  const auto capture = [this](const auto& path, auto& files) {
     Pause();
     std::ofstream out(path / "name");
     out << "Dave";
@@ -48,6 +51,20 @@ Neighbor::Neighbor(std::string_view fault, const std::shared_ptr<host::LiveRunti
     files.push_back({"name", {}, {}, {}});
     return out ? std::error_code{} : std::make_error_code(std::errc::io_error);
   };
+
+  if (fault_ == "frozen") {
+    callbacks.freeze = [capture](uint64_t index, host::StagedSnapshot::Capture& write) {
+      if (index != 1) {
+        return std::make_error_code(std::errc::invalid_argument);
+      }
+
+      write = capture;
+      return std::error_code{};
+    };
+  } else {
+    callbacks.capture = capture;
+  }
+
   callbacks.apply = [this](uint64_t index, const auto& record) {
     if (record.type == host::EntryType::kData) {
       if (fault_ == "apply") {
@@ -130,7 +147,7 @@ void Neighbor::Start() {
 
   bool accepted;
   auto paused = paused_.get_future();
-  if (fault_ == "snapshot") {
+  if (fault_ == "snapshot" || fault_ == "frozen") {
     accepted = replica_->SaveSnapshot([this](auto ec) { saved_ = !ec; });
   } else if (fault_ == "queue") {
     accepted = replica_->Post([this](auto&, auto) { Pause(); });
@@ -162,7 +179,8 @@ void Neighbor::Check() {
     throw std::runtime_error("wrong disk error at the neighboring voter: " + stopped_.message());
   }
 
-  if (applied_ != (fault_ == "apply") || saved_ != (fault_ == "snapshot") || missing_ != (fault_ == "disk") ||
+  const bool snapshot = fault_ == "snapshot" || fault_ == "frozen";
+  if (applied_ != (fault_ == "apply") || saved_ != snapshot || missing_ != (fault_ == "disk") ||
       drained_ != (fault_ == "queue" ? kQueue : 0)) {
     throw std::runtime_error("unexpected outcome at the neighboring voter");
   }
