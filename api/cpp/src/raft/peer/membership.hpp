@@ -7,6 +7,7 @@ namespace quorumkit::raft::peer {
 
 bool Name(const char* name);
 bool CopyVoters(quorumkit_raft_peer_names names, std::vector<std::string>& voters);
+std::error_code CopyGuard(const quorumkit_raft_membership& expected, MembershipView& guard);
 
 enum class Edit { kAdd, kRemove };
 

@@ -107,7 +107,8 @@ final class Resize {
 
       var leader = replica.awaitLeadership(WAIT);
       if (reopen) {
-        membership(leader);
+        var removed = Raft.group("registry").localPeer("b").directory(Path.of(args[8]));
+        removed.retire(membership(leader));
         report(leader.submit("Gus", WAIT));
         return;
       }

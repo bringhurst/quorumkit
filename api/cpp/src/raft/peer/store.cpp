@@ -1,5 +1,9 @@
 #include "store.hpp"
 
+#include <fcntl.h>
+
+#include <algorithm>
+
 #include "proto_file.hpp"
 #include "quorumkit/braft/hard_state.hpp"
 
@@ -13,10 +17,31 @@ namespace {
 
 namespace files = braft::detail;
 
+constexpr auto kActive = "identity.v1";
+constexpr auto kRetired = "retired.v1";
+
 std::string Load(const std::filesystem::path& directory, const char* name) {
   std::optional<std::string> bytes;
   CheckDriver(files::ReadProtoFile(directory, name, std::numeric_limits<int32_t>::max(), bytes));
   return std::move(bytes).value_or("");
+}
+
+bool Present(const std::filesystem::path& path) {
+  // Treat an unexpected file or a broken symlink as occupied.
+  return std::filesystem::symlink_status(path).type() != std::filesystem::file_type::not_found;
+}
+
+std::vector<std::string> Identity(const std::filesystem::path& root, const char* file, const std::string& group,
+                                  const std::string& local) {
+  const auto bytes = Load(root, file);
+  Reader identity{bytes};
+  if (identity.Bytes() != group || identity.Bytes() != local) {
+    throw std::runtime_error("Replica identity does not match the store");
+  }
+
+  auto voters = identity.Peers();
+  identity.End();
+  return voters;
 }
 
 }  // namespace
@@ -27,11 +52,7 @@ void CheckDriver(std::error_code error) {
   }
 }
 
-Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
-  if (path.empty()) {
-    return;
-  }
-
+void Store::Lock(const std::string& path, bool create) {
   auto& root = options_.data_directory;
   root = std::filesystem::path(path) / "quorumkit";
   const auto paths = files::StoragePaths(options_);
@@ -47,6 +68,18 @@ Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
   }
 
   CheckDriver(files::PrepareStorage(options_, paths, locks_));
+}
+
+Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
+  if (path.empty()) {
+    return;
+  }
+
+  Lock(path, create);
+  const auto& root = options_.data_directory;
+  if (Present(root / kRetired)) {
+    throw std::runtime_error("Replica store has been retired");
+  }
 
   if (create) {
     Writer identity;
@@ -54,19 +87,59 @@ Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
     identity.Bytes(config.local_peer);
     identity.Peers(config.initial_voters.peers);
 
-    CheckDriver(braft::SaveHardState(paths.raft_meta, {}));
-    CheckDriver(files::WriteProtoFile(root, "identity.v1", identity.data));
+    CheckDriver(braft::SaveHardState(files::StoragePaths(options_).raft_meta, {}));
+    CheckDriver(files::WriteProtoFile(root, kActive, identity.data));
     return;
   }
 
-  const auto bytes = Load(root, "identity.v1");
-  Reader identity{bytes};
-  if (identity.Bytes() != config.group_id || identity.Bytes() != config.local_peer) {
-    throw std::runtime_error("Replica identity does not match the store");
+  config.initial_voters.peers = Identity(root, kActive, config.group_id, config.local_peer);
+}
+
+bool Store::Retire(const std::string& path, const std::string& local, const MembershipView& current) {
+  // The new half of a joint list can already omit B while the old half
+  // still needs B's vote. Wait for a stable read after the final entry.
+  if (!current.configuration_index || current.configuration_index > current.applied || current.target ||
+      !current.voters.old_peers.empty() || current.voters.peers.empty() ||
+      std::ranges::find(current.voters.peers, local) != current.voters.peers.end()) {
+    return false;
   }
 
-  config.initial_voters.peers = identity.Peers();
-  identity.End();
+  Store store;
+  store.Lock(path, false);
+  const auto& root = store.options_.data_directory;
+  const bool retired = Present(root / kRetired);
+  if (retired && Present(root / kActive)) {
+    throw std::runtime_error("Conflicting replica identities");
+  }
+
+  Identity(root, retired ? kRetired : kActive, current.group, local);
+  files::File directory(open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  if (directory.Get() < 0) {
+    throw std::system_error(files::SysError());
+  }
+
+  if (!retired) {
+    // A later election or entry on this disk can expose a stale approval.
+    // A disconnected peer cannot detect a change it never heard about.
+    // Normal recovery would trim a torn record before checking the view.
+    uint64_t term, last;
+    CheckDriver(files::InspectPeer(store.options_, store.locks_, term, last));
+    if (current.term < term || current.configuration_index < last) {
+      return false;
+    }
+
+    // A published snapshot can lead the log after a crash during install.
+    const auto image = store.Image();
+    if (!image.empty() && current.configuration_index < Reader{image}.Position().index) {
+      return false;
+    }
+
+    std::filesystem::rename(root / kActive, root / kRetired);
+  }
+
+  // Repeat the sync if the previous caller lost its answer after rename.
+  CheckDriver(files::SyncDirectory(directory.Get()));
+  return true;
 }
 
 std::unique_ptr<Storage> Store::OpenLog() {

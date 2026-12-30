@@ -62,7 +62,7 @@ def main(
     ) as peer:
         peer.connect(keys, timeout_ms=500)
         if reopen:
-            group, old_term, index = last
+            group, old_term, index, _ = last
             position = raft.LogPosition(int(old_term), int(index))
             removed = raft.CommitPosition(group, position)
             while not peer.has_applied(removed):
@@ -76,7 +76,7 @@ def main(
 
             term = peer.status.term
             if reopen:
-                membership(peer, term)
+                raft.Peer.retire("b", last[3], membership(peer, term))
                 peer.propose(term, b"Gus")
             else:
                 peer.propose(term, b"Steve")

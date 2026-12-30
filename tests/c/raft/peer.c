@@ -7,6 +7,7 @@
 #include "quorumkit/raft/peer.h"
 
 #include <assert.h>
+#include <fcntl.h>
 #include <ftw.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -342,6 +343,89 @@ static void FreshRead(Peer* a, Peer* b, uint64_t* now, uint64_t term) {
   assert(Inspect(a).applied == applied);
 }
 
+// A removed B from the group. Only the operator can retire B's disk.
+// Keep the old identity for inspection and refuse to serve it again.
+static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
+  Read read;
+  Membership current;
+  assert(quorumkit_raft_peer_read_membership(a, now, term, &read) == QUORUMKIT_RAFT_PEER_OK);
+  Drained(a);
+  assert(quorumkit_raft_peer_check_membership(a, read, &current) == QUORUMKIT_RAFT_PEER_OK);
+  assert(current.configuration_index == 5 && current.voters.count == 1);
+  assert(quorumkit_raft_peer_retire("b", "learner", NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_retire("a", "leader", &current) == QUORUMKIT_RAFT_PEER_STALE);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
+  quorumkit_raft_peer_close(b);
+
+  // B lost power partway through the next record. Retirement must leave
+  // that evidence alone, even when the leader sends a stale view.
+  const char* segment = "learner/quorumkit/log/log_inprogress_00000000000000000001";
+  const int tail = open(segment, O_RDWR | O_APPEND | O_NOFOLLOW);
+  const uint8_t byte = 42;
+  assert(tail >= 0 && write(tail, &byte, 1) == 1);
+
+  struct stat torn, checked;
+  assert(fstat(tail, &torn) == 0);
+
+  // An old list can omit B too. The joint entry is already on B's disk.
+  Membership old = current;
+  old.configuration_index = 1;
+  assert(quorumkit_raft_peer_retire("b", "learner", &old) == QUORUMKIT_RAFT_PEER_STALE);
+  assert(fstat(tail, &checked) == 0 && checked.st_size == torn.st_size);
+
+  old = current;
+  old.old_voters = (quorumkit_raft_peer_names){voters, 2};
+  assert(quorumkit_raft_peer_retire("b", "learner", &old) == QUORUMKIT_RAFT_PEER_STALE);
+  old = current;
+  old.target = (quorumkit_raft_peer_names){voters, 2};
+  assert(quorumkit_raft_peer_retire("b", "learner", &old) == QUORUMKIT_RAFT_PEER_STALE);
+
+  Membership other = current;
+  other.group = "other";
+  assert(quorumkit_raft_peer_retire("b", "learner", &other) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_retire("c", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
+
+  // A real reopen repairs the short write. Tear it again before the
+  // successful retirement and check that the last byte survives.
+  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_peer_close(b);
+  assert(fstat(tail, &checked) == 0 && checked.st_size == torn.st_size - 1);
+  assert(write(tail, &byte, 1) == 1);
+
+  // Lose the first reply and retry. Reopening and bootstrapping both fail.
+  const char* active = "learner/quorumkit/identity.v1";
+  const char* retired = "learner/quorumkit/retired.v1";
+  const int identity = open(active, O_RDONLY | O_NOFOLLOW);
+  assert(identity >= 0);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_OK);
+
+  // Keep the original segment open through recovery and retirement.
+  // Check both its last byte and the file that still has its name.
+  uint8_t last;
+  assert(pread(tail, &last, 1, torn.st_size - 1) == 1 && last == byte);
+  assert(stat(segment, &checked) == 0 && checked.st_size == torn.st_size);
+  assert(checked.st_dev == torn.st_dev && checked.st_ino == torn.st_ino);
+  assert(close(tail) == 0);
+
+  b = NULL;
+  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_join_as_learner("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_create("book", "b", "learner", voters, 2, now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+
+  // link fails if the old name still exists. Restoring that name for
+  // the same identity cannot undo the retirement.
+  assert(link(retired, active) == 0);
+  struct stat before, after;
+  assert(fstat(identity, &before) == 0 && stat(active, &after) == 0);
+  assert(before.st_dev == after.st_dev && before.st_ino == after.st_ino);
+  assert(close(identity) == 0);
+
+  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(!b);
+}
+
 // Alice and Bob each ask to add B. Bob reaches the owner just as Alice's
 // catch-up expires. Only Bob can get the position of the final entry.
 static void Resize(void) {
@@ -441,7 +525,7 @@ static void Resize(void) {
   assert(quorumkit_raft_peer_check_change(a, shrink, &commit) == QUORUMKIT_RAFT_PEER_OK);
   assert(commit.position.index == 5 && commit.position.term == term);
   assert(quorumkit_raft_peer_remove_voter(a, now, &pair, "b", &bob) == QUORUMKIT_RAFT_PEER_STALE);
-  quorumkit_raft_peer_close(b);
+  Retire(a, b, now, term);
   quorumkit_raft_peer_close(a);
 
   assert(quorumkit_raft_peer_reopen("book", "a", "leader", now, &a) == QUORUMKIT_RAFT_PEER_OK);

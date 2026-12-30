@@ -167,6 +167,41 @@ The [log check][records] looks for both voter lists on disk, the new
 leader's opening entry at 20 and Gus at 21. Each SDK takes a turn as
 the original leader. That gives us 25 writer and reader pairs.
 
+## Can B restart after removal?
+
+B can miss the last entry. Its disk can still say that A needs both
+votes. Closing B releases the directory for a restart. Retire the
+directory when B has finished serving this group for good.
+
+1. Allow only one operator to change the voters. Keep that rule in
+   force until retirement finishes. A machine that missed a later
+   change cannot catch an old approval on its own.
+2. Wait for the leader to confirm B's removal. Close B. Read membership
+   on the leader again. Check that the group has one list, B is absent
+   and no change is in progress.
+3. Pass that view and B's directory to the SDK. Give a replacement a
+   new peer name, key and directory.
+
+| SDK | Retire B's directory `disk` using the fresh view `current` |
+| --- | --- |
+| C | `quorumkit_raft_peer_retire("b", disk, &current)` |
+| C++ | `Peer::Retire("b", disk, current)` |
+| Java | `Raft.group("registry").localPeer("b").directory(disk).retire(current)` |
+| Python | `raft.Peer.retire("b", disk, current)` |
+| Rust | `current.retire("b", disk)?` |
+
+The [store](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/peer/store.cpp)
+takes the same lock as a running voter. It checks the group and peer name.
+The leader's term must reach B's saved term. The configuration index must
+cover B's log and snapshot. If either check fails, get a fresh view and
+inspect the disk before trying again.
+
+Retirement renames `quorumkit/identity.v1` to `quorumkit/retired.v1` and
+syncs the directory. If the reply gets lost, repeat the call. Each of the
+25 [restart runs][grow] gives A a copy of B's disk to retire. The launcher
+checks every file and tries to reopen B. The old log and vote remain on
+disk. B cannot start again.
+
 ## Why keep the leader running?
 
 Back in the three-process example, A can commit with B's reply.

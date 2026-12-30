@@ -141,6 +141,29 @@ class Peer final {
     return Peer(std::move(options), Start::kReopen, {}, now_ms);
   }
 
+  // After removing local, close it and read the stable voter list on
+  // the leader. Exclude other voter changes until retirement finishes.
+  // The store keeps its log for inspection. Never reuse the peer name.
+  static void Retire(const std::string& local, const std::filesystem::path& directory, const MembershipView& current) {
+    const auto path = directory.string();
+    if (path.empty() || path.find('\0') != std::string::npos) {
+      throw std::invalid_argument("Provide a Raft directory");
+    }
+
+    const auto voters = Names(current.voters.peers);
+    const auto guard = Guard(current, voters);
+    const auto result = quorumkit_raft_peer_retire(Name(local), path.c_str(), &guard);
+    if (result == QUORUMKIT_RAFT_PEER_STALE) {
+      throw StaleMembership();
+    }
+    if (result == QUORUMKIT_RAFT_PEER_INVALID) {
+      throw std::invalid_argument("Invalid Raft membership or peer");
+    }
+    if (result != QUORUMKIT_RAFT_PEER_OK) {
+      throw std::runtime_error("Cannot retire Raft voter directory: " + path);
+    }
+  }
+
   Peer(const Peer&) = delete;
   Peer& operator=(const Peer&) = delete;
 
@@ -410,21 +433,26 @@ class Peer final {
     return voters;
   }
 
-  template <typename Edit>
-  VoterChange Change(Edit edit, const std::string& name, const MembershipView& expected, uint64_t now_ms) {
-    auto* peer = Handle();
+  // The guard borrows both the names and the caller's array of pointers.
+  static quorumkit_raft_membership Guard(const MembershipView& expected, const std::vector<const char*>& voters) {
     if (expected.target || !expected.voters.old_peers.empty()) {
       throw StaleMembership();
     }
 
+    return {Name(expected.group),
+            expected.term,
+            expected.applied,
+            expected.configuration_index,
+            {voters.data(), voters.size()},
+            {},
+            {}};
+  }
+
+  template <typename Edit>
+  VoterChange Change(Edit edit, const std::string& name, const MembershipView& expected, uint64_t now_ms) {
+    auto* peer = Handle();
     const auto voters = Names(expected.voters.peers);
-    const quorumkit_raft_membership guard{Name(expected.group),
-                                          expected.term,
-                                          expected.applied,
-                                          expected.configuration_index,
-                                          {voters.data(), voters.size()},
-                                          {},
-                                          {}};
+    const auto guard = Guard(expected, voters);
     quorumkit_raft_voter_change change;
     Finish(edit(peer, now_ms, &guard, Name(name), &change));
     return VoterChange(change);
