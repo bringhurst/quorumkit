@@ -19,6 +19,19 @@ impl StateMachine for Edits {
         self.0.push(name.to_owned());
         Ok(())
     }
+
+    fn snapshot(&self) -> io::Result<Vec<u8>> {
+        Ok(self.0.concat().into_bytes())
+    }
+
+    fn restore(&mut self, image: Entry<'_>) -> io::Result<()> {
+        assert!(self.0.is_empty());
+        assert_eq!(image.position.index, 20);
+
+        let text = std::str::from_utf8(image.data).map_err(io::Error::other)?;
+        self.0.push(text.to_owned());
+        Ok(())
+    }
 }
 
 fn membership(peer: &mut Peer<Edits>, term: u64) -> Result<Membership, PeerError> {
@@ -83,7 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("expected phase, peer, log, keys and run file".into());
     };
 
-    let reopen = phase == "reopen";
+    let reopen = matches!(phase.as_str(), "reopen" | "snapshot" | "restore");
     let leader = local == "a";
     let edits = Edits::default();
     let now = Instant::now();
@@ -97,10 +110,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     peer.connect(keys, Duration::from_millis(500))?;
     if reopen {
-        let [group, term, index, _] = last else {
-            return Err("expected group, term, index of removal and B's directory".into());
+        let [group, term, index, ..] = last else {
+            return Err("expected group, term and index".into());
         };
-        let removed = CommitPosition {
+        let committed = CommitPosition {
             group: group.clone(),
             position: LogPosition {
                 term: term.parse()?,
@@ -109,8 +122,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         };
 
         loop {
-            if let Some(state) = peer.read_at_least(&removed)? {
+            if let Some(state) = peer.read_at_least(&committed)? {
                 println!("{}", state.0.concat());
+                if phase == "restore" {
+                    return Ok(());
+                }
                 break;
             }
             peer.step(WAIT)?;
@@ -125,7 +141,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         term = peer.status()?.term;
         if reopen {
-            membership(&mut peer, term)?.retire("b", &last[3])?;
+            let disk = last.get(3).ok_or("expected B's directory")?;
+            membership(&mut peer, term)?.retire("b", disk)?;
+
+            if phase == "snapshot" {
+                peer.snapshot(Instant::now())?;
+            }
+
             peer.propose(Instant::now(), term, b"Gus")?;
         } else {
             peer.propose(Instant::now(), term, b"Steve")?;

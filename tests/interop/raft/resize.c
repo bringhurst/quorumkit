@@ -30,7 +30,12 @@ static void Effects(struct Registry* registry) {
   quorumkit_raft_effect effect;
   quorumkit_raft_peer_result result;
   while ((result = quorumkit_raft_peer_next(registry->peer, &effect)) == QUORUMKIT_RAFT_PEER_OK) {
-    assert(effect.kind == QUORUMKIT_RAFT_APPLY);
+    if (effect.kind == QUORUMKIT_RAFT_RESTORE) {
+      assert(!registry->used && effect.position.index == 20);
+    } else {
+      assert(effect.kind == QUORUMKIT_RAFT_APPLY);
+    }
+
     assert(effect.bytes.size && effect.bytes.size < sizeof(registry->edits) - registry->used);
 
     memcpy(registry->edits + registry->used, effect.bytes.data, effect.bytes.size);
@@ -111,8 +116,11 @@ static void Post(struct Registry* registry, const char* name) {
 int main(int argc, char** argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
 
-  const bool reopen = argc > 1 && strcmp(argv[1], "reopen") == 0;
-  assert(argc == (reopen ? 10 : 6));
+  assert(argc >= 6);
+  const bool snapshot = strcmp(argv[1], "snapshot") == 0;
+  const bool restore = strcmp(argv[1], "restore") == 0;
+  const bool reopen = snapshot || restore || strcmp(argv[1], "reopen") == 0;
+  assert(argc == (restore ? 9 : reopen ? 10 : 6));
   const bool leader = strcmp(argv[2], "a") == 0;
 
   struct Registry registry = {0};
@@ -131,15 +139,18 @@ int main(int argc, char** argv) {
   assert(quorumkit_raft_peer_connect(registry.peer, argv[4], 500) == QUORUMKIT_RAFT_PEER_OK);
 
   if (reopen) {
-    // The previous process sent the group, term and index of B's removal.
-    const quorumkit_raft_commit_position removed = {argv[6],
-                                                    {strtoull(argv[7], NULL, 10), strtoull(argv[8], NULL, 10)}};
-    while ((result = quorumkit_raft_peer_check_applied(registry.peer, removed)) == QUORUMKIT_RAFT_PEER_PENDING) {
+    // Wait through B's removal or the first edit after the snapshot.
+    const quorumkit_raft_commit_position last = {argv[6], {strtoull(argv[7], NULL, 10), strtoull(argv[8], NULL, 10)}};
+    while ((result = quorumkit_raft_peer_check_applied(registry.peer, last)) == QUORUMKIT_RAFT_PEER_PENDING) {
       Step(&registry);
     }
 
     assert(result == QUORUMKIT_RAFT_PEER_OK);
     puts(registry.edits);
+    if (restore) {
+      quorumkit_raft_peer_close(registry.peer);
+      return 0;
+    }
   }
 
   if (leader) {
@@ -153,6 +164,12 @@ int main(int argc, char** argv) {
     if (reopen) {
       const quorumkit_raft_membership current = Membership(&registry);
       assert(quorumkit_raft_peer_retire("b", argv[9], &current) == QUORUMKIT_RAFT_PEER_OK);
+
+      if (snapshot) {
+        const quorumkit_raft_bytes state = {(const uint8_t*)registry.edits, registry.used};
+        Drain(&registry, quorumkit_raft_peer_snapshot(registry.peer, Now(), state));
+      }
+
       Post(&registry, "Gus");
     } else {
       Post(&registry, "Steve");
