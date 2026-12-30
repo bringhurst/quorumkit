@@ -129,6 +129,42 @@ def test_first_conflict(
     )
 
 
+@pytest.mark.parametrize("cut", range(5))
+def test_roll_recovery(tmp_path: Path, recording: list[str], cut: int) -> None:
+    # Crash after the intent, the fence, the report, the seal or the link.
+    # Only the coordinator's inbox vanishes. Keep the same caller rows
+    # after activation so each recovered roll has to serve the same bytes.
+    path = tmp_path / "roll.events"
+    rows = [line.split(" ", 1)[1] for line in recording]
+    fence, report, seal, link = (rows[i] for i in (24, 27, 28, 29))
+    steps = [fence, report, seal, link]
+    before = [*rows[:24], *steps[:cut], "crash 8", "recover 8"]
+
+    def numbered(tail: list[str]) -> list[str]:
+        return [f"{n} {row}" for n, row in enumerate([*before, *tail], start=1)]
+
+    if cut == 0:
+        replay(
+            path,
+            numbered([report, "end"]),
+            1,
+            "event 27: report without fence",
+        )
+    if cut in (1, 2):
+        replay(
+            path,
+            numbered([seal, "end"]),
+            1,
+            f"event {len(before) + 1}: seal without a current report",
+        )
+
+    # Once the seal commits, recovery can link the successor without
+    # collecting reports again. Until then it must ask the archive.
+    resume = 1 if cut == 2 else cut
+    recovered = numbered([*steps[resume:], *rows[30:]])
+    replay(path, recovered, 0, "ok")
+
+
 def test_duplicate_ack(tmp_path: Path, recording: list[str]) -> None:
     # A second ACK from the north office is legal. The next event tells
     # us whether the archive sent an early ACK or the writer skipped it.
