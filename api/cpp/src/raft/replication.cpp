@@ -576,7 +576,7 @@ std::error_code ReplicaState::WriteLocal(uint64_t previous, std::span<const LogE
 }
 
 std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,
-                                          std::optional<TimeMs> lease_send_time) {
+                                          std::optional<TimeMs> lease_send_time, SharedAppend* shared) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -643,8 +643,20 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
                  .leader_commit = committed_},
       .entries = {}};
 
-  if (auto ec = ReadBatch(next, status.last_log.index, limits, progress.read_only_from, request.entries)) {
-    return ec;
+  // A read-only follower may have to stop in the middle of this batch.
+  // Build its request separately. Share only the entries, never the
+  // route, request number or the progress recorded for this follower.
+  const bool share = shared && !progress.read_only_from;
+  if (share && shared->next == next && shared->limit == limits.entries) {
+    request.entries = shared->entries;
+  } else {
+    if (auto ec = ReadBatch(next, status.last_log.index, limits, progress.read_only_from, request.entries)) {
+      return ec;
+    }
+
+    if (share && shared->entries.empty() && !request.entries.empty()) {
+      *shared = {.next = next, .limit = limits.entries, .entries = request.entries};
+    }
   }
 
   if (request.entries.empty() && !progress.appends.empty()) {
@@ -665,7 +677,8 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
 // A follower can stop accepting data and still need a voter change.
 // Include configuration entries up to the first data entry it must skip.
 std::error_code ReplicaState::ReadBatch(uint64_t next, uint64_t last, AppendLimits limits,
-                                        std::optional<uint64_t> read_only_from, std::vector<LogEntry>& records) {
+                                        std::optional<uint64_t> read_only_from, protocol::EntryBatch& entries) {
+  std::vector<LogEntry> records;
   std::size_t data_bytes = 0;
   for (uint64_t index = next; index <= last && records.size() < limits.entries; ++index) {
     LogEntry entry;
@@ -698,6 +711,7 @@ std::error_code ReplicaState::ReadBatch(uint64_t next, uint64_t last, AppendLimi
     }
   }
 
+  entries = protocol::EntryBatch(std::move(records));
   return {};
 }
 

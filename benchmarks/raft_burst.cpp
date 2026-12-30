@@ -291,9 +291,9 @@ void WriteBurst(benchmark::State& state) {
     work = group.Submit();
     state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
 
-    // One remote copy per follower, plus the local read for application.
-    // No packet is lost or retried in this schedule.
-    if (work.applied != count || work.saves != count || work.reads != voters * count ||
+    // The followers share a batch. The leader reads each command again
+    // for application. A single voter needs only the application read.
+    if (work.applied != count || work.saves != count || work.reads != (voters > 1 ? 2 : 1) * count ||
         work.bytes != (voters - 1) * count * bytes || work.requests != (voters - 1) * batches || work.ticks != delay) {
       state.SkipWithError("wrong burst work");
       break;
@@ -345,8 +345,11 @@ void SlowOffice(benchmark::State& state) {
     work = group.CatchUp(queue);
     state.SetIterationTime(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
 
-    if (work.applied != count || work.saves != 1 || work.reads != 5 * count || work.bytes != 4 * count * bytes ||
-        work.peak_payload != (3 + flights) * target || work.ticks != ticks * 100) {
+    // After the pause, the north office needs the packets that went to
+    // the other voters while its flight window was full.
+    const auto reads = 2 * count + (packets - flights) * (target / bytes);
+    if (work.applied != count || work.saves != 1 || work.reads != reads || work.bytes != 4 * count * bytes ||
+        work.peak_payload != (1 + flights) * target || work.ticks != ticks * 100) {
       state.SkipWithError("wrong catch-up work or time");
       break;
     }

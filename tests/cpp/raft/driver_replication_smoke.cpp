@@ -256,7 +256,10 @@ void CountOnlyTheSentAppendPrefix() {
   assert(driver->AppliedIndex() == second.index && (applied == std::vector<std::string>{"first", "second"}));
 }
 
-void ReadOnlyFollowers() {
+void ReadOnlyFollowers(bool pause_first) {
+  // Try both packet orders. A read-only voter must never borrow the
+  // other voter's longer batch or shorten that voter's request.
+  const auto paused_peer = pause_first ? "b" : "c";
   Disk disk;
   std::error_code ec;
   auto driver = Driver::Open(
@@ -293,7 +296,7 @@ void ReadOnlyFollowers() {
   LogPosition position;
   assert(!driver->Submit(51, 1, "before", position) && driver->TakeRequests().empty());
   for (const auto& sent : heartbeats) {
-    ack(52, sent, sent.token.peer == "b");
+    ack(52, sent, sent.token.peer == paused_peer);
   }
 
   assert(!driver->Tick(61));
@@ -308,18 +311,18 @@ void ReadOnlyFollowers() {
   assert(!driver->Submit(62, 1, "later", position));
   ReplicaView view;
   assert(!driver->GetView(view) && view.replication.size() == 2);
-  const auto& paused = view.replication.front();
-  const auto& active = view.replication.back();
-  assert(paused.peer == "b" && paused.next_index == position.index && paused.read_only_from == position.index);
+  const auto& paused = view.replication[pause_first ? 0 : 1];
+  const auto& active = view.replication[pause_first ? 1 : 0];
+  assert(paused.peer == paused_peer && paused.next_index == position.index && paused.read_only_from == position.index);
   assert(paused.append_entries == 0 && !paused.installing_snapshot);
-  assert(active.peer == "c" && active.next_index == position.index && !active.read_only_from);
+  assert(active.peer != paused_peer && active.next_index == position.index && !active.read_only_from);
   assert(active.append_entries == 1 && !active.installing_snapshot);
 
   const auto suffix = driver->TakeRequests();
   assert(suffix.size() == 2);
   for (const auto& sent : suffix) {
     const auto& entries = std::get<protocol::AppendRequest>(sent.request).entries;
-    assert(entries.size() == (sent.token.peer == "b" ? 0 : 1));
+    assert(entries.size() == (sent.token.peer == paused_peer ? 0 : 1));
     ack(62, sent, {});
   }
 
@@ -339,8 +342,9 @@ void ReadOnlyFollowers() {
   assert(!driver->Submit(83, 1, "resumed", position));
   const auto resumed = driver->TakeRequests();
   assert(resumed.size() == 2);
-  const auto& restored = std::get<protocol::AppendRequest>(resumed.front().request).entries;
-  assert(resumed.front().token.peer == "b" && restored.size() == 2);
+  const auto& caught_up = resumed[pause_first ? 0 : 1];
+  const auto& restored = std::get<protocol::AppendRequest>(caught_up.request).entries;
+  assert(caught_up.token.peer == paused_peer && restored.size() == 2);
   assert(restored[0].data == "later" && restored[1].data == "resumed");
   for (const auto& sent : resumed) {
     ack(83, sent, false);
@@ -466,6 +470,69 @@ void CompleteOverlappingAppends(std::size_t flights, std::size_t pending_entries
   assert(leader->AppliedIndex() == six.index && applied.back() == "six");
 }
 
+void DifferentFlightBudgets() {
+  // B and C need the same next index. Only B has acknowledged both
+  // earlier entries. C has room for just one more in its window.
+  Disk disk;
+  auto timing = kTiming;
+  timing.max_append_flights = 2;
+  timing.max_pending_append_entries = 3;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a", "b", "c"}), timing, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+
+  const auto take = [&] {
+    auto packets = driver->TakeRequests();
+    assert(packets.size() == 2 && packets[0].token.peer == "b" && packets[1].token.peer == "c");
+    return packets;
+  };
+  const Reply pre_vote = protocol::VoteResponse{.term = 0, .granted = true, .previous_term = {}};
+  const Reply vote = protocol::VoteResponse{.term = 1, .granted = true, .previous_term = {}};
+  assert(!driver->Complete(40, take()[0].token, &pre_vote));
+  assert(!driver->Complete(40, take()[0].token, &vote));
+  const Reply success = protocol::AppendResponse{.term = 1, .success = true, .last_index = {}};
+  for (const auto& packet : take()) {
+    assert(!driver->Complete(40, packet.token, &success));
+  }
+
+  using Proposal = Driver::Proposal;
+  LogPosition last;
+  const Proposal names[] = {{1, "Dave"}, {1, "Steve"}};
+  assert(!driver->SubmitBatch(41, names, last));
+  const auto first = take();
+  const auto& north = std::get<protocol::AppendRequest>(first[0].request);
+  const auto& south = std::get<protocol::AppendRequest>(first[1].request);
+  assert(north.header.route.to == "b" && south.header.route.to == "c");
+  assert(first[0].token.id != first[1].token.id);
+  assert(north.entries.size() == 2 && south.entries.size() == 2);
+  assert(&north.entries.front() == &south.entries.front());
+  assert(!driver->Complete(41, first[0].token, &success));
+
+  const Proposal updates[] = {{1, "checked"}, {1, "filed"}, {1, "confirmed"}};
+  assert(!driver->SubmitBatch(42, updates, last));
+  const auto second = take();
+  const auto& full = std::get<protocol::AppendRequest>(second[0].request);
+  const auto& short_request = std::get<protocol::AppendRequest>(second[1].request);
+  assert(full.header.previous.index == 3 && full.entries.size() == 3);
+  assert(short_request.header.previous.index == 3 && short_request.entries.size() == 1);
+  assert(short_request.entries.front().data == "checked");
+
+  // C confirms only the first update. A late rejection of the original
+  // packet must leave that match in place. Retry the rest after B times out.
+  assert(!driver->Complete(43, second[1].token, &success) && driver->AppliedIndex() == 4);
+  const Reply late = protocol::AppendResponse{.term = 1, .success = false, .last_index = 1};
+  assert(!driver->Complete(44, first[1].token, &late));
+  assert(!driver->Complete(45, second[0].token, nullptr));
+  assert(!driver->Tick(52));
+  const auto retry = take();
+  const auto& remaining = std::get<protocol::AppendRequest>(retry[1].request);
+  assert(remaining.header.previous.index == 4 && remaining.entries.size() == 2);
+  assert(remaining.entries[0].data == "filed" && remaining.entries[1].data == "confirmed");
+  assert(!driver->Complete(53, retry[1].token, &success) && driver->AppliedIndex() == last.index);
+}
+
 void DrainAppendsBeforeSnapshotFallback() {
   Disk disk;
   auto timing = kTiming;
@@ -494,8 +561,12 @@ void DrainAppendsBeforeSnapshotFallback() {
 
   LogPosition position;
   assert(!driver->Submit(41, 1, "one", position));
-  const auto first = take_both(RequestKind::kAppend);
+  auto first = take_both(RequestKind::kAppend);
   assert(!driver->Complete(41, first[0].token, &success));
+
+  // B has finished sending. Drop its reference before the snapshot
+  // removes the log entry. C's packet must still own the command.
+  std::get<protocol::AppendRequest>(first[0].request).entries = {};
   assert(!driver->Submit(42, 1, "two", position));
   const auto second = take_both(RequestKind::kAppend);
   assert(!driver->Complete(42, second[0].token, &success));
@@ -528,6 +599,9 @@ void DrainAppendsBeforeSnapshotFallback() {
   assert(!driver->Submit(74, 1, "after snapshot", position));
   const auto after = take_both(RequestKind::kAppend);
   assert(std::get<protocol::AppendRequest>(after[1].request).header.previous.index + 1 == position.index);
+
+  driver.reset();
+  assert(disk.first == 4 && std::get<protocol::AppendRequest>(first[1].request).entries.front().data == "one");
 }
 
 void BatchDataToTarget() {
@@ -604,7 +678,8 @@ void RejectOversizedProposal() {
 }  // namespace quorumkit::raft::test
 
 int main() {
-  quorumkit::raft::test::ReadOnlyFollowers();
+  quorumkit::raft::test::ReadOnlyFollowers(true);
+  quorumkit::raft::test::ReadOnlyFollowers(false);
   quorumkit::raft::test::BacktrackAppend(quorumkit::raft::test::ConflictReply::kHint, true);
   quorumkit::raft::test::BacktrackAppend(quorumkit::raft::test::ConflictReply::kHint, false);
   quorumkit::raft::test::BacktrackAppend(quorumkit::raft::test::ConflictReply::kNoHint, true);
@@ -614,6 +689,7 @@ int main() {
   quorumkit::raft::test::CountOnlyTheSentAppendPrefix();
   quorumkit::raft::test::CompleteOverlappingAppends(3, 0);
   quorumkit::raft::test::CompleteOverlappingAppends(4, 3);
+  quorumkit::raft::test::DifferentFlightBudgets();
   quorumkit::raft::test::DrainAppendsBeforeSnapshotFallback();
   quorumkit::raft::test::BatchDataToTarget();
   quorumkit::raft::test::RejectOversizedProposal();
