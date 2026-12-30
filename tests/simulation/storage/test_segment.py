@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from segment import check, replay, search
+from segment import check, replay, schedule, search
 
 CASE = (
     Path(__file__)
@@ -11,6 +11,39 @@ CASE = (
     .read_text(encoding="ascii")
     .splitlines()
 )
+
+
+def test_edge_coverage() -> None:
+    for rule, states, transitions in (
+        ("all", 972, 3546),
+        ("two", 972, 3546),
+        ("early", 1026, 3789),
+    ):
+        paths, counts = schedule(rule)
+        assert (
+            counts == f"{rule}: {states} states, {transitions} transitions, "
+            "depth 13, 3 terminals, 0 cutoffs"
+        )
+        assert paths[0] == rule
+        assert len(set(paths)) == transitions + 1
+
+        # These deliveries reach one state. Both replies need a check.
+        assert f"{rule} A B" in paths
+        assert f"{rule} B A" in paths
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["all a", "two C crash flush", "all C stop report flush", "early seal"],
+)
+def test_reject_disabled_delivery(path: str) -> None:
+    with pytest.raises(ValueError, match="unexpected " + path.split()[-1]):
+        schedule("--check", [path])
+
+
+def test_reject_unknown_rule() -> None:
+    with pytest.raises(ValueError, match="Expected all, two or early"):
+        schedule("--check", ["unknown A"])
 
 
 def test_all_deliveries() -> None:

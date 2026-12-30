@@ -1,7 +1,7 @@
 import QuorumKit.SegmentedLog.Directory
 
 /-!
-# Which delivery makes a second receipt safe?
+# When can the writer commit Bob's fee?
 
 All three disks hold Alice's fee. Bob's frame is in flight to each.
 Only C can report a length. Try a restart at C, then a delayed ACK.
