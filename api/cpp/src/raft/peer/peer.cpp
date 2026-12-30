@@ -8,6 +8,7 @@
 #include "../../instance.hpp"
 #include "link.hpp"
 #include "membership.hpp"
+#include "write.hpp"
 
 // The front desk just confirmed a correction. What can the leader send now?
 // Collect the driver's updates and calls after each event. The host applies
@@ -357,6 +358,84 @@ Result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now, uint6
   }
   return result;
 }
+
+Result quorumkit_raft_peer_queue_write(quorumkit_raft_peer* peer, uint64_t term, uint64_t deadline,
+                                       quorumkit_raft_bytes command, quorumkit_raft_write** out) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!out || !Valid(command, kCommand)) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+  if (deadline <= peer->now) {
+    return QUORUMKIT_RAFT_PEER_CANCELLED;
+  }
+  if (!peer->view.leader_ready || peer->view.term != term) {
+    return QUORUMKIT_RAFT_PEER_NOT_LEADER;
+  }
+
+  try {
+    *out = new quorumkit_raft_write(peer->instance, term, deadline, Borrow(command));
+    return QUORUMKIT_RAFT_PEER_OK;
+  } catch (...) {
+    // No call reached the driver. The owner can drain its queue first.
+    return QUORUMKIT_RAFT_PEER_BUSY;
+  }
+}
+
+Result quorumkit_raft_peer_start_write(quorumkit_raft_peer* peer, uint64_t now, quorumkit_raft_write* write,
+                                       quorumkit_raft_log_position* out) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!write || !out || write->instance != peer->instance || now < peer->now) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  // Even an expired call advances the host clock. A later queue entry
+  // cannot start with a time from before this deadline.
+  peer->now = now;
+  if (auto result = write->Start(now); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+
+  // Cancellation during the save can end the wait. Always finish the
+  // submission so the host can drain every committed command.
+  const auto result = quorumkit_raft_peer_submit(peer, now, write->term, Bytes(write->command), &write->proposal);
+  std::string{}.swap(write->command);
+  if (result == QUORUMKIT_RAFT_PEER_OK) {
+    *out = write->proposal;
+  } else if (result == QUORUMKIT_RAFT_PEER_STOPPED) {
+    write->Cancel();
+  } else {
+    write->Refused();
+  }
+
+  return result;
+}
+
+Result quorumkit_raft_peer_check_write(quorumkit_raft_peer* peer, uint64_t now, quorumkit_raft_write* write,
+                                       quorumkit_raft_commit_position* out) {
+  if (auto result = Ready(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!write || !out || write->instance != peer->instance || now < peer->now) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  peer->now = now;
+  const auto result = write->Check(now, peer->view.term, peer->view.applied);
+  if (result == QUORUMKIT_RAFT_PEER_OK) {
+    *out = {peer->endpoint.config().group_id.c_str(), write->proposal};
+  }
+  return result;
+}
+
+Result quorumkit_raft_write_cancel(quorumkit_raft_write* write) {
+  return write ? write->Cancel() : QUORUMKIT_RAFT_PEER_INVALID;
+}
+
+void quorumkit_raft_write_close(quorumkit_raft_write* write) { delete write; }
 
 Result quorumkit_raft_peer_check_applied(quorumkit_raft_peer* peer, quorumkit_raft_commit_position commit) {
   // The driver can be ahead of the host until the last APPLY or RESTORE
