@@ -60,8 +60,11 @@ public final class Replica<S, C, R> implements AutoCloseable {
       throw new IllegalArgumentException("Peer outside the group");
     }
 
-    if (group.checkpointFormat().isPresent() && machine.snapshots().isEmpty()) {
-      throw new IllegalArgumentException("Give the checkpoint group a state codec");
+    // Match the codec before taking the lease. A wrong reader could accept
+    // the same number of bytes and restore a different application state.
+    if (group.checkpointFormat().isPresent()
+        && !group.checkpointFormat().equals(machine.snapshotFormat())) {
+      throw new IllegalArgumentException("Give the checkpoint group a matching state codec");
     }
 
     this.group = group;

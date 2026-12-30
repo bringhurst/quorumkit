@@ -114,6 +114,8 @@ class CheckpointTest {
           IllegalArgumentException.class, () -> new Paxos("fees", 1, 1, 1, Optional.of(name)));
     }
     assertThrows(IllegalArgumentException.class, () -> FEES.create(0, disk, SUM));
+    var changed = SUM.snapshotsWith("sum/2", Codec.int64());
+    assertThrows(IllegalArgumentException.class, () -> FEES.create(0, disk, changed));
     assertTrue(disk.load().isEmpty());
 
     try (var a = FEES.create(0, disk, TILL)) {
@@ -123,7 +125,10 @@ class CheckpointTest {
     }
     assertThrows(IllegalStateException.class, () -> full.reopen(0, disk, TILL));
     var other = full.withCheckpoints("sum/2");
-    assertThrows(IllegalStateException.class, () -> other.reopen(0, disk, TILL));
+    // Check the codec against the group before opening. A matching codec
+    // still needs the disk's original group and format on reopen.
+    assertThrows(IllegalArgumentException.class, () -> FEES.reopen(0, disk, changed));
+    assertThrows(IllegalStateException.class, () -> other.reopen(0, disk, changed));
     try (var a = full.create(0, Journal.memory(), TILL)) {
       assertThrows(IllegalStateException.class, a::saveCheckpoint);
     }
