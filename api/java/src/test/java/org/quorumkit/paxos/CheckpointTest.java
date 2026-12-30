@@ -23,7 +23,8 @@ class CheckpointTest {
   private static final Paxos FEES = Paxos.majority("fees", 1).withCheckpoints("sum/1");
   private static final StateMachine<Long, Long, Long> SUM =
       StateMachine.returningNewState(0L, Codec.int64(), Long::sum);
-  private static final StateMachine<Long, Long, Long> TILL = SUM.snapshotsWith(Codec.int64());
+  private static final StateMachine<Long, Long, Long> TILL =
+      SUM.snapshotsWith("sum/1", Codec.int64());
 
   @Test
   void replayOnlyTheVotesAboveTheCut(@TempDir Path home) throws IOException {
@@ -130,6 +131,7 @@ class CheckpointTest {
 
     var broken =
         SUM.snapshotsWith(
+            "sum/1",
             Codec.of(
                 Codec.int64()::encode,
                 bytes -> {
@@ -146,7 +148,7 @@ class CheckpointTest {
     var disk = Journal.memory();
     var large =
         SUM.snapshotsWith(
-            Codec.of(state -> new byte[Paxos.MAX_STATE_BYTES + 1], Codec.int64()::decode));
+            "sum/1", Codec.of(state -> new byte[Paxos.MAX_STATE_BYTES + 1], Codec.int64()::decode));
     try (var a = FEES.create(0, disk, large)) {
       a.prepare();
       a.submit(7L);

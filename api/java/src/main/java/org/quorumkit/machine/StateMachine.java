@@ -32,17 +32,20 @@ public final class StateMachine<S, C, R> {
   private final S initial;
   private final Codec<C> commands;
   private final BiFunction<S, C, Transition<S, R>> step;
-  private final Optional<Codec<S>> snapshots;
+
+  private record Snapshot<S>(String format, Codec<S> codec) {}
+
+  private final Optional<Snapshot<S>> snapshot;
 
   private StateMachine(
       S initial,
       Codec<C> commands,
       BiFunction<S, C, Transition<S, R>> step,
-      Optional<Codec<S>> snapshots) {
+      Optional<Snapshot<S>> snapshot) {
     this.initial = Objects.requireNonNull(initial);
     this.commands = Objects.requireNonNull(commands);
     this.step = Objects.requireNonNull(step);
-    this.snapshots = snapshots;
+    this.snapshot = snapshot;
   }
 
   /// Return the new state as the receipt for each command.
@@ -82,10 +85,13 @@ public final class StateMachine<S, C, R> {
 
   /// Teach a driver that supports snapshots how to save and restore state.
   ///
+  /// @param format stable name for the state encoding and retry rules, such as `fees/1`
   /// @param snapshotCodec format for the entire state at an applied index
   /// @return a machine with the same transition and snapshot support
-  public StateMachine<S, C, R> snapshotsWith(Codec<S> snapshotCodec) {
-    return new StateMachine<>(initial, commands, step, Optional.of(snapshotCodec));
+  public StateMachine<S, C, R> snapshotsWith(String format, Codec<S> snapshotCodec) {
+    var saved =
+        new Snapshot<>(Objects.requireNonNull(format), Objects.requireNonNull(snapshotCodec));
+    return new StateMachine<>(initial, commands, step, Optional.of(saved));
   }
 
   /// {@return the starting state used when the replica has no snapshot}
@@ -109,6 +115,11 @@ public final class StateMachine<S, C, R> {
 
   /// {@return the state codec, or an empty result when snapshots are disabled}
   public Optional<Codec<S>> snapshots() {
-    return snapshots;
+    return snapshot.map(Snapshot::codec);
+  }
+
+  /// {@return the state format name, empty when snapshots are disabled}
+  public Optional<String> snapshotFormat() {
+    return snapshot.map(Snapshot::format);
   }
 }

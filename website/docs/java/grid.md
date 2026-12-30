@@ -35,7 +35,7 @@ void main() throws IOException {
   var names =
       StateMachine.returningCustomResult(
               "Dave", Codec.utf8(), (before, name) -> new Transition<>(name, before))
-          .snapshotsWith(Codec.utf8());
+          .snapshotsWith("names/1", Codec.utf8());
 
   try (var ledger = new Simulation<>(group, 42, names)) {
     ledger.prepare(1);

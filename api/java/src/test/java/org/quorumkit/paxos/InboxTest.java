@@ -20,7 +20,8 @@ import org.quorumkit.machine.StateMachine;
 @NullMarked
 class InboxTest {
   private static final StateMachine<Long, Long, Long> TILL =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("名簿/1", Codec.int64());
 
   private static Inbox.Packet next(Inbox inbox) {
     var packet = inbox.poll();

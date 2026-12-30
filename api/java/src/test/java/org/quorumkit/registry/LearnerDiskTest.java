@@ -36,7 +36,8 @@ import org.quorumkit.registry.SpareSlots.Spare;
 @Timeout(30)
 class LearnerDiskTest {
   private static final StateMachine<Long, Long, Long> TOTAL =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("sum/1", Codec.int64());
   private static final Duration WAIT = Duration.ofSeconds(8);
   private static final Spare SPARE = new Spare("ledger", "d", "4");
   private static final List<Host> HOSTS =

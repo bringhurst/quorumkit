@@ -25,7 +25,7 @@ class PageTimerTest {
   private static final int LENGTH = PAGES * 65536 + 1;
   private static final StateMachine<String, String, String> NAMES =
       StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name.repeat(LENGTH))
-          .snapshotsWith(Codec.utf8());
+          .snapshotsWith("names/1", Codec.utf8());
 
   // A sends eight full pages and one last byte. Only a full page takes over 64 KiB on the wire.
   // Changing ballots gives each page a new identity. Lose the first copy of every new identity.

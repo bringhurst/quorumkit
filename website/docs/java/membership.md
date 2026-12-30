@@ -32,7 +32,7 @@ void show(Membership view) {
 void main() throws InterruptedException {
   var names =
       StateMachine.returningNewState("Dave", Codec.utf8(), (oldName, newName) -> newName)
-          .snapshotsWith(Codec.utf8());
+          .snapshotsWith("names/1", Codec.utf8());
   var registry = Simulation.group("registry").voters("a", "b", "c").seed(42);
   var wait = Duration.ofSeconds(2);
 

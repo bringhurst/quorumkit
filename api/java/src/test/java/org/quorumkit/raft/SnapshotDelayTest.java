@@ -48,6 +48,7 @@ class SnapshotDelayTest {
 
     StateMachine<Long, Long, Long> book() {
       return SUMS.snapshotsWith(
+          "large-sum/1",
           Codec.of(
               value -> {
                 var image = new byte[IMAGE_BYTES];

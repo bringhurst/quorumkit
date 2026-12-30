@@ -29,7 +29,8 @@ class VotingSetsTest {
           List.of(voters(0, 1, 2), voters(3, 4, 5)),
           List.of(voters(0, 3), voters(1, 4), voters(2, 5)));
   private static final StateMachine<Long, Long, Long> TILL =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("till/1", Codec.int64());
 
   @Test
   void theCallerCanReorderAndThenForgetBothLists() throws IOException {
