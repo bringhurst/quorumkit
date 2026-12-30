@@ -53,3 +53,11 @@ grep -Fx 'Except.ok [13, 11, 12]' decisions
 cp "${kit}/lean/examples/placement/Stores.lean" .
 lake env lean -DwarningAsError=true --run Stores.lean > actual
 diff -u expected actual
+
+# The archive client proves the retry result for every later idle cut.
+# Run the two possible outcomes of a crash during manifest replacement.
+lake build QuorumKit.SegmentedLog.History.Synced
+cp "${kit}/lean/examples/segmented-log/Archive.lean" .
+lake env lean -DwarningAsError=true --run Archive.lean > archive
+grep -Fx 'snapshot 1: applied 2, request 42 at (7, 1)' archive
+grep -Fx 'snapshot 2: applied 2, request 42 at (7, 1)' archive
