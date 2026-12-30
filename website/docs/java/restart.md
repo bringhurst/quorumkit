@@ -72,6 +72,29 @@ Configure the snapshot codec on every peer before taking a snapshot.
 A peer catching up can receive the whole image in one packet. Leave room
 for it in your transport and on the heap.
 
+## How long can B take to install the image?
+
+A has saved a total of 7 and added 2 since the snapshot. B joins as a
+learner. On a link that takes 350 ms to deliver the image, can B reach 9?
+
+Java allows 300 ms for an ordinary exchange. A snapshot gets nine seconds
+by default. The clock starts before A encodes the offer and runs until A
+processes B's reply. At the deadline the call expires. A later reply cannot
+finish another call. If B already installed the image, a retry can confirm
+that position without restoring the same state twice.
+
+Set the budget on the sending replica with
+`peerConfig.snapshotTimeout(Duration.ofSeconds(4))`. Keep the returned
+configuration. Give the transport at least that long per call. The whole
+learner catch-up has ten seconds, including retries. At 8 MiB/s a 64 MiB
+image takes eight seconds just to cross the link. Four seconds would
+force a retry on every attempt.
+
+The election timers and the caller's deadline still run. If a promotion
+times out, check membership on the current leader before trying again.
+[SnapshotDelayTest](https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/raft/SnapshotDelayTest.java)
+checks B's total after the delay and again on reopen.
+
 ## The line we left out the second time
 
 `bootstrap("a")` creates the store. Try adding it to the second `open`.

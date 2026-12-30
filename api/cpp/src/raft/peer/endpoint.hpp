@@ -18,6 +18,7 @@ struct Call {
   uint64_t id;
   std::string peer;
   std::string packet;
+  RequestKind kind;
 };
 
 // One driver, its log and its outstanding calls. The owner applies the
