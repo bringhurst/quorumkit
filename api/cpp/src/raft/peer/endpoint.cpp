@@ -89,7 +89,21 @@ void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
     return {};
   };
 
-  auto log = store_.OpenLog(saved ? saved->position : LogPosition{});
+  const auto cut = saved ? saved->position : LogPosition{};
+  auto log = store_.OpenLog(cut);
+  if (log->FirstIndex() <= cut.index) {
+    // This host has decoded the image. Driver::Open calls prepare after
+    // checking the hard state, terms and voter lists. A conflicting or
+    // short log has already moved its base by then. A matching log may
+    // still contain the entire prefix from before publication.
+    startup.prepare = [storage = log.get(), cut] {
+      if (storage->FirstIndex() > cut.index) {
+        return std::error_code{};
+      }
+      return storage->CompactPrefix(cut.index + 1);
+    };
+  }
+
   std::error_code error;
   driver_ = Driver::Open(config_, options_, std::move(log), startup, now, apply, error);
   CheckDriver(error);

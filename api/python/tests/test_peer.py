@@ -2,6 +2,7 @@
 
 import copy
 import dataclasses
+import os
 import sys
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -195,6 +196,71 @@ class TestPeer:
             self.advance(recovered)
             assert recovered.progress.last_update == fee
             assert self.entries["a"][-1] == raft.Entry(fee, b"2")
+
+    def test_finish_matching_snapshot_cut(self) -> None:
+        root = self.root / "a/quorumkit"
+        marker = root / "log/log_meta"
+        images: list[raft.Entry] = []
+        with self.peer(bootstrap=["a"], restore=images.append) as a:
+            self.advance(a)
+            term = a.status.term
+            for _ in range(5):
+                a.propose(term, b"0")
+            cut = a.propose(term, b"7")
+            assert cut.index == 7
+            initial = marker.read_bytes()
+            (old,) = marker.parent.glob("log_inprogress_*")
+            prefix = old.read_bytes()
+            a.snapshot(b"7")
+            compacted = marker.read_bytes()
+            fee = a.propose(term, b"2")
+            assert fee.index == 8
+
+        # Recreate a crash after publishing the image and before advancing
+        # log_meta. One file spans the cut and includes the next fee.
+        (new,) = marker.parent.glob("log_inprogress_*")
+        suffix = new.read_bytes()
+        new.unlink()
+        old.write_bytes(prefix + suffix)
+        marker.write_bytes(initial)
+        self.entries["a"].clear()
+
+        # A failed decoder must leave the entire overlap for the next owner.
+        def refuse(_: raft.Entry) -> Callable[[], None]:
+            raise ValueError("Unknown book")
+
+        with (
+            pytest.raises(raft.ApplicationError),
+            raft.Peer(
+                "registry",
+                "a",
+                self.root / "a",
+                apply=images.append,
+                prepare_restore=refuse,
+                snapshot_format="sign/1",
+            ),
+        ):
+            pytest.fail("Opened the wrong book")
+        assert marker.read_bytes() == initial and not images
+        assert old.read_bytes() == prefix + suffix
+
+        with self.peer(restore=images.append) as back:
+            assert back.progress.last_update == cut
+            assert marker.read_bytes() == compacted
+            assert old.read_bytes() == prefix + suffix
+            assert not self.entries["a"]
+
+        # An already completed cut needs no second marker replacement.
+        with (
+            marker.open("rb") as first,
+            self.peer(restore=images.append) as back,
+        ):
+            assert os.path.samestat(marker.stat(), os.fstat(first.fileno()))
+            assert images == [raft.Entry(cut, b"7")] * 2
+            assert not back.has_applied(raft.CommitPosition("registry", fee))
+            self.advance(back)
+            assert self.entries["a"] == [raft.Entry(fee, b"2")]
+            assert back.progress.last_update == fee
 
     def test_invalid_arguments(self) -> None:
         for names in ([], "a", ["a", "a"], ["b"], ["a", "a\0b"], ["a"] * 513):
