@@ -40,6 +40,13 @@ static View Inspect(Peer* peer) {
   return view;
 }
 
+static void Progress(Peer* peer, const char* group, Position last) {
+  quorumkit_raft_application_progress progress;
+  assert(quorumkit_raft_peer_progress(peer, &progress) == QUORUMKIT_RAFT_PEER_OK);
+  assert(strcmp(progress.group, group) == 0);
+  assert(progress.last_update.term == last.term && progress.last_update.index == last.index);
+}
+
 static void Drained(Peer* peer) {
   Effect effect;
   assert(quorumkit_raft_peer_next(peer, &effect) == QUORUMKIT_RAFT_PEER_EMPTY);
@@ -55,6 +62,11 @@ static Effect Take(Peer* peer, quorumkit_raft_effect_kind kind) {
 static void* OtherThread(void* peer) {
   View view;
   assert(quorumkit_raft_peer_inspect(peer, &view) == QUORUMKIT_RAFT_PEER_INVALID);
+
+  quorumkit_raft_application_progress progress = {0};
+  assert(quorumkit_raft_peer_progress(peer, &progress) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(!progress.group);
+
   assert(quorumkit_raft_peer_tick(peer, 5000) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_connect(peer, "missing", 1000) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_wait(peer, 5000, 0) == QUORUMKIT_RAFT_PEER_INVALID);
@@ -138,10 +150,13 @@ static void One(void) {
   Effect applied = Take(a, QUORUMKIT_RAFT_APPLY);
   assert(applied.bytes.size == 0 && applied.position.index == 2);
   const Commit edit = {"registry", applied.position};
+  Progress(a, "registry", (Position){0});
+  assert(quorumkit_raft_peer_progress(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(a);
+  Progress(a, "registry", edit.position);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_OK);
@@ -157,6 +172,7 @@ static void One(void) {
 
   assert(quorumkit_raft_peer_reopen("registry", "a", "one", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   Effect loaded = Take(a, QUORUMKIT_RAFT_RESTORE);
+  Progress(a, "registry", (Position){0});
   assert(quorumkit_raft_peer_connect(a, "missing", 1000) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(a);
@@ -164,6 +180,7 @@ static void One(void) {
   assert(loaded.position.index == 2 && loaded.bytes.size == sizeof(payload));
   assert(memcmp(loaded.bytes.data, payload, sizeof(payload)) == 0);
   assert(Inspect(a).applied == 2);
+  Progress(a, "registry", loaded.position);
 
   const uint64_t later = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, later) == QUORUMKIT_RAFT_PEER_OK);
@@ -196,6 +213,33 @@ static void FailedSave(void) {
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_STOPPED);
   Effect effect;
   assert(quorumkit_raft_peer_next(a, &effect) == QUORUMKIT_RAFT_PEER_STOPPED);
+  Progress(a, "registry", position);
+  quorumkit_raft_peer_close(a);
+}
+
+// The next election commits two commands from the previous term together.
+// Stop in the second callback. Only the first update has finished.
+static void FailedReplay(void) {
+  Peer* a;
+  assert(quorumkit_raft_peer_create("fees", "a", "batch", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t now = Inspect(a).deadline_ms;
+  assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t term = Inspect(a).term;
+
+  Position edits[2];
+  for (int i = 0; i < 2; ++i) {
+    assert(quorumkit_raft_peer_submit(a, now, term, command, &edits[i]) == QUORUMKIT_RAFT_PEER_OK);
+    Take(a, QUORUMKIT_RAFT_APPLY);
+    Drained(a);
+  }
+  quorumkit_raft_peer_close(a);
+
+  assert(quorumkit_raft_peer_reopen("fees", "a", "batch", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == edits[0].index);
+  Progress(a, "fees", (Position){0});
+  assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == edits[1].index);
+  Progress(a, "fees", edits[0]);
   quorumkit_raft_peer_close(a);
 }
 
@@ -611,6 +655,7 @@ int main(void) {
 
   One();
   FailedSave();
+  FailedReplay();
   Three();
   Resize();
   Handoff();

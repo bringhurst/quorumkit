@@ -56,6 +56,7 @@ struct quorumkit_raft_peer {
   std::unique_ptr<raft::peer::Link> link;
   std::string reply;
   std::vector<Update> updates;
+  raft::LogPosition last_update{};
   std::vector<raft::peer::Call> calls;
   size_t cursor = 0;
   bool pending = false;
@@ -236,6 +237,13 @@ Result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect
     return result;
   }
 
+  // The driver may have advanced through the whole batch. Each call to
+  // next confirms only the update the host just finished. A failure can
+  // leave the remaining commands committed and still waiting for replay.
+  if (peer->cursor && peer->cursor <= peer->updates.size()) {
+    peer->last_update = peer->updates[peer->cursor - 1].position;
+  }
+
   if (peer->cursor < peer->updates.size()) {
     const auto& update = peer->updates[peer->cursor++];
     const auto kind = update.kind == Update::Kind::kCommand ? QUORUMKIT_RAFT_APPLY : QUORUMKIT_RAFT_RESTORE;
@@ -276,6 +284,18 @@ Result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_pee
 
   const auto& view = peer->view;
   *out = {view.term, view.committed, view.applied, peer->deadline, view.leader_ready};
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
+Result quorumkit_raft_peer_progress(quorumkit_raft_peer* peer, quorumkit_raft_application_progress* out) {
+  if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  // The stopped driver and store may be unusable. These two fields live
+  // until the owner closes the peer.
+  const auto last = peer->last_update;
+  *out = {peer->endpoint.config().group_id.c_str(), {last.term, last.index}};
   return QUORUMKIT_RAFT_PEER_OK;
 }
 
