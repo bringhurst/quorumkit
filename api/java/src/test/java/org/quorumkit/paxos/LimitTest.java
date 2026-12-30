@@ -78,7 +78,7 @@ class LimitTest {
   @Test
   void theLastSlotFitsOnAReadTicket() throws IOException {
     var group = Paxos.majority("file", 1).withCheckpoints("name/1");
-    var names = NAMES.snapshotsWith(Codec.utf8());
+    var names = NAMES.snapshotsWith("name/1", Codec.utf8());
     var disk = base(4, Long.MAX_VALUE - 2, /* lastVote= */ false);
     try (var peer = group.reopen(0, disk, names)) {
       assertEquals("Alice", peer.readLocal());

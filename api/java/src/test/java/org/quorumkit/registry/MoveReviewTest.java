@@ -41,7 +41,8 @@ final class MoveReviewTest {
   private static final Duration WAIT = Duration.ofSeconds(6);
   private static final Conditions READY = new Conditions(Set.of("a", "b", "c", "d"), List.of());
   private static final StateMachine<Long, Long, Long> TOTAL =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("sum/1", Codec.int64());
   private static final Map<String, String> PEERS = Map.of("a", "1", "b", "2", "c", "3");
   private static final List<Host> HOSTS =
       List.of(

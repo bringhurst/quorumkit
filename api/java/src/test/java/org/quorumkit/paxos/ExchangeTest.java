@@ -63,7 +63,7 @@ class ExchangeTest {
     var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var names =
         StateMachine.returningNewState("", Codec.utf8(), String::concat)
-            .snapshotsWith(Codec.utf8());
+            .snapshotsWith("names/1", Codec.utf8());
     try (var peer = group.create(0, disk, names)) {
       peer.prepare();
       peer.submit("羽\0");
@@ -134,7 +134,7 @@ class ExchangeTest {
     var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var names =
         StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name)
-            .snapshotsWith(Codec.utf8());
+            .snapshotsWith("names/1", Codec.utf8());
     try (var a = group.create(0, Journal.memory(), names);
         var b = group.create(1, Journal.memory(), names);
         var c = group.create(2, Journal.memory(), names)) {
@@ -176,7 +176,7 @@ class ExchangeTest {
     var disk = Journal.directory(Files.createDirectory(home.resolve("votes")));
     var ledger =
         StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name.repeat(65537))
-            .snapshotsWith(Codec.utf8());
+            .snapshotsWith("names/1", Codec.utf8());
     try (var c = group.create(2, Journal.memory(), ledger)) {
       byte[] late;
       try (var a = group.create(0, Journal.memory(), ledger);

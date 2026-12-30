@@ -47,7 +47,8 @@ class RegistryTelemetryTest {
   static final OpenTelemetryExtension telemetry = OpenTelemetryExtension.create();
 
   private static final StateMachine<Long, Long, Long> TOTAL =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("sum/1", Codec.int64());
 
   private final RegistryTelemetry recorder = new RegistryTelemetry(telemetry.getOpenTelemetry());
 

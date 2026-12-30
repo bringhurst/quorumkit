@@ -23,7 +23,7 @@ import org.quorumkit.raft.Raft;
 void main(String[] args) throws InterruptedException {
   var names =
       StateMachine.returningNewState("Dave", Codec.utf8(), (previousName, newName) -> newName)
-          .snapshotsWith(Codec.utf8());
+          .snapshotsWith("names/1", Codec.utf8());
   var dataDirectory = Path.of(args[0]);
   var peerConfig = Raft.group("registry").localPeer("a").directory(dataDirectory);
   var electionTimeout = Duration.ofSeconds(5);
@@ -65,8 +65,9 @@ Use a fresh directory for each run.
 ## Why did we write `Codec.utf8()` twice?
 
 The first codec packs **one edit** into the log. The second packs the
-**whole file** into a snapshot. Here they're both a string. Start
-keeping receipts and the second codec has a much bigger job.
+**whole file** into a snapshot. Here they're both a string. `names/1`
+means the UTF-8 bytes of the current name. Give a new format a new ID
+if you add saved results for retries or change how you encode a name.
 
 Configure the snapshot codec on every peer before taking a snapshot.
 A peer catching up can receive the whole image in one packet. Leave room

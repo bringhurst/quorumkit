@@ -91,7 +91,11 @@ final class Service<S, R> {
             machine.initialState(),
             BYTES,
             (state, bytes) -> machine.apply(state, machine.commands().decode(bytes.clone())));
-    var application = machine.snapshots().map(rule::snapshotsWith).orElse(rule);
+    var application =
+        machine
+            .snapshots()
+            .map(codec -> rule.snapshotsWith(machine.snapshotFormat().orElseThrow(), codec))
+            .orElse(rule);
     var service = new Service<S, R>(group, peer, transport);
     Thread.ofPlatform().name("quorumkit-paxos-" + peer).start(() -> service.run(open, application));
     try {
