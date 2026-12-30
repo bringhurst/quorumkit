@@ -75,6 +75,34 @@ route or dropped connection ends that call. Raft can try again. Keep
 stepping while other voters catch up. Run the [two-voter test][tls] to
 see B restart after A commits a change with C offline.
 
+## Which command did B finish?
+
+B has two appointments to replay. It puts Steve on the board. The
+application fails while adding Shirley. The log can contain both names.
+What goes in B's failure report?
+
+Record the error, the group and the position of the last update that
+finished. Here that position belongs to Steve. The term and index come
+from his entry, even if B replayed it in a later term.
+
+| SDK | Read the report after a disk or application error |
+| --- | --- |
+| C | Call `quorumkit_raft_peer_progress` before close. Copy `group` and `last_update`. |
+| C++ | Call `peer.Progress()` on the owner thread after catching the exception. |
+| Java | Read `replica.group()` and `replica.lastUpdate()`. |
+| Python | Read `peer.progress` on the thread that entered the `with` block. |
+| Rust | Read `peer.progress()` before dropping the peer. |
+
+Each open starts with no update. C reports term and index zero in that
+case. A successful snapshot restore counts. No-ops and voter changes
+skip the application. In C, asking for the next effect confirms the
+previous update. If application fails, record progress and close the
+voter without asking for another effect.
+
+Keep the log intact. Reopen with a fresh application. Shirley's entry
+may already have committed. Check her [saved result](./client-history.md)
+before retrying.
+
 ## Give B a vote
 
 Start with A as the only voter. Enroll A and B in both TLS directories
