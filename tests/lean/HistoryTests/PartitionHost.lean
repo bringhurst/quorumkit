@@ -1,3 +1,4 @@
+import QuorumKit.SegmentedLog.History.Synced
 import QuorumKit.SegmentedLog.History.Tickets
 
 /-!
@@ -198,6 +199,23 @@ example : (History.view reopen.state.book).lookup 42 change.value = some ⟨7, 1
   have stable : Aligned 7 finish := (cut.project aligned).1
   have frame : initial.book.commit writer 1 = some (applied.state.book, change) := by decide
   have promise := reopened.guarantee (replica := finish) .idle stable frame
+  exact (promise.retry _ _).mpr ⟨rfl, rfl⟩
+
+-- Start one step earlier, while the first apply callback is still in
+-- flight. No later packet brings the correction back. Both restarts
+-- must find it on disk, even if the old callback arrives between them.
+private def delayed : List Input := [.restart true, apply, .restart false]
+private def twice : Worker := ⟨saved, corrected, ⟨4, 0⟩, .idle⟩
+
+example : (History.view twice.state.book).lookup 42 change.value = some ⟨7, 1⟩ := by
+  have packets : Authorized 7 waiting delayed := by
+    intro earlier cmd later _ cut _
+    have present : Input.packet cmd ∈ delayed := cut ▸ List.mem_append_right _ List.mem_cons_self
+    simp [delayed, apply] at present
+
+  have frame : initial.book.commit writer 1 = some (corrected.book, change) := by decide
+  have run : delayed.foldlM (Worker.step 7) waiting = some twice := by decide
+  have promise := Worker.after_sync (w := saving) aligned rfl frame rfl rfl packets run rfl
   exact (promise.retry _ _).mpr ⟨rfl, rfl⟩
 
 -- Ticket 4 belongs to the payload write. A duplicate cannot stand in
