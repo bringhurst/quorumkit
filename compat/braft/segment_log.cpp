@@ -243,7 +243,8 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
 // Index all complete records before deciding what to do with a short
 // tail. A missing log_meta is legal only in an empty directory.
 std::error_code ScanLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
-                        std::optional<int64_t>& first_index, std::vector<Segment>& segments) {
+                        std::optional<int64_t>& first_index, std::vector<Segment>& segments,
+                        std::vector<Segment>& obsolete) {
   if (auto ec = LoadFirstLogIndex(path, first_index)) {
     return ec;
   }
@@ -265,6 +266,17 @@ std::error_code ScanLog(const std::filesystem::path& path, int directory, std::s
   for (std::size_t i = 0; i < files.size(); ++i) {
     auto& segment = files[i];
     if (segment.closed_last && *segment.closed_last < first) {
+      // The writer lease keeps these names stable during recovery.
+      // An old file needs no record scan. Never follow a link here.
+      struct stat info{};
+      if (fstatat(directory, segment.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) < 0) {
+        return SysError();
+      }
+      if (!S_ISREG(info.st_mode) || info.st_nlink != 1) {
+        return Corruption();
+      }
+
+      obsolete.push_back(std::move(segment));
       continue;
     }
 
@@ -299,8 +311,8 @@ std::error_code ScanLog(const std::filesystem::path& path, int directory, std::s
 std::error_code detail::InspectLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
                                    uint64_t& last) {
   std::optional<int64_t> first;
-  std::vector<Segment> segments;
-  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments)) {
+  std::vector<Segment> segments, obsolete;
+  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments, obsolete)) {
     return ec;
   }
   if (!first) {
@@ -320,7 +332,8 @@ struct SegmentLog::Impl {
 
   std::error_code Recover() {
     std::optional<int64_t> first_index;
-    if (auto ec = ScanLog(path, directory.Get(), options.max_entry_bytes, first_index, segments)) {
+    std::vector<Segment> obsolete;
+    if (auto ec = ScanLog(path, directory.Get(), options.max_entry_bytes, first_index, segments, obsolete)) {
       return ec;
     }
     if (!first_index) {
@@ -329,21 +342,28 @@ struct SegmentLog::Impl {
 
     first = *first_index;
     if (!segments.empty() && !segments.back().closed_last) {
-      const auto& open = segments.back();
+      auto& open = segments.back();
       if (open.Last() < first && open.first < first) {
-        if (auto ec = Remove(open)) {
-          return ec;
-        }
-
+        obsolete.push_back(std::move(open));
         segments.pop_back();
       } else if (auto ec = TrimOpenSegment(directory.Get(), open, open.bytes)) {
         return ec;
       }
     }
 
-    // A failed append can leave a complete record in the page cache.
-    // Sync its file and the directory before a retry can match it.
-    return detail::SyncDirectory(directory.Get());
+    // A crash can leave a new log_meta and the entire old prefix.
+    // Finish syncing the live log and its marker before deleting any
+    // file. A second crash can leave the rest for the next open.
+    if (auto ec = detail::SyncDirectory(directory.Get())) {
+      return ec;
+    }
+    for (const auto& segment : obsolete) {
+      if (auto ec = Remove(segment)) {
+        return ec;
+      }
+    }
+
+    return {};
   }
 
   const Segment* Find(int64_t index) const {
@@ -681,8 +701,8 @@ std::error_code SegmentLog::Reset(int64_t first_index) {
     return ec;
   }
 
-  // Recovery skips segments below the old first index. Remove those too
-  // before moving the first index back into that range.
+  // Moving the first index backwards can expose an old prefix again.
+  // Check the directory for files outside the live index too.
   for (auto it = files.rbegin(); it != files.rend(); ++it) {
     if (auto ec = impl_->Remove(*it)) {
       return ec;
