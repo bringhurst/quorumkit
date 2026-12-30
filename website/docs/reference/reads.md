@@ -63,6 +63,28 @@ batch. Set a client deadline and check after each event. On
 `resource_unavailable_try_again`, wait for another event. Stop on term
 change, leadership loss, or failure. Start fresh on retry or reopen.
 
+### Check a read in the owner loop
+
+The embedded peer keeps one application read per open voter. Start the
+round in the leader's current term. Keep driving timers and packets
+until the check succeeds or the caller's deadline passes.
+
+| Language | Start | Keep driving while |
+| --- | --- | --- |
+| C | `quorumkit_raft_peer_begin_read` | `quorumkit_raft_peer_check_read` returns `QUORUMKIT_RAFT_PEER_PENDING` |
+| C++ | `BeginRead` | `CheckRead` returns `false` |
+| Python | `begin_read` | `check_read` returns `False` |
+| Rust | `begin_read` | `check_read` returns `Ok(None)` |
+
+In C, apply each update and drain the event before checking. Success
+uses up the ticket. Read the applied state now. In Rust, `Ok(Some(state))`
+borrows that state until the reader finishes. A new round replaces the
+previous application read. A membership read has a separate ticket.
+
+The Java replica runs this loop for `readWithQuorum`. Give it the time
+left on the request. If the north office is still cut off, it cannot
+answer before the deadline.
+
 ## Who can vote now?
 
 Start again with one voter, A. B joins as a learner. Can the operator
