@@ -5,6 +5,19 @@
 namespace stock_test {
 namespace {
 
+std::error_code WriteName(const std::filesystem::path& directory, std::vector<compat::SnapshotFile>& files,
+                          std::string_view name) {
+  std::ofstream out(directory / "name");
+  out << name;
+  out.close();
+  if (!out) {
+    return std::make_error_code(std::errc::io_error);
+  }
+
+  files.push_back({"name", {}, {}, {}});
+  return {};
+}
+
 // Both groups snapshot index one in term five. Only the group and the
 // bytes on disk distinguish the two copies. Read the callbacks after Join.
 struct File {
@@ -12,6 +25,9 @@ struct File {
   std::string name{};
   std::vector<std::string> events{};
   std::function<bool()> wait{};
+  bool background = false;
+  std::thread::id owner{};
+  bool fail_save = false;
 
   std::unique_ptr<compat::LiveReplica> Open(const std::shared_ptr<compat::LiveRuntime>& runtime,
                                             const std::filesystem::path& root, const std::string& sender,
@@ -26,26 +42,47 @@ struct File {
 
     compat::LiveReplica::Callbacks callbacks;
     callbacks.apply = [this](uint64_t index, const auto& record) {
+      owner = std::this_thread::get_id();
       name = record.payload;
       events.push_back(std::to_string(index) + " " + name);
       return std::error_code{};
     };
-    callbacks.capture = [this](const auto& directory, auto& files) {
-      if (wait && !wait()) {
-        return std::make_error_code(std::errc::timed_out);
-      }
 
-      std::ofstream out(directory / "name");
-      out << name;
-      out.close();
-      if (!out) {
-        return std::make_error_code(std::errc::io_error);
-      }
+    if (background) {
+      callbacks.freeze = [this](uint64_t index, compat::StagedSnapshot::Capture& write) {
+        Require(owner == std::this_thread::get_id() && index == 1, "freeze Dave on the replica worker");
+        if (std::exchange(fail_save, false)) {
+          write = [](const auto& directory, auto&) {
+            std::ofstream(directory / "name") << "partial";
+            return std::make_error_code(std::errc::io_error);
+          };
+          return std::error_code{};
+        }
 
-      files.push_back({"name", {}, {}, {}});
-      events.push_back("save " + name);
-      return std::error_code{};
-    };
+        events.push_back("freeze " + name);
+
+        // The replica worker can change the live name before the file opens.
+        write = [owner = owner, name = name, wait = wait](const auto& directory, auto& files) {
+          Require(owner != std::this_thread::get_id(), "write on the snapshot worker");
+          if (!wait()) {
+            return std::make_error_code(std::errc::timed_out);
+          }
+
+          return WriteName(directory, files, name);
+        };
+        return std::error_code{};
+      };
+    } else {
+      callbacks.capture = [this](const auto& directory, auto& files) {
+        if (wait && !wait()) {
+          return std::make_error_code(std::errc::timed_out);
+        }
+
+        events.push_back("save " + name);
+        return WriteName(directory, files, name);
+      };
+    }
+
     callbacks.load = [this](const auto& directory, const auto& manifest) {
       std::ifstream in(directory / "name");
       if (manifest.index != 1 || manifest.term != 5 || !(in >> name)) {
@@ -75,14 +112,13 @@ void Saved(std::future<std::error_code> result) {
   Check(result.get(), "publish the snapshot");
 }
 
-}  // namespace
-
-void SharedGroups() {
+void Run(bool background) {
   TempDirectory root;
   std::error_code error;
   const auto local_only = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; };
+  const std::size_t workers = background ? 1 : 2;
   auto runtime =
-      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = local_only, .replica_workers = 2}, error);
+      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = local_only, .replica_workers = workers}, error);
   Check(error, "start one listener for both groups");
   const auto local = runtime->Address() + ":7";
   const auto sender = runtime->Address() + ":8";
@@ -125,7 +161,8 @@ void SharedGroups() {
   std::promise<void> entered;
   auto paused = entered.get_future();
   std::promise<void> release;
-  File north{.group = "north"}, south{.group = "south"};
+  File north{.group = "north", .background = background, .fail_save = background};
+  File south{.group = "south"};
   north.wait = [&entered, gate = release.get_future().share()] {
     entered.set_value();
     return gate.wait_for(kWait) == std::future_status::ready;
@@ -134,14 +171,38 @@ void SharedGroups() {
   auto b = south.Open(runtime, root.Path(), sender, local);
   Check(append(north, 1, "Dave"), "save file 1042");
 
-  // Hold the snapshot writer and fill the last queue slot. The second
-  // group must save its own entry and snapshot before we release either.
+  if (background) {
+    auto failed = Capture(*a);
+    Require(failed.wait_for(kWait) == std::future_status::ready && failed.get() == std::errc::io_error,
+            "report a failed private write and let the voter retry");
+    Require(std::filesystem::is_empty(root.Path() / "north" / "snapshot"), "remove the failed writer's files");
+  }
+
   auto saving = Capture(*a);
   Require(paused.wait_for(kWait) == std::future_status::ready, "pause the north office snapshot");
-  Require(a->Post([&](auto&, auto) { north.events.push_back("drain"); }), "fill the north office queue");
-  Require(append(north, 2, "refused") == std::errc::no_buffer_space, "refuse work at the full queue");
+
+  if (background) {
+    auto busy = Capture(*a);
+    Require(busy.wait_for(kWait) == std::future_status::ready && busy.get() == std::errc::operation_in_progress,
+            "allow only one writer per replica");
+    Check(append(north, 2, "Steve"), "keep applying while the snapshot writer waits");
+
+    // Both groups share a worker. By the time the south office replies,
+    // the worker has closed the north route and started draining the save.
+    a->RequestStop([&] { north.events.push_back("stop"); });
+  } else {
+    Require(a->Post([&](auto&, auto) { north.events.push_back("drain"); }), "fill the north office queue");
+    Require(append(north, 2, "refused") == std::errc::no_buffer_space, "refuse work at the full queue");
+  }
+
   Check(append(south, 1, "Shirley"), "save file 1043 during the pause");
   Saved(Capture(*b));
+  if (background) {
+    Require(append(north, 3, "late") == std::errc::no_such_file_or_directory, "stop serving before the writer returns");
+    Require(saving.wait_for(std::chrono::seconds(0)) == std::future_status::timeout, "wait for the save on stop");
+    Require(north.owner == south.owner, "both groups must apply on the same thread");
+  }
+
   release.set_value();
   Saved(std::move(saving));
 
@@ -150,22 +211,41 @@ void SharedGroups() {
   Check(append(south, 2, "checked"), "keep serving the south office");
   b.reset();
 
-  // Swap the workers on reopen. The next write to the south office
-  // carries the commit index that lets it replay the second entry.
+  // Reverse the open order. The next write carries the commit index
+  // that lets each voter replay the entries past its snapshot.
   north.name.clear();
   south.name.clear();
   b = south.Open(runtime, root.Path(), sender, local);
   a = north.Open(runtime, root.Path(), sender, local);
-  Check(append(north, 2, "Steve"), "apply Alice's correction after reopening");
+  if (background) {
+    Check(append(north, 3, "filed"), "replay Alice's correction after reopening");
+  } else {
+    Check(append(north, 2, "Steve"), "apply Alice's correction after reopening");
+  }
+
   Check(append(south, 3, "filed"), "apply the south office suffix after reopening");
   a.reset();
   b.reset();
 
-  Require(north.events == std::vector<std::string>{"1 Dave", "save Dave", "drain", "load Dave", "2 Steve"},
-          "restore the north office once and drop both refused writes");
+  if (background) {
+    Require(north.events ==
+                std::vector<std::string>{"1 Dave", "freeze Dave", "2 Steve", "stop", "load Dave", "2 Steve", "3 filed"},
+            "keep the frozen image and replay the later correction exactly once");
+  } else {
+    Require(north.events == std::vector<std::string>{"1 Dave", "save Dave", "drain", "load Dave", "2 Steve"},
+            "restore the north office once and drop both refused writes");
+  }
+
   Require(south.events == std::vector<std::string>{"1 Shirley", "save Shirley", "2 checked", "load Shirley",
                                                    "2 checked", "3 filed"},
           "restore the south office once and replay its own suffix");
+}
+
+}  // namespace
+
+void SharedGroups() {
+  Run(false);
+  Run(true);
 }
 
 }  // namespace stock_test

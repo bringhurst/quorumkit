@@ -177,7 +177,8 @@ if(QUORUMKIT_BUILD_BRPC OR TARGET brpc::brpc)
 
   find_package(Threads REQUIRED)
   add_library(quorumkit_braft_rpc STATIC
-    cli_client.cpp live_membership.cpp live_replica.cpp live_rpc.cpp live_runtime.cpp rpc.cpp rpc_endpoint.cpp cli.proto
+    cli_client.cpp live_membership.cpp live_replica.cpp live_rpc.cpp live_runtime.cpp live_snapshot.cpp
+    rpc.cpp rpc_endpoint.cpp cli.proto
   )
   protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
   target_include_directories(quorumkit_braft_rpc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

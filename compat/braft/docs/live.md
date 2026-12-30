@@ -62,6 +62,33 @@ voter's term and pre-vote round to see whether it started an election.
 A required write or apply failure stops the replica.
 [Reopen from disk](/docs/reference/storage) before serving again.
 
+## Can a voter keep applying during a save?
+
+File 1042 says Dave at index 1. The north office starts saving a
+snapshot. Alice corrects the name to Steve at index 2 while the writer
+is still busy. On restart the application must load Dave and replay
+Steve once.
+
+For local snapshots, set `LiveReplica::Callbacks::freeze` to copy the
+state or pin an immutable version at the applied index. Return a writer
+that owns that version. A snapshot worker calls the writer, syncs its
+files and saves the manifest. The replica worker can keep applying
+entries. Use `capture` for a callback that needs the live state throughout
+the save. Set only one of the two callbacks. A registered snapshot
+backend handles its own saves.
+
+Only the replica worker can publish the directory and trim the log.
+It checks the cut against the current snapshot. An install that already
+covers the cut makes the old save fail with `invalid_argument`. A second
+save during a background write reports `operation_in_progress`. A failed
+private write leaves the log intact. `Join()` waits for the writer and
+the completion callback before it releases the store.
+
+Run `quorumkit-shared-groups` with the [stock braft build](./index.md#stock-braft-tests).
+It pauses the writer, commits the correction and closes the north office
+route. The south office saves its own file on the same replica worker
+before the north office writer resumes.
+
 ## Can I read now?
 
 Suppose the worker is running and `Driver::ReadAppliedData()` finds
