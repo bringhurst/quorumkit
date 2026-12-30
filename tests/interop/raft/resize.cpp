@@ -17,6 +17,8 @@ using namespace std::chrono_literals;
 using quorumkit::raft::MembershipView;
 using quorumkit::raft::Peer;
 
+constexpr size_t kImageSize = 64 * 1024 * 1024;
+
 Peer Open(Peer::Options options, bool reopen) {
   if (reopen) {
     return Peer::Reopen(std::move(options));
@@ -78,6 +80,7 @@ void Change(Peer& peer, uint64_t term, Edit edit, std::string_view names) {
 int main(int argc, char** argv) {
   assert(argc >= 6);
   const std::string_view phase(argv[1]);
+  const bool transfer = phase == "transfer";
   const bool reopen = phase == "reopen" || phase == "snapshot" || phase == "restore";
   assert(argc == (phase == "restore" ? 9 : reopen ? 10 : 6));
   const bool leader = std::string_view(argv[2]) == "a";
@@ -88,14 +91,24 @@ int main(int argc, char** argv) {
                           edits += entry.data;
                           ++count;
                         }};
-  options.snapshot_format = "names/1";
+  options.snapshot_format = transfer ? "padded/1" : "names/1";
   options.prepare_restore = [&](quorumkit::raft::AppliedData image) {
-    assert(edits.empty() && image.position.index == 20 && image.data == "SteveShirley");
-    return [&, saved = std::move(image.data)]() mutable { edits = std::move(saved); };
+    assert(edits.empty());
+    if (transfer) {
+      assert(image.position.index == 2 && image.data.size() == kImageSize);
+      assert(image.data.starts_with("Steve") && image.data.find_first_not_of('\0', 5) == std::string::npos);
+      image.data.resize(5);
+    } else {
+      assert(image.position.index == 20 && image.data == "SteveShirley");
+    }
+    return [&, saved = std::move(image.data)]() mutable {
+      edits = std::move(saved);
+      ++count;
+    };
   };
 
   auto peer = Open(std::move(options), reopen);
-  peer.Connect(argv[4], 500ms);
+  peer.Connect(argv[4], transfer ? 9000ms : 500ms);
 
   if (reopen) {
     const Peer::CommitPosition last{argv[6], {std::stoull(argv[7]), std::stoull(argv[8])}};
@@ -116,7 +129,17 @@ int main(int argc, char** argv) {
     }
 
     term = peer.GetStatus().term;
-    if (reopen) {
+    if (transfer) {
+      (void)peer.Propose(term, "Steve");
+      assert(edits == "Steve");
+      auto image = edits;
+      image.resize(kImageSize);
+      peer.Snapshot(image);
+      (void)peer.Propose(term, "Shirley");
+      Change(peer, term, Edit::kAdd, "b");
+      Membership(peer, term);
+      (void)peer.Propose(term, "Gus");
+    } else if (reopen) {
       Peer::Retire("b", argv[9], Membership(peer, term));
 
       if (phase == "snapshot") {
@@ -131,7 +154,7 @@ int main(int argc, char** argv) {
     }
   }
 
-  while (count < (reopen ? 3 : 2)) {
+  while (count < (reopen || transfer ? 3 : 2)) {
     peer.Step();
   }
 
@@ -140,11 +163,11 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  while (std::filesystem::exists(leader ? argv[1] : argv[5])) {
+  while (std::filesystem::exists(leader && !transfer ? argv[1] : argv[5])) {
     peer.Step(50ms);
   }
 
-  if (leader) {
+  if (leader && !transfer) {
     Change(peer, term, Edit::kRemove, "edcb");
     Membership(peer, term);
   }

@@ -6,6 +6,8 @@ from pathlib import Path
 
 from quorumkit import raft
 
+IMAGE_SIZE = 64 * 1024 * 1024
+
 
 def membership(peer: raft.Peer, term: int) -> raft.Membership:
     read = peer.read_membership(term)
@@ -51,11 +53,18 @@ def main(
     edits: list[raft.Entry] = []
     leader = local == "a"
     term = None
+    transfer = phase == "transfer"
     reopen = phase in ("reopen", "snapshot", "restore")
 
     def prepare(image: raft.Entry) -> Callable[[], None]:
-        assert not edits and image.position.index == 20
-        assert image.data == b"SteveShirley"
+        assert not edits
+        if transfer:
+            assert image.position.index == 2 and len(image.data) == IMAGE_SIZE
+            assert image.data.startswith(b"Steve")
+            assert image.data.count(b"\0") == IMAGE_SIZE - 5
+            image = raft.Entry(image.position, b"Steve")
+        else:
+            assert image.position.index == 20 and image.data == b"SteveShirley"
         return lambda: edits.append(image)
 
     with raft.Peer(
@@ -64,11 +73,11 @@ def main(
         log,
         apply=edits.append,
         prepare_restore=prepare,
-        snapshot_format="names/1",
+        snapshot_format="padded/1" if transfer else "names/1",
         bootstrap=[local] if leader and not reopen else None,
         join_as_learner=not leader,
     ) as peer:
-        peer.connect(keys, timeout_ms=500)
+        peer.connect(keys, timeout_ms=9000 if transfer else 500)
         if reopen:
             group, old_term, index = last[:3]
             position = raft.LogPosition(int(old_term), int(index))
@@ -85,7 +94,15 @@ def main(
                 peer.step()
 
             term = peer.status.term
-            if reopen:
+            if transfer:
+                peer.propose(term, b"Steve")
+                assert len(edits) == 1 and edits[0].data == b"Steve"
+                peer.snapshot(edits[0].data.ljust(IMAGE_SIZE, b"\0"))
+                peer.propose(term, b"Shirley")
+                change(peer, term, "b", add=True)
+                membership(peer, term)
+                peer.propose(term, b"Gus")
+            elif reopen:
                 raft.Peer.retire("b", last[3], membership(peer, term))
 
                 if phase == "snapshot":
@@ -97,18 +114,18 @@ def main(
                 change(peer, term, "bcde", add=True)
                 peer.propose(term, b"Shirley")
 
-        while len(edits) < (3 if reopen else 2):
+        while len(edits) < (3 if reopen or transfer else 2):
             peer.step()
 
         print("".join(edit.data.decode() for edit in edits), flush=True)
         if reopen:
             return
 
-        # Keep serving until every voter has applied Shirley.
-        while Path(phase if leader else running).exists():
+        # Keep serving until every voter has reported its local state.
+        while Path(phase if leader and not transfer else running).exists():
             peer.step(50)
 
-        if term is not None:
+        if term is not None and not transfer:
             change(peer, term, "edcb", add=False)
             membership(peer, term)
 

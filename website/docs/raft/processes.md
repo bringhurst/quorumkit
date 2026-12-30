@@ -284,6 +284,22 @@ It must see `SteveShirleyGus`. The [disk reader][records] checks the
 snapshot bytes, the first log index and both entries in the new file:
 Gus and the opening entry from the next election.
 
+## Can B receive a full 64 MiB?
+
+Give A one vote and start B as an empty learner. A saves Steve at
+index 2. The transfer fixture uses `padded/1`: the five bytes of
+`Steve` followed by zeros through byte 67,108,864. A adds Shirley at
+index 3 before it asks B to join.
+
+The [launcher][grow] runs each of the 25 pairs in separate processes
+over TLS. B needs the whole image and the next entry. The joint entry
+at 4 needs A and B. The final list at 5 gives them one vote each.
+Now ask A to add Gus. Both computers must report `SteveShirleyGus`.
+
+After both close, the [disk reader][records] checks every byte of the
+image, its checksum and the four entries above the cut. It also checks
+that B kept its own identity and vote. Each pair starts a fresh group.
+
 ## Can B use A's image?
 
 The Registry encodes the names in order as one UTF-8 string. Every voter

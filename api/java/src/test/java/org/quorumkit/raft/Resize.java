@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
@@ -16,6 +18,7 @@ import org.quorumkit.machine.StateMachine;
 @NullMarked
 final class Resize {
   private static final Duration WAIT = Duration.ofSeconds(10);
+  private static final int IMAGE_SIZE = 64 * 1024 * 1024;
 
   private Resize() {}
 
@@ -84,20 +87,49 @@ final class Resize {
     }
   }
 
+  // Every host sends Steve followed by zero bytes to the last legal byte.
+  private static Codec<String> padded(AtomicInteger restores) {
+    return Codec.of(
+        name -> {
+          if (!name.equals("Steve")) {
+            throw new AssertionError(name);
+          }
+          return Arrays.copyOf(Codec.utf8().encode(name), IMAGE_SIZE);
+        },
+        bytes -> {
+          if (bytes.length != IMAGE_SIZE || restores.incrementAndGet() != 1) {
+            throw new AssertionError("Unexpected image");
+          }
+          for (int index = 5; index < IMAGE_SIZE; ++index) {
+            if (bytes[index] != 0) {
+              throw new AssertionError("Unexpected byte at " + index);
+            }
+          }
+          return Codec.utf8().decode(Arrays.copyOf(bytes, 5));
+        });
+  }
+
   public static void main(String[] args) throws IOException, InterruptedException {
+    boolean transfer = args[0].equals("transfer");
     boolean snapshot = args[0].equals("snapshot");
     boolean restore = args[0].equals("restore");
     boolean reopen = snapshot || restore || args[0].equals("reopen");
     var local = args[1];
-    var tls = Transport.tls(Path.of(args[3]), Duration.ofMillis(500));
+    var tls = Transport.tls(Path.of(args[3]), Duration.ofMillis(transfer ? 9000 : 500));
     var group = Raft.group("registry").localPeer(local).directory(Path.of(args[2])).transport(tls);
+    var restores = new AtomicInteger();
+    var machine = StateMachine.returningNewState("", Codec.utf8(), String::concat);
     var edits =
-        StateMachine.returningNewState("", Codec.utf8(), String::concat)
-            .snapshotsWith("names/1", Codec.utf8());
+        transfer
+            ? machine.snapshotsWith("padded/1", padded(restores))
+            : machine.snapshotsWith("names/1", Codec.utf8());
 
     if (!local.equals("a")) {
       try (var learner = group.joinAsLearner().open(edits)) {
-        learner.awaitAppliedAfter(10, WAIT);
+        learner.awaitAppliedAfter(transfer ? 5 : 10, WAIT);
+        if (transfer && restores.get() != 1) {
+          throw new AssertionError("Missing restore");
+        }
         serve(Path.of(args[4]), learner.readLocal());
       }
       return;
@@ -113,6 +145,16 @@ final class Resize {
       }
 
       var leader = replica.awaitLeadership(WAIT);
+      if (transfer) {
+        leader.submit("Steve", WAIT);
+        replica.saveSnapshot();
+        leader.submit("Shirley", WAIT);
+        change(leader, List.of("b"), /* add= */ true);
+        membership(leader);
+        serve(Path.of(args[4]), leader.submit("Gus", WAIT));
+        return;
+      }
+
       if (reopen) {
         var removed = Raft.group("registry").localPeer("b").directory(Path.of(args[8]));
         removed.retire(membership(leader));

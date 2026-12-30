@@ -12,8 +12,11 @@
 
 #include "quorumkit/raft/peer.h"
 
+enum { kImageSize = 64 * 1024 * 1024 };
+
 struct Registry {
   quorumkit_raft_peer* peer;
+  bool transfer;
   uint64_t term;
   char edits[32];
   size_t used;
@@ -33,17 +36,22 @@ static void Effects(struct Registry* registry) {
   size_t prepared = 0;
   while ((result = quorumkit_raft_peer_next(registry->peer, &effect)) == QUORUMKIT_RAFT_PEER_OK) {
     if (effect.kind == QUORUMKIT_RAFT_PREPARE_IMAGE) {
-      assert(!registry->used && effect.position.index == 20);
-      assert(effect.bytes.size == strlen("SteveShirley"));
-      assert(memcmp(effect.bytes.data, "SteveShirley", effect.bytes.size) == 0);
-      prepared = effect.bytes.size;
+      assert(!registry->used);
+      const char* expected = registry->transfer ? "Steve" : "SteveShirley";
+      prepared = strlen(expected);
+      assert(effect.position.index == (registry->transfer ? 2 : 20));
+      assert(effect.bytes.size == (registry->transfer ? kImageSize : prepared));
+      assert(memcmp(effect.bytes.data, expected, prepared) == 0);
+      for (size_t i = prepared; i < effect.bytes.size; ++i) {
+        assert(effect.bytes.data[i] == 0);
+      }
       memcpy(candidate, effect.bytes.data, prepared);
       assert(quorumkit_raft_peer_prepared(registry->peer, effect.ticket) == QUORUMKIT_RAFT_PEER_OK);
       continue;
     }
 
     if (effect.kind == QUORUMKIT_RAFT_RESTORE) {
-      assert(prepared && !registry->used && effect.position.index == 20);
+      assert(prepared && !registry->used && effect.position.index == (registry->transfer ? 2 : 20));
       memcpy(registry->edits, candidate, prepared);
       registry->used = prepared;
       prepared = 0;
@@ -131,19 +139,20 @@ int main(int argc, char** argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
 
   assert(argc >= 6);
+  const bool transfer = strcmp(argv[1], "transfer") == 0;
   const bool snapshot = strcmp(argv[1], "snapshot") == 0;
   const bool restore = strcmp(argv[1], "restore") == 0;
   const bool reopen = snapshot || restore || strcmp(argv[1], "reopen") == 0;
   assert(argc == (restore ? 9 : reopen ? 10 : 6));
   const bool leader = strcmp(argv[2], "a") == 0;
 
-  struct Registry registry = {0};
+  struct Registry registry = {.transfer = transfer};
   const char* voters[] = {"a"};
   quorumkit_raft_peer_options options = {.group = "registry",
                                          .local = argv[2],
                                          .directory = argv[3],
                                          .start = QUORUMKIT_RAFT_REOPEN,
-                                         .snapshot_format = "names/1"};
+                                         .snapshot_format = transfer ? "padded/1" : "names/1"};
   if (!reopen && leader) {
     options.start = QUORUMKIT_RAFT_BOOTSTRAP;
     options.voters = (quorumkit_raft_peer_names){voters, 1};
@@ -155,7 +164,7 @@ int main(int argc, char** argv) {
 
   assert(result == QUORUMKIT_RAFT_PEER_OK);
   Drain(&registry, result);
-  assert(quorumkit_raft_peer_connect(registry.peer, argv[4], 500) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_connect(registry.peer, argv[4], transfer ? 9000 : 500) == QUORUMKIT_RAFT_PEER_OK);
 
   if (reopen) {
     // Wait through B's removal or the first edit after the snapshot.
@@ -180,7 +189,21 @@ int main(int argc, char** argv) {
     } while (!view.leader_ready);
 
     registry.term = view.term;
-    if (reopen) {
+    if (transfer) {
+      Post(&registry, "Steve");
+      assert(strcmp(registry.edits, "Steve") == 0);
+      uint8_t* bytes = calloc(kImageSize, 1);
+      assert(bytes);
+      memcpy(bytes, registry.edits, registry.used);
+      const quorumkit_raft_bytes state = {bytes, kImageSize};
+      Drain(&registry, quorumkit_raft_peer_snapshot(registry.peer, Now(), state));
+      free(bytes);
+
+      Post(&registry, "Shirley");
+      Change(&registry, "b", true);
+      Membership(&registry);
+      Post(&registry, "Gus");
+    } else if (reopen) {
       const quorumkit_raft_membership current = Membership(&registry);
       assert(quorumkit_raft_peer_retire("b", argv[9], &current) == QUORUMKIT_RAFT_PEER_OK);
 
@@ -197,19 +220,19 @@ int main(int argc, char** argv) {
     }
   }
 
-  while (registry.count < (reopen ? 3 : 2)) {
+  while (registry.count < (reopen || transfer ? 3 : 2)) {
     Step(&registry);
   }
 
   puts(registry.edits);
 
   if (!reopen) {
-    while (access(leader ? argv[1] : argv[5], F_OK) == 0) {
+    while (access(leader && !transfer ? argv[1] : argv[5], F_OK) == 0) {
       Step(&registry);
     }
     assert(errno == ENOENT);
 
-    if (leader) {
+    if (leader && !transfer) {
       Change(&registry, "edcb", false);
       Membership(&registry);
     }
