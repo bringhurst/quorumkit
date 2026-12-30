@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "image.hpp"
 #include "profile.hpp"
 #include "proto_file.hpp"
 #include "quorumkit/braft/hard_state.hpp"
@@ -71,10 +72,11 @@ void Store::Lock(const std::string& path, bool create) {
   CheckDriver(files::PrepareStorage(options_, paths, locks_));
 }
 
-Store::Store(const std::string& path, bool create, ReplicaConfig& config) {
+Store::Store(const std::string& path, bool create, ReplicaConfig& config, std::string format)
+    : format_(std::move(format)) {
   // Reject an unusable identity before creating the peer's directory.
   if (!ValidName(config.group_id) || !ValidName(config.local_peer) || !ValidRoster(config.initial_voters.peers) ||
-      !config.initial_voters.old_peers.empty()) {
+      !config.initial_voters.old_peers.empty() || (!format_.empty() && !ValidName(format_))) {
     throw InvalidPacket();
   }
 
@@ -137,8 +139,11 @@ bool Store::Retire(const std::string& path, const std::string& local, const Memb
 
     // A published snapshot can lead the log after a crash during install.
     const auto image = store.Image();
-    if (!image.empty() && current.configuration_index < Reader{image}.Position().index) {
-      return false;
+    if (!image.empty()) {
+      const auto saved = ReadImage(image);
+      if (saved.group != current.group || current.configuration_index < saved.snapshot.position.index) {
+        return false;
+      }
     }
 
     std::filesystem::rename(root / kActive, root / kRetired);

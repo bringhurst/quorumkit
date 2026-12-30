@@ -291,6 +291,7 @@ class Peer(Session):
         *,
         apply: Callable[[Entry], None],
         restore: Callable[[Entry], None] | None = None,
+        snapshot_format: str | None = None,
         bootstrap: Sequence[str] | None = None,
         join_as_learner: bool = False,
         clock_ms: Callable[[], int] = _now,
@@ -317,6 +318,14 @@ class Peer(Session):
             self._voters = tuple(_name(voter) for voter in bootstrap)
 
         self._apply = apply
+        if (restore is None) != (snapshot_format is None):
+            raise ValueError(
+                "Pass a snapshot format and restore callback together"
+            )
+
+        self._snapshot_format = (
+            None if snapshot_format is None else _name(snapshot_format)
+        )
         self._restore = restore
         self._clock = clock_ms
         self._outgoing: list[Request] = []
@@ -343,22 +352,25 @@ class Peer(Session):
 
     def __enter__(self) -> Self:
         with self._opening():
-            args = (self._group, self._local, self._directory)
-            now = uint64(self._clock())
-            if self._learner:
-                status = self._lib.quorumkit_raft_peer_join_as_learner(
-                    *args, now, self._handle
-                )
-            elif self._voters is None:
-                status = self._lib.quorumkit_raft_peer_reopen(
-                    *args, now, self._handle
-                )
-            else:
+            start = native.JOIN_AS_LEARNER if self._learner else native.REOPEN
+            voters = native.Names()
+            if self._voters is not None:
+                start = native.BOOTSTRAP
                 count = len(self._voters)
                 names = (ctypes.c_char_p * count)(*self._voters)
-                status = self._lib.quorumkit_raft_peer_create(
-                    *args, names, count, now, self._handle
-                )
+                voters = native.Names(names, count)
+
+            options = native.Options(
+                self._group,
+                self._local,
+                self._directory,
+                start,
+                voters,
+                self._snapshot_format,
+            )
+            status = self._lib.quorumkit_raft_peer_open(
+                options, uint64(self._clock()), self._handle
+            )
 
             if status == native.INVALID:
                 raise ValueError("Invalid Raft group or voter list")

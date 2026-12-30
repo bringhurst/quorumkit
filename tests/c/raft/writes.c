@@ -30,11 +30,13 @@ static quorumkit_raft_peer_view Inspect(Peer* peer) {
 static Peer* Elect(bool reopen, uint64_t* now) {
   Peer* peer;
   const char* voters[] = {"a"};
-  if (reopen) {
-    assert(quorumkit_raft_peer_reopen("fees", "a", "disk", 0, &peer) == QUORUMKIT_RAFT_PEER_OK);
-  } else {
-    assert(quorumkit_raft_peer_create("fees", "a", "disk", voters, 1, 0, &peer) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_peer_options options = {
+      .group = "fees", .local = "a", .directory = "disk", .start = QUORUMKIT_RAFT_REOPEN};
+  if (!reopen) {
+    options.start = QUORUMKIT_RAFT_BOOTSTRAP;
+    options.voters = (quorumkit_raft_peer_names){voters, 1};
   }
+  assert(quorumkit_raft_peer_open(&options, 0, &peer) == QUORUMKIT_RAFT_PEER_OK);
 
   *now = Inspect(peer).deadline_ms;
   assert(quorumkit_raft_peer_tick(peer, *now) == QUORUMKIT_RAFT_PEER_OK);
@@ -170,7 +172,8 @@ static void Race(void) {
   uint64_t now;
   Peer* a;
   const char* voters[] = {"a"};
-  assert(quorumkit_raft_peer_create("fees", "a", "race", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  const quorumkit_raft_peer_options options = {"fees", "a", "race", QUORUMKIT_RAFT_BOOTSTRAP, {voters, 1}, NULL};
+  assert(quorumkit_raft_peer_open(&options, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
 
