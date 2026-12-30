@@ -7,6 +7,7 @@
 #include "quorumkit/raft/peer.h"
 
 #include <assert.h>
+#include <fcntl.h>
 #include <ftw.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -359,16 +360,18 @@ static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
   // B lost power partway through the next record. Retirement must leave
   // that evidence alone, even when the leader sends a stale view.
   const char* segment = "learner/quorumkit/log/log_inprogress_00000000000000000001";
-  FILE* tail = fopen(segment, "ab");
-  assert(tail && fputc(42, tail) == 42 && fclose(tail) == 0);
+  const int tail = open(segment, O_RDWR | O_APPEND | O_NOFOLLOW);
+  const uint8_t byte = 42;
+  assert(tail >= 0 && write(tail, &byte, 1) == 1);
+
   struct stat torn, checked;
-  assert(stat(segment, &torn) == 0);
+  assert(fstat(tail, &torn) == 0);
 
   // An old list can omit B too. The joint entry is already on B's disk.
   Membership old = current;
   old.configuration_index = 1;
   assert(quorumkit_raft_peer_retire("b", "learner", &old) == QUORUMKIT_RAFT_PEER_STALE);
-  assert(stat(segment, &checked) == 0 && checked.st_size == torn.st_size);
+  assert(fstat(tail, &checked) == 0 && checked.st_size == torn.st_size);
 
   old = current;
   old.old_voters = (quorumkit_raft_peer_names){voters, 2};
@@ -386,32 +389,41 @@ static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
   // successful retirement and check that the last byte survives.
   assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_OK);
   quorumkit_raft_peer_close(b);
-  assert(stat(segment, &checked) == 0 && checked.st_size == torn.st_size - 1);
-  tail = fopen(segment, "ab");
-  assert(tail && fputc(42, tail) == 42 && fclose(tail) == 0);
+  assert(fstat(tail, &checked) == 0 && checked.st_size == torn.st_size - 1);
+  assert(write(tail, &byte, 1) == 1);
 
   // Lose the first reply and retry. Reopening and bootstrapping both fail.
   const char* active = "learner/quorumkit/identity.v1";
   const char* retired = "learner/quorumkit/retired.v1";
-  struct stat before, after;
-  assert(stat(active, &before) == 0);
+  const int identity = open(active, O_RDONLY | O_NOFOLLOW);
+  assert(identity >= 0);
   assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_OK);
-  assert(stat(retired, &after) == 0 && before.st_ino == after.st_ino && access(active, F_OK) != 0);
+
+  // Keep the original segment open through recovery and retirement.
+  // Check both its last byte and the file that still has its name.
+  uint8_t last;
+  assert(pread(tail, &last, 1, torn.st_size - 1) == 1 && last == byte);
   assert(stat(segment, &checked) == 0 && checked.st_size == torn.st_size);
-  tail = fopen(segment, "rb");
-  assert(tail && fseek(tail, -1, SEEK_END) == 0 && fgetc(tail) == 42 && fclose(tail) == 0);
+  assert(checked.st_dev == torn.st_dev && checked.st_ino == torn.st_ino);
+  assert(close(tail) == 0);
 
   b = NULL;
   assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(quorumkit_raft_peer_join_as_learner("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(quorumkit_raft_peer_create("book", "b", "learner", voters, 2, now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
 
-  // Restoring one old file cannot undo the retirement.
+  // link fails if the old name still exists. Restoring that name for
+  // the same identity cannot undo the retirement.
   assert(link(retired, active) == 0);
+  struct stat before, after;
+  assert(fstat(identity, &before) == 0 && stat(active, &after) == 0);
+  assert(before.st_dev == after.st_dev && before.st_ino == after.st_ino);
+  assert(close(identity) == 0);
+
   assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
-  assert(!b && unlink(active) == 0);
+  assert(!b);
 }
 
 // Alice and Bob each ask to add B. Bob reaches the owner just as Alice's
