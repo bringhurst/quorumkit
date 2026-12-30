@@ -1,4 +1,4 @@
-import QuorumKit.SegmentedLog.History.Append
+import QuorumKit.SegmentedLog.History.Callbacks
 
 /-!
 # Did the archive apply Alice's correction before it lost power?
@@ -142,4 +142,75 @@ private def ops : List Event :=
 #guard (run (stopped ++ ops.take 6 ++ [.publish])).isNone
 #guard (run (stopped ++ ops ++ [.file .fail, .publish])).isNone
 
+namespace Late
+open QuorumKit.SegmentedLog.Callbacks
+
+-- Both opens start a save with sequence 1. The worker must check the
+-- incarnation before using that number. Otherwise the old completion
+-- could make the new command durable before its disk write finishes.
+private def opened : Worker := ⟨disk, initial, ⟨1, 0⟩, .idle⟩
+private def saving : Worker := ⟨disk, initial, ⟨2, 1⟩, .save command⟩
+private def waiting : Worker := ⟨saved, initial, ⟨2, 2⟩, .apply⟩
+private def applied : Worker := ⟨saved, corrected, ⟨2, 3⟩, .idle⟩
+private def old : Input := .callback ⟨1, 1⟩ .synced
+private def synced : Input := .callback ⟨2, 1⟩ .synced
+private def apply : Input := .callback ⟨2, 2⟩ .apply
+private def packets : List Input := [.packet command, .restart false, .packet command, old]
+
+private theorem retrySave : Dispatch 7 opened packets saving [.deliver command, .restart false, .deliver command] := by
+  let writing : Worker := ⟨disk, initial, ⟨1, 1⟩, .save command⟩
+  let again : Worker := ⟨disk, initial, ⟨2, 0⟩, .idle⟩
+  exact .step (t := writing) ⟨_, chosen⟩ rfl
+    (.step (t := again) trivial (by decide +revert)
+      (.step (t := saving) ⟨_, chosen⟩ rfl (.step trivial rfl .done)))
+
+-- The second sync callback is a duplicate. The disk advanced once.
+-- The application gets its command from the last slot on that disk.
+private theorem finishSave : Dispatch 7 saving [synced, synced, apply] applied [.saved, .apply] := by
+  exact .step (t := waiting) trivial rfl
+    (.step (t := waiting) trivial rfl (.step trivial (by decide) .done))
+
+example : ∃ after, Represents applied after ∧ Execution 7 ⟨disk, initial, .writing command⟩ [.saved, .apply] after :=
+  finishSave.project (.save ⟨_, chosen⟩)
+
+example : ∃ after, Represents saving after ∧ Execution 7 start [.deliver command, .restart false, .deliver command] after :=
+  retrySave.project .idle
+
+-- When the worker restarts between sync and application, recovery
+-- applies the saved frame. The delayed application cannot charge it again.
+private def reopen : Worker := ⟨saved, corrected, ⟨3, 0⟩, .idle⟩
+#guard packets.foldlM (Worker.step 7) opened == some saving
+#guard (saving.step 7 (.callback ⟨2, 1⟩ .apply)).isNone
+#guard (waiting.step 7 .snapshot).isNone
+#guard [synced, Input.restart true, apply].foldlM (Worker.step 7) saving == some reopen
+
+example : (History.view reopen.state.book).lookup 42 change.value = some ⟨7, 1⟩ := by
+  have reopened : Dispatch 7 applied [.restart true, apply] reopen [.restart true] :=
+    .step (t := reopen) trivial (by decide) (.step trivial rfl .done)
+  have stable : Aligned 7 finish := (cut.project aligned).1
+  have frame : initial.book.commit writer 1 = some (applied.state.book, change) := by decide
+  have promise := reopened.guarantee (replica := finish) .idle stable frame
+  exact (promise.retry _ _).mpr ⟨rfl, rfl⟩
+
+-- Ticket 4 belongs to the payload write. A duplicate cannot stand in
+-- for the sync at 5. Ticket 10 belongs to the directory sync after the
+-- rename. No earlier callback can authorize prefix truncation.
+private def copy : List Input := [.snapshot, .callback ⟨2, 4⟩ (.file (.write 68)),
+  .callback ⟨2, 4⟩ (.file (.write 68)), .callback ⟨2, 5⟩ (.file .syncData),
+  .callback ⟨2, 6⟩ (.file .syncDirectory), .callback ⟨2, 7⟩ (.file .writeManifest),
+  .callback ⟨2, 8⟩ (.file .syncManifest), .callback ⟨2, 9⟩ (.file .rename)]
+
+private def publish : List Input := [.callback ⟨2, 10⟩ (.file .syncDirectory),
+  .callback ⟨2, 11⟩ (.file (.truncate 2)), .callback ⟨2, 12⟩ .publish]
+
+#guard ((copy ++ [Input.callback ⟨2, 10⟩ .publish]).foldlM (Worker.step 7) applied).isNone
+#guard ((copy ++ [Input.callback ⟨2, 10⟩ (.file (.truncate 1))]).foldlM (Worker.step 7) applied).isNone
+#guard (List.range (copy.length + publish.length + 1)).all fun n => [false, true].all fun switched =>
+  let cut := (copy ++ publish).take n ++ [.restart switched, .snapshot, synced]
+  match cut.foldlM (Worker.step 7) applied with
+  | none => false
+  | some worker => worker.state == corrected && worker.ticket == ⟨3, 1⟩ &&
+    (worker.disk.log.isEmpty == (n ≥ copy.length + 2))
+
+end Late
 end HistoryTests.PartitionHost

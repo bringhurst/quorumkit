@@ -4,6 +4,7 @@ import QuorumKit.SegmentedLog.History.AppendProgress
 import QuorumKit.SegmentedLog.History.AppendResults
 import QuorumKit.SegmentedLog.History.Availability
 import QuorumKit.SegmentedLog.History.Batch
+import QuorumKit.SegmentedLog.History.Callbacks
 import QuorumKit.SegmentedLog.History.Directory
 import QuorumKit.SegmentedLog.History.Host
 import QuorumKit.SegmentedLog.History.Inventory
