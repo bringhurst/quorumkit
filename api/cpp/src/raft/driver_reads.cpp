@@ -56,7 +56,8 @@ std::error_code Driver::ReadAppliedData(uint64_t index, std::optional<AppliedDat
 std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier) {
   barrier = {};
   LogPosition position;
-  if (auto ec = AppendProposal(now, expected_term, EntryKind::kNoOp, {}, position, {})) {
+  const Proposal barrier_entry{expected_term, {}};
+  if (auto ec = AppendProposals(now, EntryKind::kNoOp, {&barrier_entry, 1}, position, {})) {
     return ec;
   }
 

@@ -39,30 +39,65 @@ bool WithinAppendLimits(std::span<const LogEntryView> entries, const DriverOptio
 
 std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_view payload, LogPosition& position,
                                const Appended& appended) {
-  return AppendProposal(now, expected_term, EntryKind::kData, payload, position, appended);
+  const Proposal proposal{expected_term, payload};
+  return SubmitBatch(now, {&proposal, 1}, position, appended);
 }
 
-std::error_code Driver::AppendProposal(TimeMs now, uint64_t expected_term, EntryKind kind, std::string_view payload,
-                                       LogPosition& position, const Appended& appended) {
+std::error_code Driver::SubmitBatch(TimeMs now, std::span<const Proposal> proposals, LogPosition& last,
+                                    const Appended& appended) {
+  return AppendProposals(now, EntryKind::kData, proposals, last, appended);
+}
+
+std::error_code Driver::AppendProposals(TimeMs now, EntryKind kind, std::span<const Proposal> proposals,
+                                        LogPosition& last, const Appended& appended) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
   }
 
-  if (auto ec = CheckLeader(expected_term, before)) {
-    return ec;
+  if (proposals.empty()) {
+    return std::make_error_code(std::errc::invalid_argument);
   }
 
-  if (payload.size() > options_.max_bytes_per_append) {
+  if (proposals.size() > options_.max_entries_per_append) {
     return std::make_error_code(std::errc::message_size);
   }
 
-  const auto ec = replica_->AppendLocal(kind, payload, position);
+  // A queued write may belong to an earlier term even if the front of
+  // the queue is current. Check every caller before assigning any index.
+  auto remaining = options_.max_bytes_per_append;
+  for (const auto& proposal : proposals) {
+    if (auto ec = CheckLeader(proposal.expected_term, before)) {
+      return ec;
+    }
 
-  // A single voter can apply this entry in EndEvent. Give the host the
-  // index first so it can match the apply callback to the proposal.
+    if (proposal.payload.size() > remaining) {
+      return std::make_error_code(std::errc::message_size);
+    }
+
+    remaining -= proposal.payload.size();
+  }
+
+  // A single write or read barrier needs no vector of entry views.
+  std::error_code ec;
+  if (proposals.size() == 1) {
+    ec = replica_->AppendLocal(kind, proposals.front().payload, last);
+  } else {
+    std::vector<LogEntryView> entries;
+    entries.reserve(proposals.size());
+    for (const auto& proposal : proposals) {
+      entries.push_back({.term = before.hard_state.term, .kind = kind, .data = proposal.payload});
+    }
+
+    ec = replica_->AppendLocal(entries, last);
+  }
+
+  // A single voter can apply the entire batch in EndEvent. Register all
+  // local positions before the first application callback runs.
   if (!ec && appended) {
-    appended(position);
+    for (uint64_t i = 1; i <= proposals.size(); ++i) {
+      appended({.term = before.hard_state.term, .index = before.last_log.index + i});
+    }
   }
 
   if (auto result = EndEvent(before, ec)) {

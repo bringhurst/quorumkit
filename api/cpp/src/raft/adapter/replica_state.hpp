@@ -46,6 +46,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code GetStatus(Status& status) const;
   [[nodiscard]] std::error_code BeginPreCampaign(Status& status);
   [[nodiscard]] std::error_code AppendLocal(EntryKind kind, std::string_view payload, LogPosition& position);
+  [[nodiscard]] std::error_code AppendLocal(std::span<LogEntryView> entries, LogPosition& last);
   [[nodiscard]] MembershipView LocalChangeGuard() const;
   [[nodiscard]] std::error_code ChangeVoters(const MembershipView& expected, bool transferring,
                                              std::vector<std::string> peers, std::size_t max_bytes,
@@ -205,7 +206,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code CheckCommit(Status leader);
   [[nodiscard]] std::error_code AdvanceCommit(Status leader);
   [[nodiscard]] std::error_code AppendConfiguration(Status& leader, std::span<const uint64_t> new_voters);
-  [[nodiscard]] std::error_code WriteLocal(uint64_t previous, LogEntryView entry);
+  [[nodiscard]] std::error_code WriteLocal(uint64_t previous, std::span<const LogEntryView> entries);
 
   ReplicaOptions options_;
   TermVote durable_;

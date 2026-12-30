@@ -228,6 +228,11 @@ class Driver final {
   using Apply = std::function<std::error_code(uint64_t index, LogEntry entry)>;
   using Appended = std::function<void(LogPosition)>;
 
+  struct Proposal {
+    uint64_t expected_term;
+    std::string_view payload;
+  };
+
   [[nodiscard]] static std::unique_ptr<Driver> Open(ReplicaConfig replica, DriverOptions options,
                                                     std::unique_ptr<Storage> storage, const Startup& startup,
                                                     TimeMs now, Apply apply, std::error_code& ec);
@@ -290,6 +295,19 @@ class Driver final {
   // A term match fences proposals across elections.
   [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
                                        LogPosition& position, const Appended& appended = {});
+
+  // Pass the writes already waiting in the host queue. The driver borrows
+  // their bytes until return. An empty batch, a stale term or a batch over
+  // either append limit fails before the first write. Send a lone write
+  // right away. The driver never waits for a second one.
+  //
+  // After the whole save, set last and call appended once per position in
+  // order before any Apply. A failed save stops the driver without either
+  // notification. Recovery may find a prefix of the batch on disk. Each
+  // entry commits separately. Report success only after it applies.
+  [[nodiscard]] std::error_code SubmitBatch(TimeMs now, std::span<const Proposal> proposals, LogPosition& last,
+                                            const Appended& appended = {});
+
   // Append a no-op after the read arrives. Keep the barrier with the request.
   [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, ReadBarrier& barrier);
   // The barrier belongs to the driver that appended it. A pending barrier
@@ -370,9 +388,8 @@ class Driver final {
   [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
   [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
   [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
-  [[nodiscard]] std::error_code AppendProposal(TimeMs now, uint64_t expected_term, EntryKind kind,
-                                               std::string_view payload, LogPosition& position,
-                                               const Appended& appended);
+  [[nodiscard]] std::error_code AppendProposals(TimeMs now, EntryKind kind, std::span<const Proposal> proposals,
+                                                LogPosition& last, const Appended& appended);
   [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
   [[nodiscard]] std::error_code QueueAppends();
   [[nodiscard]] std::error_code QueueSnapshot(std::string_view peer);
