@@ -243,6 +243,34 @@ the encoded records read again for application. Both durations are in
 microseconds. Elapsed time ends when the driver returns the position of
 Alice's new correction after applying it.
 
+With 32,768 short commands, the scan spent most of its time in `pread`.
+It used to read a header and a payload for every term. Reading in 64 KiB
+windows cut the median `IndexLog` time from 27.1 ms (25.4 to 35.4) to
+5.7 ms (4.9 to 9.5). The scan still checks all 2,883,584 bytes. It frees
+the window before opening the next segment.
+
+During replay, 812 samples in `ApplyCommitted` landed in `openat`.
+The voter opened the same file for every record. Keep one descriptor
+for consecutive reads. Check the file name against its device and inode
+and verify the checksums on each read. Close it at the end of the segment
+or before changing the log.
+
+Here is the time to Alice's first reply in ms. Each cell gives the median
+and range of seven runs on an M3 with APFS, Apple Clang 21, Lean 4.36.0
+and Release flags `-O3 -DNDEBUG`. The middle column of times changes
+only the scan. The last one also reuses the file.
+
+| Commands | Bytes each | Original | Read ahead | Read ahead and reuse |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 64 | 23.9 (22.8 to 25.9) | 23.9 (22.2 to 34.2) | 14.9 (13.9 to 19.1) |
+| 32,768 | 64 | 382.7 (374.3 to 412.8) | 356.7 (349.7 to 413.5) | 72.1 (68.7 to 76.1) |
+| 1,024 | 4,096 | 44.2 (42.2 to 48.1) | 42.9 (41.5 to 50.8) | 33.3 (32.0 to 39.0) |
+
+For the long log, median CPU time fell from 367.6 ms to 58.4 ms. The
+front desk read the same 2,883,584 bytes again for application. With
+4 KiB commands, the ranges for the first two versions overlap. The
+largest saving came from opening fewer files during replay.
+
 ### Which readers can share a quorum round?
 
 The front desk has applied Alice's correction to file 1042. Now 64
