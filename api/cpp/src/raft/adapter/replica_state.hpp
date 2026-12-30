@@ -203,6 +203,8 @@ class ReplicaState final {
   void PruneReplicationPeers();
   [[nodiscard]] std::error_code CheckChange(const MembershipView& expected, bool transferring) const;
   [[nodiscard]] uint64_t LearnerBarrier(uint64_t tip) const;
+  [[nodiscard]] std::error_code ReadBatch(uint64_t next, uint64_t last, AppendLimits limits,
+                                          std::optional<uint64_t> read_only_from, std::vector<LogEntry>& records);
   [[nodiscard]] std::error_code CheckCommit(Status leader);
   [[nodiscard]] std::error_code AdvanceCommit(Status leader);
   [[nodiscard]] std::error_code AppendConfiguration(Status& leader, std::span<const uint64_t> new_voters);
