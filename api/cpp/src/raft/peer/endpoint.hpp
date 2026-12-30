@@ -49,6 +49,9 @@ class Endpoint final {
   const Candidate* Pending() const { return candidate_ ? &*candidate_ : nullptr; }
   std::string Prepared(TimeMs now, uint64_t ticket);
   std::error_code SaveSnapshot(TimeMs now, std::string_view data);
+  // The owner drains application work before export. No image means
+  // the current published cut has yet to reach the requested index.
+  std::optional<Generation> PinSnapshot(uint64_t minimum_index);
   std::vector<Update> TakeUpdates();
   std::vector<Call> TakeRequests();
 

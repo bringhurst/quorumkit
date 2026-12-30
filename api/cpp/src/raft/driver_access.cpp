@@ -12,6 +12,18 @@ std::error_code DriverAccess::GetStatus(const Driver& driver, Status& status) { 
 
 MembershipView DriverAccess::LocalChangeGuard(const Driver& driver) { return driver.replica_->LocalChangeGuard(); }
 
+std::error_code DriverAccess::Published(const Driver& driver, SnapshotMetadata& image) {
+  Status status;
+  if (auto ec = driver.GetStatus(status)) {
+    return ec;
+  }
+
+  // A later promotion can change both live lists. The image must still
+  // describe the voters at its own last included entry.
+  image = {driver.replica_->SnapshotPosition(), driver.replica_->SnapshotVoters()};
+  return {};
+}
+
 bool DriverAccess::ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now) {
   Status status;
   return !driver.GetStatus(status) && driver.ExpectsReply(token, now, status);

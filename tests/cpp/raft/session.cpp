@@ -6,8 +6,9 @@
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 
-#include "store.hpp"
+#include "endpoint.hpp"
 
 namespace quorumkit::raft::peer {
 namespace {
@@ -71,6 +72,63 @@ void TwoImages(const fs::path& path) {
   assert(latest->view.state == "9/41:7/42:9" && latest->view.snapshot.position.index == 3);
 }
 
+void Export(const fs::path& path) {
+  const auto image = path / "quorumkit" / "image";
+  std::optional<Generation> first;
+  std::optional<Generation> second;
+  {
+    Endpoint a({"fees", "a", {{"a"}, {}}}, {}, path, true, "book/1", 0);
+    assert(!a.PinSnapshot(0));
+    const auto now = a.driver().NextDeadline().value();
+    assert(!a.driver().Tick(now));
+    ReplicaView view;
+    assert(!a.driver().GetView(view) && view.leader_ready);
+
+    LogPosition fee;
+    assert(!a.driver().Submit(now, view.term, "41:7", fee));
+    assert(a.TakeUpdates().at(0).data == "41:7");
+    assert(!a.SaveSnapshot(now, "7/41:7"));
+    first = a.PinSnapshot(fee.index);
+    assert(first && first->view.snapshot.position.index == 2 && !a.PinSnapshot(3));
+
+    assert(!a.driver().Submit(now, view.term, "42:2", fee));
+    try {
+      (void)a.PinSnapshot(2);
+      assert(false);
+    } catch (const std::logic_error&) {
+      assert(a.TakeUpdates().at(0).data == "42:2");
+    }
+    assert(!a.PinSnapshot(3));
+    assert(!a.SaveSnapshot(now, "9/41:7/42:9"));
+    second = a.PinSnapshot(2);
+    assert(second && second->view.snapshot.position.index == 3);
+
+    // Substitute a complete record with a good checksum. Check the cut
+    // and each half of the roster against the open driver independently.
+    const auto refuse = [&](const std::string& bytes) {
+      Writer file;
+      file.Bytes(bytes);
+      std::ofstream out(image, std::ios::binary);
+      out.write(file.data.data(), file.data.size());
+      out.close();
+      assert(out);
+      try {
+        (void)a.PinSnapshot(2);
+        assert(false);
+      } catch (const InvalidPacket&) {
+        assert(std::filesystem::file_size(image) == file.data.size());
+      }
+    };
+    refuse(*first->record);
+    for (const auto& voters : {VoterConfiguration{{"b"}, {}}, VoterConfiguration{{"a"}, {"b"}}}) {
+      refuse(WriteImage("fees", "book/1", {fee, voters}, second->view.state));
+    }
+  }
+
+  assert(first->view.state == "7/41:7");
+  assert(second->view.state == "9/41:7/42:9");
+}
+
 void Reopen(const fs::path& path) {
   ReplicaConfig config{"fees", "a", {}};
   auto session = Store::Open(path, false, config, "book/1");
@@ -98,5 +156,6 @@ int main(int argc, char** argv) {
   assert(mkdtemp(path.data()));
   TwoImages(path);
   Reopen(path);
+  Export(std::filesystem::path(path) / "export");
   std::filesystem::remove_all(path);
 }

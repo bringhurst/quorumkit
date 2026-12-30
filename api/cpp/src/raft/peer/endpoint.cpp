@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "../../instance.hpp"
+#include "driver_access.hpp"
 #include "image.hpp"
 #include "profile.hpp"
 #include "transport.hpp"
@@ -120,6 +121,26 @@ std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
     const auto image = WriteImage(config_.group_id, store_->Format(), metadata, data);
     return SnapshotPublication{.error = store_->Publish(image), .published = true};
   });
+}
+
+std::optional<Generation> Endpoint::PinSnapshot(uint64_t minimum_index) {
+  if (!updates_.empty()) {
+    throw std::logic_error("Finish applying Raft updates before export");
+  }
+
+  SnapshotMetadata expected;
+  CheckDriver(detail::DriverAccess::Published(driver(), expected));
+  if (expected.position.index == 0 || expected.position.index < minimum_index) {
+    return std::nullopt;
+  }
+
+  // A missing current image is a disk failure. Never substitute another
+  // generation even if its checksum, group and application format match.
+  auto image = store_->Pin();
+  if (!image || !Matches(image->view.snapshot, expected)) {
+    throw InvalidPacket();
+  }
+  return image;
 }
 
 std::vector<Update> Endpoint::TakeUpdates() { return std::exchange(updates_, {}); }

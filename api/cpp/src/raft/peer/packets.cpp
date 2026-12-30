@@ -9,11 +9,6 @@ namespace {
 
 namespace wire = braft::detail;
 
-bool Matches(const SnapshotMetadata& left, const SnapshotMetadata& right) {
-  return left.position.term == right.position.term && left.position.index == right.position.index &&
-         left.voters.peers == right.voters.peers && left.voters.old_peers == right.voters.old_peers;
-}
-
 // Send the whole image in one call. The driver decides whether
 // to accept the image and when to publish, compact and load it.
 std::optional<protocol::SnapshotResponse> Offer(Driver& driver, TimeMs now, const protocol::Route& route, Reader input,
