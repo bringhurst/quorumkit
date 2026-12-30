@@ -118,6 +118,31 @@ We tried keeping the match vector in each replica and clearing it before
 The driver keeps the vector local so a large voter list leaves no buffer
 behind after a change.
 
+### How long does Alice wait for the last correction?
+
+Run the [disk benchmark](raft_disk.cpp) from the checkout root with
+Google Benchmark and the [braft build dependencies](../compat/braft/docs/index.md).
+Use a temporary directory on the disk you want to measure.
+
+```sh
+cmake -S . -B build-perf -DCMAKE_BUILD_TYPE=Release \
+  -DQUORUMKIT_BUILD_BENCHMARKS=ON -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
+cmake --build build-perf --target raft_disk --parallel 4
+./build-perf/benchmarks/raft_disk --benchmark_repetitions=7
+```
+
+The front desk is the only voter. It writes the opening barrier before
+starting the clock. Each run sends 16 bursts of one or 32 corrections.
+Each command takes 64 bytes. All writes fit in the first segment. The
+voter uses the braft disk format and syncs each write before application.
+There are no network calls. The virtual clock stays at 1,000 ms.
+
+Time covers one burst through the last return from the driver. CPU
+covers the same loop. `items_per_second` counts applied corrections.
+The latency counters give the 50th, 95th and 99th percentiles in
+microseconds from arrival to application. All corrections in a burst
+arrive together. Alice waits behind every earlier write in the queue.
+
 ### Which readers can share a quorum round?
 
 The front desk has applied Alice's correction to file 1042. Now 64

@@ -7,6 +7,12 @@ target_include_directories(paxos_disk PRIVATE ../api/cpp/src/paxos)
 target_compile_options(paxos_disk PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(paxos_disk PRIVATE journal_io quorumkit_record_io)
 
+# Keep real disk syncs out of the in-memory benchmark suite.
+if(QUORUMKIT_BUILD_BRAFT_COMPAT)
+  add_executable(raft_disk raft_disk.cpp)
+  target_link_libraries(raft_disk PRIVATE QuorumKit::Braft benchmark::benchmark_main)
+endif()
+
 add_executable(quorumkit_benchmarks
   abd.cpp
   native.cpp
