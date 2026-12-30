@@ -55,6 +55,48 @@ void Handoff(uint64_t seed) {
   Expect<std::invalid_argument>([&] { (void)archive.ReadWithQuorum(next); });
 }
 
+void Snapshot() {
+  using Fees = quorumkit::raft::Simulation<int, int>;
+  const auto collect = [](int& total, std::string_view fee) { return total += std::stoi(std::string(fee)); };
+  unsigned restores = 0;
+  Fees book(0, collect, 3, 42,
+            {[](int total) { return std::to_string(total); },
+             [&](std::string_view bytes) {
+               ++restores;
+               return std::stoi(std::string(bytes));
+             }});
+  const auto leader = book.WaitForLeader();
+  const auto offline = book.GetVoter((leader.id + 1) % 3);
+  book.Crash(offline);
+  const auto first = book.Submit(leader, "7");
+  book.SaveSnapshot(leader);
+  Expect<std::invalid_argument>([&] { book.SaveSnapshot(leader); });
+  const auto second = book.Submit(leader, "2");
+
+  const auto back = book.Restart(offline);
+  assert(book.ReadAtLeast(back, second.position) == 9 && restores == 1);
+  book.Crash(back);
+  const auto reopened = book.Restart(back);
+  Expect<std::invalid_argument>([&] { book.SaveSnapshot(back); });
+  assert(book.ReadAtLeast(reopened, first.position) == 7 && restores == 2);
+  assert(book.ReadAtLeast(reopened, second.position) == 9);
+  book.SaveSnapshot(reopened);
+  book.Crash(reopened);
+  assert(book.ReadAtLeast(book.Restart(reopened), first.position) == 9 && restores == 3);
+}
+
+void RejectImage() {
+  Group registry("Dave", Correct, 1, 42,
+                 {[](const std::string& name) { return name; },
+                  [](std::string_view) -> std::string { throw std::domain_error("Cannot load the sign"); }});
+  const auto leader = registry.WaitForLeader();
+  (void)registry.Submit(leader, "Steve");
+  registry.SaveSnapshot(leader);
+  registry.Crash(leader);
+  Expect<std::domain_error>([&] { (void)registry.Restart(leader); });
+  Expect<std::logic_error>([&] { (void)registry.WaitForLeader(); });
+}
+
 void LateReply() {
   Group registry("Dave", Correct);
   Expect<Group::TimedOut>([&] { (void)registry.WaitForLeader(1ms); });
@@ -127,6 +169,8 @@ int main() {
     Handoff(seed);
   }
 
+  Snapshot();
+  RejectImage();
   LateReply();
   Reentry();
   ClockOwner();

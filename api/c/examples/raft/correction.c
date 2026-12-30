@@ -10,31 +10,33 @@ static int Rename(quorumkit_raft_simulation* registry) {
     return 1;
   }
 
-  quorumkit_raft_sim_command command;
-  if (quorumkit_raft_sim_next(registry, &command) != QUORUMKIT_RAFT_SIM_EMPTY) {
-    return 1;
-  }
-
   char sign[32] = "Dave";
   const uint8_t name[] = "Steve";
-  quorumkit_raft_sim_position change;
-  if (quorumkit_raft_sim_submit(registry, leader, name, sizeof(name) - 1, 10000, &change) != QUORUMKIT_RAFT_SIM_OK) {
+  quorumkit_raft_sim_result reply;
+  const quorumkit_raft_sim_status status =
+      quorumkit_raft_sim_submit(registry, leader, name, sizeof(name) - 1, 10000, &reply.position);
+  if (status != QUORUMKIT_RAFT_SIM_NEEDS_APPLY) {
     return 1;
   }
 
-  if (quorumkit_raft_sim_next(registry, &command) != QUORUMKIT_RAFT_SIM_OK || command.peer.id != leader.id ||
-      command.position.term != change.term || command.position.index != change.index ||
-      command.size != sizeof(name) - 1 || command.size >= sizeof(sign) || memcmp(command.data, name, command.size)) {
+  quorumkit_raft_sim_event command;
+  if (quorumkit_raft_sim_pending(registry, &command) != QUORUMKIT_RAFT_SIM_OK || !command.submitted ||
+      command.kind != QUORUMKIT_RAFT_SIM_APPLY || command.peer.id != leader.id || command.size != sizeof(name) - 1 ||
+      command.size >= sizeof(sign) || memcmp(command.data, name, command.size)) {
     return 1;
   }
 
-  // Copy the command before asking the simulator for another one.
+  // Finish ends the borrow of the command bytes.
   printf("Before: %s\n", sign);
   memcpy(sign, command.data, command.size);
   sign[command.size] = '\0';
-  printf("After: %s\n", sign);
+  if (quorumkit_raft_sim_finish(registry, command.ticket, &reply) != QUORUMKIT_RAFT_SIM_OK ||
+      command.position.term != reply.position.term || command.position.index != reply.position.index) {
+    return 1;
+  }
 
-  return quorumkit_raft_sim_next(registry, &command) == QUORUMKIT_RAFT_SIM_EMPTY ? 0 : 1;
+  printf("After: %s\n", sign);
+  return 0;
 }
 
 int main(void) {

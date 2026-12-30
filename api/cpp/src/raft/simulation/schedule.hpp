@@ -18,8 +18,10 @@ struct Image {
   std::string state;
 };
 
-struct Restore {
-  enum class Phase { kValidate, kActivate };
+// Which application callback just finished? Two installs can share a
+// position. Reopening a voter can even load the same image again.
+struct Update {
+  enum class Phase { kValidate, kActivate, kApply };
   struct Ticket {
     uint64_t group;
     size_t peer;
@@ -30,7 +32,9 @@ struct Restore {
   };
 
   Ticket ticket;
+  LogPosition position;
   std::shared_ptr<const Image> image;
+  std::string command;
 };
 
 // Can a packet outlive its sender? Leave requests and replies on the
@@ -50,12 +54,6 @@ struct Voter {
   const LogEntry* Command(LogPosition position) const;
 };
 
-struct Applied {
-  size_t peer;
-  LogPosition position;
-  std::string command;
-};
-
 // The scheduler owns time and delivery. The driver decides when to
 // campaign, commit and apply each entry (Raft, Figure 2).
 class Schedule {
@@ -65,24 +63,26 @@ class Schedule {
   void Crash(size_t peer);
   void Send(size_t peer);
 
-  // Private host boundary. Only a drained application can freeze state.
-  // A restore holds the clock until the owner finishes both callbacks.
+  // The host owns application state. Keep each event alive until the
+  // host finishes the callback or closes the group.
   std::error_code Save(size_t peer, std::string state);
-  const std::optional<Restore>& Pending() const { return restore_; }
-  bool Finish(Restore::Ticket ticket);
+  const Update* Pending() const { return updates_.empty() ? nullptr : &updates_.front(); }
+  bool Finish(Update::Ticket ticket);
 
   enum class Progress { kReady, kTimedOut, kNeedsHost };
 
-  // The caller keeps one deadline across every suspension. Polling a
-  // suspended call cannot advance time or send the suspended reply.
+  // Keep one deadline for the entire call. Resume any other events tied
+  // at this tick before testing the condition, even at the deadline.
   template <typename Predicate>
   Progress Until(TimeMs deadline, Predicate ready) {
-    while (!restore_) {
-      if (ready()) {
-        return Progress::kReady;
-      }
-      if (Now() >= deadline) {
-        return Progress::kTimedOut;
+    while (!Pending()) {
+      if (!dispatching_) {
+        if (ready()) {
+          return Progress::kReady;
+        }
+        if (Now() >= deadline) {
+          return Progress::kTimedOut;
+        }
       }
 
       Advance(deadline);
@@ -90,17 +90,11 @@ class Schedule {
     return Progress::kNeedsHost;
   }
 
-  template <typename Predicate>
-  bool Wait(TimeMs timeout, Predicate ready) {
-    if (Now() > UINT64_MAX - UINT32_MAX) {
+  TimeMs Deadline(TimeMs timeout) const {
+    if (Now() > UINT64_MAX - UINT32_MAX || timeout > UINT32_MAX) {
       throw std::overflow_error("Raft simulation clock exhausted");
     }
-
-    const auto progress = Until(Now() + timeout, ready);
-    if (progress == Progress::kNeedsHost) {
-      throw std::logic_error("Finish the pending restore before advancing the clock");
-    }
-    return progress == Progress::kReady;
+    return Now() + timeout;
   }
 
   // A simulated transport failure also occupies a queue slot. It has no packet.
@@ -111,7 +105,6 @@ class Schedule {
   uint64_t Group() const { return group_; }
   TimeMs Now() const { return network_.Now(); }
   std::vector<Voter> voters;
-  std::deque<Applied> applied;
 
  private:
   struct Flight {
@@ -122,11 +115,7 @@ class Schedule {
     std::shared_ptr<const Image> image{};
   };
 
-  struct Install {
-    uint64_t download;
-    Flight call;
-  };
-
+  Update::Ticket Ticket(size_t peer, Update::Phase phase) const;
   void Open(size_t peer);
   void Validate(size_t peer, std::shared_ptr<const Image> image);
   void ReceiveImage(size_t target, Flight flight);
@@ -137,8 +126,11 @@ class Schedule {
   Reply Receive(Driver& driver, const Request& request, RequestKind kind) const;
 
   const uint64_t group_ = NewInstance();
-  std::optional<Restore> restore_;
-  std::optional<Install> install_;
+  std::deque<Update> updates_;
+  std::optional<uint64_t> download_;
+  std::optional<Flight> response_;
+  bool dispatching_ = false;
+  size_t next_timer_ = 0;
   std::vector<std::string> names_;
   std::mt19937_64 elections_;
   quorumkit::simulation::Network<Flight> network_;

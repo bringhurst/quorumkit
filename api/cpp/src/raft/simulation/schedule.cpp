@@ -60,7 +60,7 @@ Schedule::Schedule(size_t count, uint64_t seed) : voters(count), elections_(seed
 
 std::error_code Schedule::Save(size_t peer, std::string state) {
   auto& voter = voters.at(peer);
-  if (restore_ || !applied.empty() || !voter.driver) {
+  if (Pending() || !voter.driver) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
@@ -74,20 +74,21 @@ std::error_code Schedule::Save(size_t peer, std::string state) {
 
 void Schedule::Crash(size_t peer) {
   voters.at(peer).driver.reset();
-  if (restore_ && restore_->ticket.peer == peer) {
-    restore_.reset();
-    if (auto install = std::exchange(install_, {})) {
-      // A crash can leave an image on disk. It never delivers the
-      // success waiting for this owner's activation callback.
-      install->call.reply.reset();
-      Return(std::move(install->call));
+  if (Pending() && Pending()->ticket.peer == peer) {
+    // Only one driver event can be waiting on the synchronous host.
+    // A crash cancels every callback and any reply from that event.
+    updates_.clear();
+    download_.reset();
+    if (auto call = std::exchange(response_, {})) {
+      call->reply.reset();
+      Return(std::move(*call));
     }
   }
 }
 
 void Schedule::Start(size_t peer) {
   auto& voter = voters.at(peer);
-  if (restore_ || voter.driver) {
+  if (Pending() || voter.driver) {
     throw std::logic_error("Raft owner still running");
   }
   if (voter.generation == UINT64_MAX) {
@@ -118,8 +119,8 @@ void Schedule::Open(size_t peer) {
     startup.prepare = [log = storage.get(), cut = image->metadata.position.index] {
       return log->FirstIndex() <= cut ? log->CompactPrefix(cut + 1) : std::error_code{};
     };
-    startup.load_snapshot = [this](const SnapshotMetadata&) {
-      restore_->ticket.phase = Restore::Phase::kActivate;
+    startup.load_snapshot = [this, peer](const SnapshotMetadata&) {
+      updates_.front().ticket = Ticket(peer, Update::Phase::kActivate);
       return std::error_code{};
     };
   }
@@ -129,7 +130,7 @@ void Schedule::Open(size_t peer) {
   auto apply = [this, peer](uint64_t index, LogEntry entry) -> std::error_code {
     if (entry.kind == EntryKind::kData) {
       try {
-        applied.push_back({peer, {entry.term, index}, std::move(entry.data)});
+        updates_.push_back({Ticket(peer, Update::Phase::kApply), {entry.term, index}, {}, std::move(entry.data)});
       } catch (...) {
         return std::make_error_code(std::errc::not_enough_memory);
       }
@@ -145,8 +146,9 @@ void Schedule::Open(size_t peer) {
 }
 
 void Schedule::Send(size_t peer) {
-  if (restore_ && restore_->ticket.peer == peer) {
-    throw std::logic_error("Finish the pending restore before sending requests");
+  // Finish releases the driver's requests after the last callback.
+  if (Pending()) {
+    return;
   }
 
   for (auto& outbound : voters[peer].driver->TakeRequests()) {
@@ -162,7 +164,11 @@ void Schedule::Return(Flight flight) {
   // outstanding request on the sender's driver.
   flight.request.reset();
   flight.image.reset();
-  network_.Send(std::move(flight));
+  if (Pending()) {
+    response_ = std::move(flight);
+  } else {
+    network_.Send(std::move(flight));
+  }
 }
 
 Reply Schedule::Receive(Driver& driver, const Request& request, RequestKind kind) const {
@@ -209,26 +215,33 @@ void Schedule::Deliver(Flight flight) {
 }
 
 void Schedule::Advance(TimeMs end) {
-  auto next = end;
-  for (const auto& voter : voters) {
-    if (voter.driver) {
-      next = std::min(next, voter.driver->NextDeadline().value_or(end));
+  if (!dispatching_) {
+    auto next = end;
+    for (const auto& voter : voters) {
+      if (voter.driver) {
+        next = std::min(next, voter.driver->NextDeadline().value_or(end));
+      }
     }
+
+    network_.Advance(next);
+    dispatching_ = true;
+    next_timer_ = 0;
   }
 
-  // Stop at the first packet or timer. Break ties by voter number,
-  // then deliver packets in send order, as in earlier single-group runs.
-  network_.Advance(next);
-  for (size_t peer = 0; peer < voters.size(); ++peer) {
+  // Break ties by voter number, then deliver packets in send order.
+  // Save our place before handing any callback to the application.
+  while (!Pending() && next_timer_ < voters.size()) {
+    const auto peer = next_timer_++;
     if (auto& driver = voters[peer].driver; driver && driver->NextDeadline().value_or(UINT64_MAX) <= Now()) {
       Check(driver->Tick(Now()));
       Send(peer);
     }
   }
 
-  while (!restore_ && network_.Ready()) {
+  while (!Pending() && network_.Ready()) {
     Deliver(network_.Take());
   }
+  dispatching_ = Pending() != nullptr;
 }
 
 }  // namespace quorumkit::raft::simulation

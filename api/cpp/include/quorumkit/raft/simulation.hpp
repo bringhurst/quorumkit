@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -33,6 +34,13 @@ class Simulation final {
     Result result;
   };
 
+  // Use the same codec at every voter. Decode into private state before
+  // the driver can publish an image or discard a prefix.
+  struct Snapshots {
+    std::function<std::string(const State&)> encode;
+    std::function<State(std::string_view)> decode;
+  };
+
   class NotLeader final : public std::runtime_error {
    public:
     NotLeader() : std::runtime_error("Wait for a ready Raft leader") {}
@@ -51,8 +59,11 @@ class Simulation final {
   // Use 1 to 64 voters. The same seed and calls repeat the schedule.
   // Apply borrows the command for one call. Keep the state and result
   // self-contained. Throwing from Apply stops the whole simulation.
-  Simulation(State initial, Apply apply, uint64_t voters = 3, uint64_t seed = 42)
-      : initial_(std::move(initial)), apply_(std::move(apply)) {
+  Simulation(State initial, Apply apply, uint64_t voters = 3, uint64_t seed = 42, Snapshots snapshots = {})
+      : initial_(std::move(initial)), apply_(std::move(apply)), snapshots_(std::move(snapshots)) {
+    if (static_cast<bool>(snapshots_.encode) != static_cast<bool>(snapshots_.decode)) {
+      throw std::invalid_argument("Give the simulation both snapshot callbacks");
+    }
     if (!apply_) {
       throw std::invalid_argument("Give each voter an application rule");
     }
@@ -67,43 +78,46 @@ class Simulation final {
   Simulation& operator=(const Simulation&) = delete;
 
   [[nodiscard]] Voter WaitForLeader(Wait timeout = Wait{10000}) {
-    Voter leader;
-    Finish(quorumkit_raft_sim_wait_for_leader(Handle(), timeout.count(), &leader));
-    return leader;
+    quorumkit_raft_sim_result reply{};
+    Finish(quorumkit_raft_sim_wait_for_leader(Handle(), timeout.count(), &reply.peer), reply);
+    return reply.peer;
   }
 
   [[nodiscard]] Voter GetVoter(uint64_t id) {
     Voter voter;
-    Finish(quorumkit_raft_sim_voter(Handle(), id, &voter));
+    Check(quorumkit_raft_sim_voter(Handle(), id, &voter));
     return voter;
   }
 
   // Submit up to 65,536 bytes. A follower refuses the call. An admitted
   // command can take effect after the deadline. Check before retrying.
   [[nodiscard]] Reply Submit(Voter leader, std::string_view command, Wait timeout = Wait{10000}) {
-    Position position{};
+    quorumkit_raft_sim_result reply{};
     const auto* data = reinterpret_cast<const uint8_t*>(command.data());
-    const auto status = quorumkit_raft_sim_submit(Handle(), leader, data, command.size(), timeout.count(), &position);
+    const auto status =
+        quorumkit_raft_sim_submit(Handle(), leader, data, command.size(), timeout.count(), &reply.position);
 
-    auto result = Finish(status, {.leader = leader.id, .position = &position});
+    auto result = Finish(status, reply);
     if (!result) {
       group_.reset();
       throw std::logic_error("Missing application result at the committed position");
     }
 
-    return {position, std::move(*result)};
+    return {reply.position, std::move(*result)};
   }
 
   // Confirm leadership with a fresh majority and wait for local application.
   [[nodiscard]] State ReadWithQuorum(Voter leader, Wait timeout = Wait{10000}) {
-    Finish(quorumkit_raft_sim_read_with_quorum(Handle(), leader, timeout.count()));
+    quorumkit_raft_sim_result reply{};
+    Finish(quorumkit_raft_sim_read_with_quorum(Handle(), leader, timeout.count()), reply);
     return states_.at(leader.id).state;
   }
 
   // This voter can have applied later commands. A position from another
   // group or a voter handle from before a restart fails the check.
   [[nodiscard]] State ReadAtLeast(Voter voter, Position position, Wait timeout = Wait{10000}) {
-    Finish(quorumkit_raft_sim_read_at_least(Handle(), voter, position, timeout.count()));
+    quorumkit_raft_sim_result reply{};
+    Finish(quorumkit_raft_sim_read_at_least(Handle(), voter, position, timeout.count()), reply);
     return states_.at(voter.id).state;
   }
 
@@ -114,13 +128,31 @@ class Simulation final {
     return packets;
   }
 
-  void Crash(Voter voter) { Finish(quorumkit_raft_sim_crash(Handle(), voter)); }
+  // Save through the last applied entry. Include saved request results
+  // in the state if a caller may retry after losing a reply.
+  void SaveSnapshot(Voter voter) {
+    const auto current = GetVoter(voter.id);
+    if (!snapshots_.encode || current.group != voter.group || current.generation != voter.generation) {
+      throw std::invalid_argument("Check the voter and snapshot codec");
+    }
+
+    auto group = std::move(group_);
+    const auto bytes = snapshots_.encode(states_.at(voter.id).state);
+    group_ = std::move(group);
+    Check(quorumkit_raft_sim_save(Handle(), voter, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  }
+
+  void Crash(Voter voter) {
+    Check(quorumkit_raft_sim_crash(Handle(), voter));
+    auto group = std::move(group_);
+    states_.at(voter.id).state = initial_;
+    group_ = std::move(group);
+  }
 
   [[nodiscard]] Voter Restart(Voter crashed) {
-    Voter restarted;
-    const auto status = quorumkit_raft_sim_restart(Handle(), crashed, &restarted);
-    Finish(status, {.restart = crashed.id});
-    return restarted;
+    quorumkit_raft_sim_result reply{};
+    Finish(quorumkit_raft_sim_restart(Handle(), crashed, &reply.peer), reply);
+    return reply.peer;
   }
 
  private:
@@ -154,44 +186,36 @@ class Simulation final {
     return group_.get();
   }
 
-  struct Application {
-    uint64_t leader = 0;
-    const Position* position = nullptr;
-    std::optional<uint64_t> restart = std::nullopt;
-  };
-
-  std::optional<Result> Finish(quorumkit_raft_sim_status status, Application call = {}) {
-    // Take the handle out while applying. A reentrant call cannot advance
-    // the queue. An exception closes the group before another read.
+  std::optional<Result> Finish(quorumkit_raft_sim_status status, quorumkit_raft_sim_result& reply) {
+    // Keep the group out of reach throughout the callbacks. An exception
+    // closes it before any later request can observe partial application.
     auto group = std::move(group_);
-
-    // Reset before replay. A refused restart leaves the running voter alone.
-    if (call.restart && status == QUORUMKIT_RAFT_SIM_OK) {
-      states_.at(*call.restart).state = initial_;
-    }
-
+    std::optional<State> candidate;
     std::optional<Result> answer;
-    for (;;) {
-      quorumkit_raft_sim_command entry;
-      const auto next = quorumkit_raft_sim_next(group.get(), &entry);
-      if (next == QUORUMKIT_RAFT_SIM_EMPTY) {
-        break;
+    while (status == QUORUMKIT_RAFT_SIM_NEEDS_APPLY) {
+      quorumkit_raft_sim_event event;
+      Check(quorumkit_raft_sim_pending(group.get(), &event));
+      auto& state = states_.at(event.peer.id).state;
+      const std::string_view bytes(reinterpret_cast<const char*>(event.data), event.size);
+      switch (event.kind) {
+        case QUORUMKIT_RAFT_SIM_VALIDATE:
+          candidate.emplace(snapshots_.decode(bytes));
+          break;
+        case QUORUMKIT_RAFT_SIM_ACTIVATE:
+          state = std::move(candidate.value());
+          candidate.reset();
+          break;
+        case QUORUMKIT_RAFT_SIM_APPLY: {
+          auto result = apply_(state, bytes);
+          if (event.submitted) answer.emplace(std::move(result));
+          break;
+        }
       }
 
-      Check(next);
-
-      // One call can apply several entries on several voters. Only this
-      // leader's result at the requested position answers the proposal.
-      const auto* bytes = reinterpret_cast<const char*>(entry.data);
-      auto result = apply_(states_.at(entry.peer.id).state, {bytes, entry.size});
-      const auto* wanted = call.position;
-      if (wanted && entry.peer.id == call.leader && entry.position.group == wanted->group &&
-          entry.position.term == wanted->term && entry.position.index == wanted->index) {
-        answer.emplace(std::move(result));
-      }
+      // Finish ends the borrow of bytes and resumes the original wait.
+      status = quorumkit_raft_sim_finish(group.get(), event.ticket, &reply);
     }
 
-    // Even a timeout can deliver earlier commands. Drain those first.
     group_ = std::move(group);
     Check(status);
     return answer;
@@ -202,6 +226,7 @@ class Simulation final {
   const std::thread::id owner_ = std::this_thread::get_id();
   State initial_;
   Apply apply_;
+  Snapshots snapshots_;
   std::vector<Local> states_;
   Group group_{nullptr, quorumkit_raft_sim_close};
 };

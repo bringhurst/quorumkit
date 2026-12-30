@@ -4,14 +4,14 @@
 #include <map>
 #include <string>
 
-#include "schedule.hpp"
+#include "desk.hpp"
 
 namespace quorumkit::raft::simulation {
 namespace {
 
 using Progress = Schedule::Progress;
-using Phase = Restore::Phase;
-enum class Stop { kValidate, kActivate, kNone };
+using Phase = Update::Phase;
+enum class Stop { kValidate, kActivate, kApply, kNone };
 
 struct Book {
   unsigned total = 0;
@@ -26,7 +26,7 @@ struct Book {
   }
 };
 
-size_t Elect(Schedule& clock) {
+size_t Elect(Desk& clock) {
   size_t leader = 0;
   assert(clock.Wait(5000, [&] {
     for (leader = 0; leader < clock.voters.size(); ++leader) {
@@ -39,7 +39,7 @@ size_t Elect(Schedule& clock) {
   return leader;
 }
 
-LogPosition Submit(Schedule& clock, size_t leader, std::string_view command) {
+LogPosition Submit(Desk& clock, size_t leader, std::string_view command) {
   auto& voter = clock.voters[leader];
   LogPosition position;
   assert(!voter.driver->Submit(clock.Now(), voter.View().term, command, position));
@@ -52,7 +52,7 @@ LogPosition Submit(Schedule& clock, size_t leader, std::string_view command) {
 }
 
 // Reading a suspended operation repeatedly cannot release the reply.
-void Pending(Schedule& clock, TimeMs deadline, size_t peer, Phase phase) {
+void Pending(Desk& clock, TimeMs deadline, size_t peer, Phase phase) {
   assert(clock.Until(deadline, [] { return false; }) == Progress::kNeedsHost);
   const auto ticket = clock.Pending()->ticket;
   assert(ticket.phase == phase && ticket.peer == peer);
@@ -62,7 +62,7 @@ void Pending(Schedule& clock, TimeMs deadline, size_t peer, Phase phase) {
   assert(clock.Now() == now && clock.InFlight() == packets && clock.Pending()->ticket == ticket);
 }
 
-Book Install(Schedule& clock, size_t peer, TimeMs deadline, LogPosition fee, Stop stop) {
+Book Install(Desk& clock, size_t peer, TimeMs deadline, LogPosition fee, Stop stop) {
   auto& voter = clock.voters[peer];
   Pending(clock, deadline, peer, Phase::kValidate);
   const auto offer = *clock.Pending();
@@ -107,7 +107,7 @@ Book Install(Schedule& clock, size_t peer, TimeMs deadline, LogPosition fee, Sto
 }
 
 void TwoCuts(uint64_t seed) {
-  Schedule clock(3, seed);
+  Desk clock(3, seed);
   const auto leader = Elect(clock);
   const auto peer = (leader + 1) % 3;
   clock.Crash(peer);
@@ -149,8 +149,36 @@ void TwoCuts(uint64_t seed) {
   assert(clock.voters[peer].disk.first == second.index + 1);
 }
 
+Book CrashDuringReplay(Desk& clock, size_t peer, TimeMs end, LogPosition second) {
+  // Stop at B's first suffix callback. No acknowledgment can travel
+  // while B is still deciding whether it can apply this command.
+  for (;;) {
+    assert(clock.Schedule::Until(end, [] { return false; }) == Progress::kNeedsHost);
+    const auto ticket = clock.Pending()->ticket;
+    assert(ticket.phase == Phase::kApply);
+    if (ticket.peer == peer) break;
+    assert(clock.Finish(ticket));
+  }
+
+  const auto stale = clock.Pending()->ticket;
+  assert(clock.Pending()->position.index == second.index && clock.Pending()->command == "42:2");
+  const auto packets = clock.InFlight();
+  assert(clock.Save(peer, "7/41:7") == std::errc::operation_in_progress);
+  clock.Crash(peer);
+  assert(clock.InFlight() == packets && !clock.Finish(stale));
+
+  clock.Start(peer);
+  Pending(clock, end, peer, Phase::kValidate);
+  assert(clock.Pending()->image->state == "7/41:7");
+  assert(clock.Finish(clock.Pending()->ticket));
+  Pending(clock, end, peer, Phase::kActivate);
+  assert(clock.Finish(clock.Pending()->ticket));
+  assert(!clock.Finish(stale));
+  return Book{7, {{41, 7}}};
+}
+
 void CatchUp(uint64_t seed, Stop stop) {
-  Schedule clock(3, seed);
+  Desk clock(3, seed);
   const auto leader = Elect(clock);
   const auto peer = (leader + 1) % 3;
   const auto other = (leader + 2) % 3;
@@ -164,11 +192,15 @@ void CatchUp(uint64_t seed, Stop stop) {
   clock.Start(peer);
   const auto deadline = clock.Now() + 5000;
   auto book = Install(clock, peer, deadline, fee, stop);
+  if (stop == Stop::kApply) {
+    book = CrashDuringReplay(clock, peer, deadline, next);
+  }
+
   auto& voter = clock.voters[peer];
   assert(clock.Until(deadline, [&] { return voter.Applied(next); }) == Progress::kReady);
   unsigned count = 0;
   for (const auto& entry : clock.applied) {
-    if (entry.peer == peer) {
+    if (entry.ticket.peer == peer) {
       assert(entry.position.index == next.index && entry.position.term == next.term && entry.command == "42:2");
       assert(book.Charge(42, 2) == 9);
       ++count;
@@ -191,6 +223,7 @@ int main() {
     CatchUp(seed, Stop::kNone);
     CatchUp(seed, Stop::kValidate);
     CatchUp(seed, Stop::kActivate);
+    CatchUp(seed, Stop::kApply);
     TwoCuts(seed);
   }
 }

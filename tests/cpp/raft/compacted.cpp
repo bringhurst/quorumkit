@@ -1,19 +1,21 @@
 // Can Alice use an old commit after a simulated voter drops its prefix?
 #include <cassert>
 
-#include "schedule.hpp"
+#include "desk.hpp"
 
 namespace quorumkit::raft::simulation {
 namespace {
 
 void ReadAcrossCut() {
-  Schedule clock(1, 42);
+  Desk clock(1, 42);
   auto& voter = clock.voters.front();
   assert(clock.Wait(5000, [&] { return voter.View().leader_ready; }));
   const auto term = voter.View().term;
   LogPosition first{}, cut{}, next{};
   assert(!voter.driver->Submit(clock.Now(), term, "7", first));
+  assert(clock.Wait(1, [&] { return voter.Applied(first); }));
   assert(!voter.driver->Submit(clock.Now(), term, "2", cut));
+  assert(clock.Wait(1, [&] { return voter.Applied(cut); }));
   assert(voter.Applied(first) && voter.Applied(cut));
   assert(!voter.Applied({term, 1}));  // Opening no-op.
 
@@ -26,6 +28,7 @@ void ReadAcrossCut() {
     return SnapshotPublication{.error = {}, .published = true};
   }));
   assert(!voter.driver->Submit(clock.Now(), term, "1", next));
+  assert(clock.Wait(1, [&] { return voter.Applied(next); }));
   assert(voter.disk.first == next.index && voter.disk.log.size() == 1);
   assert(voter.Applied(next) && voter.Matches(next, "1"));
   assert(!voter.Matches(next, "7") && !voter.Matches({term + 1, next.index}, "1"));
@@ -39,12 +42,12 @@ void ReadAcrossCut() {
 
 // A crash at either callback leaves the same image for the next open.
 // Discard private application state when the owner dies.
-std::string Reopen(Schedule& clock, LogPosition cut) {
+std::string Reopen(Desk& clock, LogPosition cut) {
   auto& voter = clock.voters.front();
   const auto now = clock.Now();
   clock.Start(0);
   const auto old = clock.Pending()->ticket;
-  assert(old.phase == Restore::Phase::kValidate && !voter.driver);
+  assert(old.phase == Update::Phase::kValidate && !voter.driver);
   const auto first = voter.disk.first;
   clock.Crash(0);
   assert(!clock.Pending() && voter.disk.first == first);
@@ -58,7 +61,7 @@ std::string Reopen(Schedule& clock, LogPosition cut) {
   assert(clock.Finish(validate) && !clock.Finish(validate));
   assert(voter.disk.first == cut.index + 1);
   const auto interrupted = clock.Pending()->ticket;
-  assert(interrupted.phase == Restore::Phase::kActivate);
+  assert(interrupted.phase == Update::Phase::kActivate);
   assert(clock.Save(0, "unavailable") == std::errc::operation_in_progress);
   clock.Crash(0);
 
@@ -70,7 +73,7 @@ std::string Reopen(Schedule& clock, LogPosition cut) {
   assert(clock.Finish(candidate.ticket));
   assert(!clock.Finish(interrupted));
   const auto activate = clock.Pending()->ticket;
-  assert(activate.phase == Restore::Phase::kActivate);
+  assert(activate.phase == Update::Phase::kActivate);
   assert(clock.Finish(activate) && !clock.Finish(activate));
   assert(clock.Now() == now && !clock.Pending() && clock.applied.empty());
   assert(voter.Applied(cut));
@@ -104,19 +107,21 @@ void SaveAndStop(Schedule& clock, PowerCut fault) {
 }
 
 void InterruptSave(PowerCut fault) {
-  Schedule clock(1, 42);
+  Desk clock(1, 42);
   auto& voter = clock.voters.front();
   assert(clock.Wait(5000, [&] { return voter.View().leader_ready; }));
   const auto term = voter.View().term;
   LogPosition first{}, second{};
   assert(!voter.driver->Submit(clock.Now(), term, "41:7", first));
   assert(clock.Save(0, "empty") == std::errc::operation_in_progress);
+  assert(clock.Wait(1, [&] { return voter.Applied(first); }));
   assert(!voter.published && clock.applied.size() == 1 && clock.applied.front().command == "41:7");
   clock.applied.clear();
   assert(!clock.Save(0, "7/41:7"));
   assert(first.index == 2 && voter.disk.first == 3 && voter.disk.log.empty());
 
   assert(!voter.driver->Submit(clock.Now(), term, "42:2", second));
+  assert(clock.Wait(1, [&] { return voter.Applied(second); }));
   assert(clock.applied.size() == 1 && clock.applied.front().command == "42:2");
   clock.applied.clear();
   SaveAndStop(clock, fault);
@@ -132,7 +137,7 @@ void InterruptSave(PowerCut fault) {
   assert(clock.applied.size() == (replay ? 1 : 0));
   if (replay) {
     const auto& entry = clock.applied.front();
-    assert(entry.peer == 0 && entry.position.index == second.index && entry.position.term == second.term);
+    assert(entry.ticket.peer == 0 && entry.position.index == second.index && entry.position.term == second.term);
     assert(entry.command == "42:2");
     clock.applied.clear();
   }

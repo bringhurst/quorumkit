@@ -136,34 +136,35 @@ void NorthOffice(const CheckoutMetrics& host) {
   std::array<Till, 3> tills;
   const std::string request = "Steve";
 
-  auto apply = [&](quorumkit_raft_sim_position entry) {
+  auto apply = [&](quorumkit_raft_sim_status status, bool submitting) {
     bool matched = false;
-    quorumkit_raft_sim_command command;
-    quorumkit_raft_sim_status status;
+    quorumkit_raft_sim_event command;
+    quorumkit_raft_sim_result reply;
 
-    while ((status = quorumkit_raft_sim_next(group, &command)) == QUORUMKIT_RAFT_SIM_OK) {
-      Check(command.size == request.size());
+    while (status == QUORUMKIT_RAFT_SIM_NEEDS_APPLY) {
+      Check(quorumkit_raft_sim_pending(group, &command) == QUORUMKIT_RAFT_SIM_OK);
+      Check(command.kind == QUORUMKIT_RAFT_SIM_APPLY && command.size == request.size());
       const std::string_view name(reinterpret_cast<const char*>(command.data), command.size);
       Check(name == request);
       tills.at(command.peer.id).Charge(name);
 
-      const auto position = command.position;
-      if (command.peer.id == leader.id && position.group == entry.group && position.term == entry.term &&
-          position.index == entry.index) {
+      if (command.submitted) {
+        Check(command.peer.id == leader.id && !matched);
         matched = true;
       }
+      status = quorumkit_raft_sim_finish(group, command.ticket, &reply);
     }
 
-    Check(status == QUORUMKIT_RAFT_SIM_EMPTY);
-    return matched;
+    if (status == QUORUMKIT_RAFT_SIM_OK) Check(matched == submitting);
+    return status;
   };
 
   auto submit = [&](quorumkit_raft_sim_peer peer, uint64_t wait) {
     return host.Measure(Call::kRaftSubmit, [&]() -> Answer<int> {
       quorumkit_raft_sim_position entry{};
-      const auto status = quorumkit_raft_sim_submit(group, peer, reinterpret_cast<const uint8_t*>(request.data()),
-                                                    request.size(), wait, &entry);
-      const bool applied = apply(entry);
+      const auto start = quorumkit_raft_sim_submit(group, peer, reinterpret_cast<const uint8_t*>(request.data()),
+                                                   request.size(), wait, &entry);
+      const auto status = apply(start, true);
 
       if (status == QUORUMKIT_RAFT_SIM_NOT_LEADER) {
         return Failure::kRefused;
@@ -172,7 +173,7 @@ void NorthOffice(const CheckoutMetrics& host) {
         return Failure::kUnknown;
       }
 
-      Check(status == QUORUMKIT_RAFT_SIM_OK && applied);
+      Check(status == QUORUMKIT_RAFT_SIM_OK);
       return tills.at(peer.id).balance;
     });
   };
@@ -183,8 +184,7 @@ void NorthOffice(const CheckoutMetrics& host) {
 
   // A quorum read lets the late charge finish before Alice comes back.
   auto answer = host.Measure(Call::kRaftRead, [&]() -> Answer<int> {
-    Check(quorumkit_raft_sim_read_with_quorum(group, leader, 5000) == QUORUMKIT_RAFT_SIM_OK);
-    apply({});
+    Check(apply(quorumkit_raft_sim_read_with_quorum(group, leader, 5000), false) == QUORUMKIT_RAFT_SIM_OK);
     return tills.at(leader.id).balance;
   });
   Check(std::get<int>(answer) == 99);

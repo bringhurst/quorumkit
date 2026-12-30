@@ -469,7 +469,9 @@ proof connects its rules to the caller's contract.
   ABD and Raft share packet timing in `api/cpp/src/simulation/network.hpp`.
   Keep the election and network seeds separate. Deliver tied packets in
   send order, including packets from a peer that has since crashed.
-  Follow a receipt from `quorumkit_raft_sim_submit` to `quorumkit_raft_sim_next`.
+  Follow `quorumkit_raft_sim_submit` through `quorumkit_raft_sim_pending`
+  and `quorumkit_raft_sim_finish`. Run `raft_install` to crash a voter
+  before and after it publishes a snapshot.
   Apply each command to the named voter outside the native call. Run
   `raft_simulation` to lose the leader between two edits. Check the replay
   and the late edit in `tests/c/raft/simulation.c`.

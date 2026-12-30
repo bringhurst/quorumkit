@@ -56,7 +56,7 @@ pub enum Error {
     TimedOut,
     /// The leader took the command. It may still commit. Check before retrying.
     OutcomeUnknown,
-    /// The application could not decode a committed command. The group stopped.
+    /// The application could not decode a command or snapshot. The group stopped.
     Decode,
     /// A driver or the application failed. A command may have committed.
     Stopped,
@@ -71,7 +71,7 @@ impl fmt::Display for Error {
             Self::NotLeader => "this voter is not the leader",
             Self::TimedOut => "ran out of virtual time",
             Self::OutcomeUnknown => "the command may still commit",
-            Self::Decode => "could not decode a committed command",
+            Self::Decode => "could not decode a Raft command or snapshot",
             Self::Stopped => "the Raft simulation has stopped",
         })
     }
@@ -110,6 +110,7 @@ pub struct Receipt<R> {
 }
 
 type Rule<S, C, R> = Box<dyn Fn(&mut S, C) -> R>;
+type DecodeSnapshot<S> = fn(&[u8]) -> Option<S>;
 
 /// A fixed group of Raft voters with a virtual clock and in-memory disks.
 /// Give each voter its own copy of the initial state. The rule
@@ -128,6 +129,7 @@ pub struct Simulation<S, C, R> {
     initial: S,
     states: Vec<S>,
     apply: Rule<S, C, R>,
+    decode_snapshot: Option<DecodeSnapshot<S>>,
     timeout_ms: u64,
 }
 
@@ -153,6 +155,7 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
             initial,
             states,
             apply: Box::new(apply),
+            decode_snapshot: None,
             timeout_ms: 10_000,
         })
     }
@@ -188,9 +191,9 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
 
     fn open_voter(
         &mut self,
-        call: impl FnOnce(&mut Group) -> Result<native::Peer, Error>,
+        call: impl FnOnce(&mut Group) -> native::Call,
     ) -> Result<Voter<'_, S, C, R>, Error> {
-        let peer = self.advance(call)?;
+        let peer = self.advance(call)?.0.peer;
         Ok(Voter {
             peer,
             timeout_ms: self.timeout_ms,
@@ -198,36 +201,44 @@ impl<S: Clone, C: Codec, R> Simulation<S, C, R> {
         })
     }
 
-    fn advance<T>(
-        &mut self,
-        call: impl FnOnce(&mut Group) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        self.run(call, |_, _, _, _| {})
-    }
-
     // Take the group out first. If decoding fails or the rule panics, Drop
     // closes it. A voter that missed a command can no longer answer a read.
-    fn run<T>(
+    fn advance(
         &mut self,
-        call: impl FnOnce(&mut Group) -> Result<T, Error>,
-        mut applied: impl FnMut(&T, native::Peer, Position, R),
-    ) -> Result<T, Error> {
+        call: impl FnOnce(&mut Group) -> native::Call,
+    ) -> Result<(native::Reply, Option<R>), Error> {
         let mut group = self.group.take().ok_or(Error::Stopped)?;
-        let reply = call(&mut group);
+        let mut call = call(&mut group);
+        let mut candidate = None;
+        let mut answer = None;
 
-        // Even a timeout can deliver earlier commands to several voters.
-        while let Some(entry) = group.next()? {
-            let command = C::decode(entry.command).ok_or(Error::Decode)?;
-            let state = &mut self.states[entry.peer.number as usize];
-            let result = (self.apply)(state, command);
-
-            if let Ok(output) = &reply {
-                applied(output, entry.peer, entry.position, result);
+        while call.pending() {
+            let event = group.pending()?;
+            let state = &mut self.states[event.voter];
+            match event.work {
+                native::Work::Apply { command, submitted } => {
+                    let command = C::decode(command).ok_or(Error::Decode)?;
+                    let result = (self.apply)(state, command);
+                    if submitted {
+                        answer = Some(result);
+                    }
+                }
+                native::Work::Validate(bytes) => {
+                    let decode = self.decode_snapshot.ok_or(Error::Decode)?;
+                    candidate = Some(decode(bytes).ok_or(Error::Decode)?);
+                }
+                native::Work::Activate => {
+                    *state = candidate.take().ok_or(Error::Stopped)?;
+                }
             }
+
+            // The event's bytes expire when the owner resumes the wait.
+            let ticket = event.ticket;
+            call = group.finish(ticket);
         }
 
         self.group = Some(group);
-        reply
+        Ok((call.result()?, answer))
     }
 }
 
@@ -272,21 +283,16 @@ impl<S: Clone, C: Codec, R> Voter<'_, S, C, R> {
             return Err(Error::CommandTooLarge);
         }
 
-        let mut receipt = None;
-        self.simulation.run(
-            |group| group.submit(self.peer, &data, self.timeout_ms),
-            |wanted, peer, position, result| {
-                // One call can apply several commands on several voters.
-                // Only this leader's result at this position goes on the receipt.
-                if peer == self.peer && position == *wanted {
-                    receipt = Some(Receipt { result, position });
-                }
-            },
-        )?;
-
-        receipt.ok_or_else(|| {
+        let (reply, answer) = self
+            .simulation
+            .advance(|group| group.submit(self.peer, &data, self.timeout_ms))?;
+        let result = answer.ok_or_else(|| {
             self.simulation.group = None;
             Error::Stopped
+        })?;
+        Ok(Receipt {
+            result,
+            position: reply.position,
         })
     }
 
@@ -303,6 +309,21 @@ impl<S: Clone, C: Codec, R> Voter<'_, S, C, R> {
         self.simulation
             .advance(|group| group.read_at_least(self.peer, position, self.timeout_ms))?;
         Ok(&self.simulation.states[self.peer.number as usize])
+    }
+
+    /// Save through the current applied entry. Every voter decodes snapshots
+    /// with the same state codec. Include saved results needed for retries.
+    pub fn save_snapshot(&mut self) -> Result<(), Error>
+    where
+        S: Codec,
+    {
+        let state = self.simulation.states[self.peer.number as usize]
+            .clone()
+            .encode();
+        self.simulation.decode_snapshot = Some(S::decode);
+        self.simulation
+            .advance(|group| group.save(self.peer, &state))?;
+        Ok(())
     }
 
     /// Cut the power. Only the disk and messages in flight survive.
