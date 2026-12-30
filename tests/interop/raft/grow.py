@@ -19,7 +19,7 @@ async def view(leader: asyncio.subprocess.Process, expected: str) -> int:
     return int(term)
 
 
-async def receipt(
+async def position(
     leader: asyncio.subprocess.Process, term: int, index: int
 ) -> None:
     line = await report("a", leader)
@@ -36,10 +36,15 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
         # Each promotion writes a joint entry and a final entry (Raft §6).
         a = voters["a"]
         term = await view(a, "0 2 a")
-        await receipt(a, term, 4)
+        await position(a, term, 4)
         for index, names in [(4, "ab"), (6, "abc"), (8, "abcd")]:
             assert await view(a, f"{index} {index} {names}") == term
-            await receipt(a, term, index + 2)
+            await position(a, term, index + 2)
+
+            if names == "abc":
+                # D got a vote at index 8. The rejected edit must leave
+                # index 9 for the joint entry from the next approval.
+                assert await report("a", a) == "stale abc"
 
         # A needs three votes for Shirley. Wait for all five applications
         # before allowing A to take the first voter out of the group.
@@ -48,10 +53,10 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
         growing.unlink()
 
         assert await view(a, "10 11 abcde") == term
-        await receipt(a, term, 13)
+        await position(a, term, 13)
         for index, names in [(13, "abcd"), (15, "abc"), (17, "ab")]:
             assert await view(a, f"{index} {index} {names}") == term
-            await receipt(a, term, index + 2)
+            await position(a, term, index + 2)
 
         assert await view(a, "19 19 a") == term
 

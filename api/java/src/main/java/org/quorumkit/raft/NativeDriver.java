@@ -86,6 +86,9 @@ final class NativeDriver implements AutoCloseable {
   /// Read the common header once. Leave the cursor at the first application event so the engine can
   /// apply commands in order and then dispatch the outgoing packets.
   static final class Response {
+    // Bridge::Code distinguishes a stale approval from a busy leader.
+    static final int STALE_MEMBERSHIP = 3;
+
     final Cursor events;
     final int code;
     final String error;

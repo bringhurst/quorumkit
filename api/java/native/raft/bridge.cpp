@@ -42,6 +42,23 @@ class Bridge final : public quorumkit::java::Handle {
   using Read = std::variant<ReadQuorum, MembershipRead>;
   Writer output;
 
+  static uint8_t Code(Op op, std::error_code error, const ReplicaView& view) {
+    if (!error) {
+      return 0;
+    }
+    if (error == std::errc::resource_unavailable_try_again) {
+      return 1;
+    }
+
+    // Match the C peer. A ready leader can reject the approved list even
+    // when the caller still holds leadership in the right term.
+    if (op == Op::Voters && error == std::errc::operation_not_permitted && view.leader_ready) {
+      return 3;
+    }
+
+    return 2;
+  }
+
   void Run(Op op, TimeMs now, Reader input) {
     uint64_t index = 0;
     std::string reply;
@@ -72,7 +89,7 @@ class Bridge final : public quorumkit::java::Handle {
     CheckDriver(endpoint_->driver().GetView(view));
 
     output = {};
-    output.Byte(!error ? 0 : error == std::errc::resource_unavailable_try_again ? 1 : 2);
+    output.Byte(Code(op, error, view));
     output.Bytes(error ? error.message() : "");
     output.Long(index);
     output.Bytes(reply);

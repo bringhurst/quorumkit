@@ -28,11 +28,20 @@ def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
     for name in names:
         approved = membership(peer, term)
         ticket = edit(name, approved)
-        while (receipt := peer.check_change(ticket)) is None:
+        while (reply := peer.check_change(ticket)) is None:
             peer.step()
 
-        position = receipt.position
-        print(receipt.group, position.term, position.index, flush=True)
+        position = reply.position
+        print(reply.group, position.term, position.index, flush=True)
+
+        # A second operator approved E before D got a vote.
+        if add and name == "d":
+            try:
+                peer.add_voter("e", approved)
+            except raft.StaleMembershipError:
+                print("stale abc", flush=True)
+            else:
+                raise AssertionError("Added E with the old voter list")
 
 
 def main(phase: str, local: str, log: str, keys: str, running: str) -> None:

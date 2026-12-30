@@ -1,4 +1,4 @@
-// Does the next membership read name the entry on the receipt?
+// Does the next membership read name the final entry of the change?
 // Let the launcher compare the two after every change (Raft §6).
 #include <cassert>
 #include <chrono>
@@ -52,13 +52,24 @@ void Change(Peer& peer, uint64_t term, Edit edit, std::string_view names) {
     const auto approved = Membership(peer, term);
     const std::string voter(1, name);
     const auto change = edit == Edit::kAdd ? peer.AddVoter(voter, approved) : peer.RemoveVoter(voter, approved);
-    auto receipt = peer.CheckChange(change);
-    while (!receipt) {
+
+    auto reply = peer.CheckChange(change);
+    while (!reply) {
       peer.Step();
-      receipt = peer.CheckChange(change);
+      reply = peer.CheckChange(change);
     }
 
-    std::cout << receipt->group << ' ' << receipt->position.term << ' ' << receipt->position.index << std::endl;
+    std::cout << reply->group << ' ' << reply->position.term << ' ' << reply->position.index << std::endl;
+
+    // E needs approval from the list that includes D.
+    if (edit == Edit::kAdd && name == 'd') {
+      try {
+        (void)peer.AddVoter("e", approved);
+        assert(false);
+      } catch (const Peer::StaleMembership&) {
+        std::cout << "stale abc" << std::endl;
+      }
+    }
   }
 }
 

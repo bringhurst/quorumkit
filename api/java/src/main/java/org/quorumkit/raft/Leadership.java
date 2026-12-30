@@ -15,9 +15,9 @@ import org.jspecify.annotations.NullMarked;
 /// var state = d.readAtLeast(added, Duration.ofSeconds(30));
 /// ```
 ///
-/// Each change takes effect separately. The receipt names its final voter entry. Compare the group,
-/// term and index with the next [Membership] to catch a new election, a later voter change or a
-/// snapshot covering the entry.
+/// Each change takes effect separately. The position names its final voter entry. Compare the
+/// group, term and index with the next [Membership] to catch a new election, a later voter change
+/// or a snapshot covering the entry.
 ///
 /// A change can finish after the caller stops waiting. The driver can also cancel catch-up before
 /// the caller's deadline. Check [#readMembership] on the current leader after
@@ -87,8 +87,8 @@ public final class Leadership<S, C, R> extends Operations<S, C, R> {
   /// @param expected stable membership from [#readMembership]
   /// @param timeout total time for catch-up and both configuration entries
   /// @return the position of the final voter entry, ready for [Replica#readAtLeast]
-  /// @throws RejectedException if the view is stale, the peer already votes or the leader refuses
-  ///   the change
+  /// @throws StaleMembershipException if the approved view is stale or unstable
+  /// @throws RejectedException if the peer already votes or the leader refuses the change
   /// @throws IllegalArgumentException if the proposed voter list is invalid
   /// @throws RequestTimeoutException if the deadline passes before admission
   /// @throws OutcomeUnknownException if the leader cannot confirm the final entry
@@ -121,8 +121,8 @@ public final class Leadership<S, C, R> extends Operations<S, C, R> {
   /// @param expected stable membership from [#readMembership]
   /// @param timeout total time for both configuration entries
   /// @return the position of the final voter entry, ready for [Replica#readAtLeast]
-  /// @throws RejectedException if the view is stale, the voter is missing or the leader refuses the
-  ///   change
+  /// @throws StaleMembershipException if the approved view is stale or unstable
+  /// @throws RejectedException if the voter is missing or the leader refuses the change
   /// @throws IllegalArgumentException if the proposed voter list is invalid
   /// @throws RequestTimeoutException if the deadline passes before admission
   /// @throws OutcomeUnknownException if the change may still finish. Check [#readMembership].
