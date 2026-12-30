@@ -167,6 +167,18 @@ The [log check][records] looks for both voter lists on disk, the new
 leader's opening entry at 20 and Gus at 21. Each SDK takes a turn as
 the original leader. That gives us 25 writer and reader pairs.
 
+## Where does replay start after a snapshot?
+
+A saves a snapshot at index 20, then adds Gus. The snapshot holds
+`SteveShirley` and the voter list with A alone. A can now drop the log
+through index 20. The first entry left on disk is Gus at 21.
+
+Each of the 25 pairs runs again with this shorter log. The reader
+restores the snapshot, elects A and waits for index 21 to apply.
+It must see `SteveShirleyGus`. The [disk reader][records] checks the
+snapshot bytes, the first log index and both entries in the new file:
+Gus and the opening entry from the next election.
+
 ## Can B restart after removal?
 
 B can miss the last entry. Its disk can still say that A needs both
@@ -198,9 +210,10 @@ inspect the disk before trying again.
 
 Retirement renames `quorumkit/identity.v1` to `quorumkit/retired.v1` and
 syncs the directory. If the reply gets lost, repeat the call. Each of the
-25 [restart runs][grow] gives A a copy of B's disk to retire. The launcher
-checks every file and tries to reopen B. The old log and vote remain on
-disk. B cannot start again.
+25 [full-log restarts][grow] gives A a copy of B's disk to retire. Each
+of the five snapshot writers also retires B before taking its snapshot.
+The launcher checks every file and tries to reopen B. The old log and
+vote stay on disk. B cannot start again.
 
 ## Why keep the leader running?
 

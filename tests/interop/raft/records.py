@@ -77,6 +77,27 @@ def check_store(root: Path, local: str, entries: list[bytes]) -> int:
     return len(entries)
 
 
+def check_snapshot(root: Path, term: int, *, restarted: bool) -> None:
+    # The snapshot replaces the first twenty entries, including the
+    # opening entry after B's removal. Only A can vote at this cut.
+    store = root / "log-a" / "quorumkit"
+    position = struct.pack(">QQ", term, 20)
+    voters = struct.pack(">I", 1) + sized(b"a") + struct.pack(">I", 0)
+    image = sized(position + voters + sized(b"SteveShirley"))
+    assert (store / "image").read_bytes() == image
+
+    # LogMeta field one sets the first surviving index to 21. The next
+    # election can append a no-op after Gus. It cannot change his entry.
+    log = store / "log"
+    assert (log / "log_meta").read_bytes() == sized(b"\x08\x15")
+    (segment,) = log.glob("log_inprogress_*")
+    assert segment.name == "log_inprogress_00000000000000000021"
+    suffix = record(term, 2, b"Gus")
+    if restarted:
+        suffix += record(term + 1, 1, b"")
+    assert segment.read_bytes() == suffix
+
+
 def check_removals(saved: dict[str, int]) -> None:
     # During removal the joint entry needs both majorities. The final
     # entry needs a majority of the new voters alone (Raft §6).
