@@ -92,6 +92,13 @@ impl Group {
         }))
     }
 
+    pub fn in_flight(&self) -> Result<u64, Error> {
+        let mut packets = 0;
+        // SAFETY: the group stays open. The clock only reads the queue.
+        check(unsafe { quorumkit_raft_sim_in_flight(self.0.as_ptr(), &mut packets) })?;
+        Ok(packets)
+    }
+
     pub fn leader(&mut self, ms: u64) -> Result<Peer, Error> {
         let mut peer = Peer::default();
         // SAFETY: self owns the open group. The peer is a local output.
@@ -160,6 +167,7 @@ unsafe extern "C" {
     fn quorumkit_raft_sim_open(voters: u64, seed: u64, out: *mut *mut c_void) -> c_int;
     fn quorumkit_raft_sim_close(group: *mut c_void);
     fn quorumkit_raft_sim_next(group: *mut c_void, out: *mut Entry) -> c_int;
+    fn quorumkit_raft_sim_in_flight(group: *mut c_void, packets: *mut u64) -> c_int;
     fn quorumkit_raft_sim_wait_for_leader(group: *mut c_void, ms: u64, out: *mut Peer) -> c_int;
     fn quorumkit_raft_sim_voter(group: *mut c_void, number: u64, out: *mut Peer) -> c_int;
     fn quorumkit_raft_sim_submit(

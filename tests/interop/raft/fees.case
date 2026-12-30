@@ -1,0 +1,19 @@
+leader timeout
+apply 0 3
+paid 1 1 2 3
+apply 0 3
+apply 0 3
+seen 0 3
+seen 1 3
+seen 2 3
+read timeout
+crash 1 in flight 2
+read 2 3
+apply 3 2
+paid 2 2 4 5
+apply 3 2
+seen 0 5
+seen 2 5
+apply 0 3
+apply 3 2
+restart 1 5

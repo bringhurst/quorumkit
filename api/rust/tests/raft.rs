@@ -55,11 +55,12 @@ fn repeat_election_and_replay() -> Result<(), Error> {
 }
 
 #[test]
-fn one_millisecond_can_lose_the_receipt() -> Result<(), Error> {
+fn a_payment_can_outlive_its_deadline() -> Result<(), Error> {
     let mut group = Simulation::new(0, collect)?;
     let mut leader = group.wait_for_leader()?;
     leader.set_timeout(Duration::from_millis(1))?;
     assert_eq!(leader.submit(3), Err(Error::OutcomeUnknown));
+    assert!(group.packets_in_flight()? > 0);
 
     let mut voter = group.wait_for_leader()?;
     let bob = voter.submit(2)?;
