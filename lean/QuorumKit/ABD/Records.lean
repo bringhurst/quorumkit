@@ -51,13 +51,17 @@ def header (config : Register) (peer : Nat) (format : String) : ByteArray :=
 
 /-- Catch accidental changes to a disk image. The host checks freshness.
 Use Adler-32 from RFC 1950, §2.2, in the last eight bytes. -/
-def checksum (data : ByteArray) : ByteArray := Id.run do
-  let mut a : UInt32 := 1
-  let mut b : UInt32 := 0
-  for byte in data do
-    a := (a + byte.toUInt32) % 65521
-    b := (b + a) % 65521
-  return word ((b <<< 16) ||| a).toNat
+def checksum (data : ByteArray) : ByteArray :=
+  -- Pass both sums in registers. A pair on the heap costs a reference
+  -- count check at every byte, even for a single uninterrupted scan.
+  let rec loop (i : Nat) (a b : UInt32) : UInt32 :=
+    if h : i < data.size then
+      let next := (a + data[i].toUInt32) % 65521
+      loop (i + 1) next ((b + next) % 65521)
+    else (b <<< 16) ||| a
+  termination_by data.size - i
+
+  word (loop 0 1 0).toNat
 
 def tag (t : Tag) : ByteArray := word t.counter ++ word t.writer
 

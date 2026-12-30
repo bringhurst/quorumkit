@@ -12,6 +12,44 @@ namespace QuorumKit.ABD.History
 
 open Record Foundation.BigEndian
 
+private def addByte (byte : UInt8) (sums : UInt32 × UInt32) : Id (ForInStep (UInt32 × UInt32)) :=
+  let a := (sums.1 + byte.toUInt32) % 65521
+  .yield (a, (sums.2 + a) % 65521)
+
+private def pack (sums : UInt32 × UInt32) := (sums.2 <<< 16) ||| sums.1
+
+/-- The scan counts up from zero. Lean's byte iterator counts the
+remaining bytes down to zero. At each cut both see the same byte and
+pass the same two sums to the next iteration. -/
+private theorem sameSums (data : ByteArray) (n : Nat) (h : n ≤ data.size) (a b : UInt32) :
+    checksum.loop data (data.size - n) a b = pack (ByteArray.forIn.loop (m := Id) data addByte n h (a, b)) := by
+  induction n generalizing a b with
+  | zero =>
+    simp [checksum.loop, ByteArray.forIn.loop, pack]
+    rfl
+  | succ n ih =>
+    -- There are n + 1 bytes left. Read this one and advance the index
+    -- to the start of the suffix of length n.
+    have more : data.size - (n + 1) < data.size := by omega
+    rw [checksum.loop, dite_eq_left more, ByteArray.forIn.loop]
+    rw [show data.size - (n + 1) + 1 = data.size - n by omega, ih (by omega)]
+    simp only [addByte, bind, show data.size - 1 - n = data.size - (n + 1) by omega]
+
+/-- The disk field still contains the two sums from RFC 1950, §2.2.
+This includes the initial pair for an empty input. -/
+theorem checksum_eq (data : ByteArray) : checksum data = (Id.run do
+    let mut a : UInt32 := 1
+    let mut b : UInt32 := 0
+    for byte in data do
+      a := (a + byte.toUInt32) % 65521
+      b := (b + a) % 65521
+    return word ((b <<< 16) ||| a).toNat) := by
+  have same := sameSums data data.size (Nat.le_refl _) 1 0
+  rw [Nat.sub_self] at same
+  unfold checksum
+  rw [same]
+  rfl
+
 private theorem width (x : Nat) : (word x).size = 8 := by
   simp [word, bytes_length]
 
