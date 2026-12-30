@@ -1,6 +1,8 @@
 //! Can a new learner recover Steve and see Shirley with the other four?
 
-use quorumkit::raft::{Entry, Membership, Peer, PeerError, StateMachine};
+use quorumkit::raft::{
+    CommitPosition, Entry, LogPosition, Membership, Peer, PeerError, StateMachine,
+};
 use std::error::Error;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -77,7 +79,7 @@ fn change(peer: &mut Peer<Edits>, term: u64, edit: Edit, names: &[&str]) -> Resu
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().collect();
-    let [_, phase, local, log, keys, running] = args.as_slice() else {
+    let [_, phase, local, log, keys, running, last @ ..] = args.as_slice() else {
         return Err("expected phase, peer, log, keys and run file".into());
     };
 
@@ -94,6 +96,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     peer.connect(keys, Duration::from_millis(500))?;
+    if reopen {
+        let [group, term, index] = last else {
+            return Err("expected group, term and index of B's removal".into());
+        };
+        let removed = CommitPosition {
+            group: group.clone(),
+            position: LogPosition {
+                term: term.parse()?,
+                index: index.parse()?,
+            },
+        };
+
+        loop {
+            if let Some(state) = peer.read_at_least(&removed)? {
+                println!("{}", state.0.concat());
+                break;
+            }
+            peer.step(WAIT)?;
+        }
+    }
 
     let mut term = 0;
     if leader {

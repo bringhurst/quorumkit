@@ -100,6 +100,11 @@ final class Resize {
     }
 
     try (var replica = (reopen ? group : group.bootstrap("a")).open(edits)) {
+      if (reopen) {
+        var removed = new CommitPosition(args[5], Long.parseLong(args[6]), Long.parseLong(args[7]));
+        report(replica.readAtLeast(removed, WAIT));
+      }
+
       var leader = replica.awaitLeadership(WAIT);
       if (reopen) {
         membership(leader);
