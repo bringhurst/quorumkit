@@ -81,7 +81,8 @@ jobs:
         run: ./api/rust/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
       - name: Run adapter simulations
         run: |
-          cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
+          cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON \
+            -DQUORUMKIT_BUILD_BACKUP=ON
           cmake --build simulation-build --parallel 4
           ctest --test-dir simulation-build --output-on-failure -L simulation
       - name: Run the Raft fee book and ABD board from the installed wheel
