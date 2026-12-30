@@ -18,6 +18,24 @@ if(BUILD_TESTING)
   set_tests_properties(raft_live_batch PROPERTIES LABELS live TIMEOUT 45)
 endif()
 
+add_executable(raft_groups groups.cpp)
+target_compile_features(raft_groups PRIVATE cxx_std_20)
+target_compile_options(raft_groups PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(raft_groups PRIVATE QuorumKit::BraftRpc)
+set_target_properties(raft_groups PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/benchmarks")
+
+if(BUILD_TESTING)
+  function(check_districts mode first second last)
+    add_test(NAME raft_groups_${mode} COMMAND "${CMAKE_COMMAND}"
+      "-DPROGRAM=$<TARGET_FILE:raft_groups>" "-DMODE=${mode}" "-DCOUNTS=${first};${second};${last}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/groups.cmake")
+    set_tests_properties(raft_groups_${mode} PROPERTIES LABELS live TIMEOUT 45)
+  endfunction()
+  check_districts(total 11 11 10)
+  check_districts(each 32 32 32)
+  check_districts(hot 31 0 1)
+endif()
+
 if(TARGET QuorumKit::BraftNode)
   live_host(raft_shim node.cpp)
   target_compile_definitions(raft_shim PRIVATE QUORUMKIT_NODE_SHIM)

@@ -337,6 +337,55 @@ measures the cost of sharing the sync on one voter. The live runs show
 overlapping ranges for a lone call and for several comparisons with
 stock braft.
 
+### How long does a quiet district wait?
+
+The [districts](raft_live/groups.cpp) share one front desk and two branch
+offices. Each office runs a brpc listener with a pool of workers. Each
+district has its own three-voter group. They all use the same three
+peer IDs. A correction names the district and the call number so a voter
+can catch a request sent to the wrong group.
+
+Use the live build above. Run one process per sample.
+
+```sh
+cmake --build build-live --target raft_groups
+./build-live/benchmarks/raft_groups 8 2 total 25
+./build-live/benchmarks/raft_groups 8 2 each 25
+./build-live/benchmarks/raft_groups 8 2 hot 25
+```
+
+The first two numbers give the district count and workers per office
+(1 to 32 each). Each voter can queue 64 requests. After all three copies
+of every file show Dave, the front desk takes calls at 32 scheduled times.
+The last argument sets the interval in ms (1 to 1,000). At 25 ms:
+
+* `total` sends 40 calls/s across the districts in turn.
+* `each` sends 40 calls/s to every district.
+* `hot` sends the 17th call to the last district and the other 31 to
+  district 0. Check how long the one caller in district 7 waits.
+
+`elapsed_ms` includes all 32 intervals and the time to apply any remaining
+writes on every voter. `peak_kib` is the process high-water mark for
+resident memory. `growth_kib_per_group` divides the increase since listener
+startup by the group count. That includes the first connections and shared
+buffers. Compare fresh processes on the same OS.
+
+Read one line per district. The counters start after warm-up.
+
+* `peak_queue` counts calls posted to the front desk that have yet to
+  reach a worker. `max_wait_us` and `max_reply_us` run from scheduled
+  arrival to the worker and to application on the leader, respectively.
+* `events` counts worker reports across the three voters, including RPCs,
+  timers and local calls. `wakeups` counts timer callbacks on the replica
+  workers. `max_late_ms` measures the longest wait from a scheduled wakeup
+  to the worker starting it.
+* `appends` counts `AppendEntries` requests at the two branch listeners,
+  including empty heartbeats. `max_gap_us` is the longest silence at
+  either follower within the measurement window.
+* The leader sends a heartbeat after 50 ms of inactivity. A follower
+  starts a pre-vote after five seconds of silence. `election_timeouts`
+  counts new pre-vote rounds. A new leader or a failed write ends the run.
+
 ### When can Alice write again after a restart?
 
 Run the same disk program with a log full of corrections. The two
