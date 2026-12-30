@@ -165,15 +165,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   endif()
 endif()
 
-if(TARGET brpc::brpc)
-  set(quorumkit_brpc brpc::brpc)
-elseif(QUORUMKIT_BUILD_BRPC)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(QUORUMKIT_BRPC REQUIRED IMPORTED_TARGET brpc)
-  set(quorumkit_brpc PkgConfig::QUORUMKIT_BRPC)
-endif()
+if(QUORUMKIT_BUILD_BRPC OR TARGET brpc::brpc)
+  include(../../cmake/QuorumKitBrpc.cmake)
+  if(NOT TARGET QuorumKit::BraftBrpc)
+    message(FATAL_ERROR "Install brpc with vcpkg or put brpc.pc on PKG_CONFIG_PATH")
+  endif()
 
-if(quorumkit_brpc)
   find_package(Threads REQUIRED)
   add_library(quorumkit_braft_rpc STATIC
     cli_client.cpp live_membership.cpp live_replica.cpp live_rpc.cpp live_runtime.cpp rpc.cpp rpc_endpoint.cpp cli.proto
@@ -181,9 +178,7 @@ if(quorumkit_brpc)
   protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
   target_include_directories(quorumkit_braft_rpc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(quorumkit_braft_rpc
-    PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot
-      $<BUILD_INTERFACE:${quorumkit_brpc}>
-      $<INSTALL_INTERFACE:QuorumKit::BraftBrpc>
+    PUBLIC protobuf::libprotobuf quorumkit_braft_follower quorumkit_braft_snapshot QuorumKit::BraftBrpc
     PRIVATE quorumkit_braft_append Threads::Threads
   )
 
@@ -200,7 +195,7 @@ if(quorumkit_brpc)
 endif()
 
 if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
-  if(NOT quorumkit_brpc)
+  if(NOT TARGET quorumkit_braft_rpc)
     message(FATAL_ERROR "The braft C++ shim requires QUORUMKIT_BUILD_BRPC or an existing brpc target")
   endif()
 
@@ -209,8 +204,7 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   add_library(quorumkit_braft_state_machine STATIC legacy/state_machine.cpp)
   target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
   target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::RaftCore protobuf::libprotobuf
-    $<BUILD_INTERFACE:${quorumkit_brpc}>
-    $<INSTALL_INTERFACE:QuorumKit::BraftBrpc>
+    QuorumKit::BraftBrpc
     $<INSTALL_INTERFACE:QuorumKit::BraftHeaders>
   )
   set_target_properties(quorumkit_braft_state_machine PROPERTIES EXPORT_NAME BraftStateMachine)

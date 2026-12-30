@@ -5,7 +5,7 @@ option(QUORUMKIT_BUILD_BENCHMARKS "Build the native benchmarks with Google Bench
 option(QUORUMKIT_BUILD_RAFT_PEER "Build the live Raft voter with disk storage and packet codecs" OFF)
 option(QUORUMKIT_BUILD_BRAFT_COMPAT "Build the braft adapter and live Raft voter" OFF)
 option(QUORUMKIT_BUILD_TRANSPORT "Build the mutual TLS packet transport" OFF)
-option(QUORUMKIT_BUILD_BRPC "Find brpc through pkg-config and build the RPC adapter" OFF)
+option(QUORUMKIT_BUILD_BRPC "Find brpc and build the RPC adapter" OFF)
 option(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS "Test against an installed stock braft library" OFF)
 option(QUORUMKIT_BUILD_BRAFT_CPP_SHIM "Build the braft C++ shim" OFF)
 option(QUORUMKIT_BUILD_BRAFT_MERGED_META "Enable LevelDB term and vote storage in the braft adapter" OFF)
@@ -61,6 +61,7 @@ if(QUORUMKIT_INSTALL)
   endif()
 
   if(TARGET quorumkit_braft_rpc)
+    install(FILES cmake/QuorumKitBrpc.cmake DESTINATION "${package_directory}")
     install(EXPORT QuorumKitBraftRpcTargets NAMESPACE QuorumKit:: DESTINATION "${package_directory}")
   endif()
 
