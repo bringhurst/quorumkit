@@ -601,6 +601,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "snapshot-retry") {
       DownloadSnapshot(SnapshotDownload::kRetry);
       DownloadSnapshot(SnapshotDownload::kExpire);
+      DownloadSnapshot(SnapshotDownload::kTooLarge);
       DownloadSnapshot(SnapshotDownload::kLocalLimit);
       return 0;
     }

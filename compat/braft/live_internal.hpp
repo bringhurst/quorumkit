@@ -79,8 +79,15 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   void AfterEvent();
   void Tick();
 
+  struct Download {
+    uint64_t id;
+    raft::LogPosition cut;
+    std::shared_ptr<StagedSnapshot> stage{};
+    std::error_code error{};
+  };
+
   void Receive(RpcMethod method, const RpcPacket& packet, RpcReply reply);
-  void FinishDownload(uint64_t id, std::shared_ptr<StagedSnapshot> stage);
+  void FinishDownload(Download result);
   void QueueReply(RequestToken token, std::error_code ec, RpcPacket reply, TimeMs sent = 0);
   void SendSnapshot(std::shared_ptr<brpc::Channel> channel, OutboundRequest request, std::shared_ptr<const void> slot);
   void Send(OutboundRequest request);

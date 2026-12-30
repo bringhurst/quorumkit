@@ -155,10 +155,12 @@ void LiveReplica::Impl::Receive(RpcMethod method, const RpcPacket& packet, RpcRe
                   retry_window_ms = options.install_timeout_ms, limits = options.download,
                   stop = download_stop.get_token(), authenticator = authenticator, family = outbound_family,
                   slot = std::move(slot)]() mutable {
-    const bool connect = !stop.stop_requested() && AllowsOutbound(task.reader.address, family);
-    const auto channel = connect ? Connect(task.reader.address, timeout, authenticator) : nullptr;
-    std::shared_ptr<StagedSnapshot> stage;
-    if (channel) {
+    Download result{task.id, {static_cast<uint64_t>(task.expected.term), static_cast<uint64_t>(task.expected.index)}};
+    if (stop.stop_requested()) {
+      result.error = std::make_error_code(std::errc::operation_canceled);
+    } else if (!AllowsOutbound(task.reader.address, family)) {
+      result.error = std::make_error_code(std::errc::address_family_not_supported);
+    } else if (const auto channel = Connect(task.reader.address, timeout, authenticator)) {
       const StagedSnapshot::Fetch fetch = [&](const RpcPacket& request, RpcPacket& response) {
         return detail::CallRpc(*channel, RpcMethod::kGetFile, request, response, stop);
       };
@@ -167,33 +169,43 @@ void LiveReplica::Impl::Receive(RpcMethod method, const RpcPacket& packet, RpcRe
         const auto delay = rate && rate->retry_delay ? rate->retry_delay() : std::chrono::milliseconds(100);
         return detail::WaitForSnapshotRetry(elapsed, std::chrono::milliseconds(retry_window_ms), delay, stop);
       };
-      std::error_code ignored;
-      stage =
-          StagedSnapshot::Download(task.storage, task.expected, task.reader.reader_id, limits, fetch, ignored, retry);
+
+      result.stage = StagedSnapshot::Download(task.storage, task.expected, task.reader.reader_id, limits, fetch,
+                                              result.error, retry);
+    } else {
+      result.error = std::make_error_code(std::errc::host_unreachable);
     }
 
     slot.reset();
     if (auto self = weak.lock()) {
-      self->worker.Post([weak, id = task.id, stage = std::move(stage)]() mutable {
+      self->worker.Post([weak, result = std::move(result)]() mutable {
         if (auto state = weak.lock()) {
-          state->FinishDownload(id, std::move(stage));
+          state->FinishDownload(std::move(result));
         }
       });
     }
   });
 }
 
-void LiveReplica::Impl::FinishDownload(uint64_t id, std::shared_ptr<StagedSnapshot> stage) {
+void LiveReplica::Impl::FinishDownload(Download result) {
   downloading = false;
   if (stop_pending) {
-    stage.reset();
+    result.stage.reset();
     MaybeFinishStop();
     return;
   }
 
+  // Always settle the driver's ticket, even if the download failed.
+  // The driver knows the current term and whether a later commit now
+  // covers this cut. Keep the file error local to the receiving voter.
   RpcPacket response;
   auto reply = std::exchange(download_reply, {});
-  const auto ec = driver->CompleteSnapshotInstall(detail::LiveNow(), id, stage.get(), callbacks.load, response);
+  const auto ec =
+      driver->CompleteSnapshotInstall(detail::LiveNow(), result.id, result.stage.get(), callbacks.load, response);
+  if (result.error && callbacks.download_failed) {
+    callbacks.download_failed(result.cut, result.error);
+  }
+
   reply(ec, std::move(response));
   AfterEvent();
 }

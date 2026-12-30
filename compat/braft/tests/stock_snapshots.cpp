@@ -260,6 +260,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
   Check(error, "start the receiver runtime");
   const auto receiver = runtime->Address() + ":7";
   const bool expire = scenario == SnapshotDownload::kExpire;
+  const bool too_large = scenario == SnapshotDownload::kTooLarge;
   const bool fail_waiting = scenario == SnapshotDownload::kFailWaiting;
   const bool stall = fail_waiting || scenario == SnapshotDownload::kStopWaiting;
   const auto failure = std::make_error_code(std::errc::io_error);
@@ -279,14 +280,20 @@ void DownloadSnapshot(SnapshotDownload scenario) {
                                       }});
   }
 
-  const compat::LiveReplica::Options options{.replica = {.data_directory = destination,
-                                                         .group_id = kGroup,
-                                                         .local_peer = receiver,
-                                                         .snapshot_voters = {.peers = {sender}, .old_peers = {}}},
-                                             .download = {.chunk_bytes = 4, .rate_limit = budget},
-                                             .rpc_timeout_ms = expire ? 500 : 10000,
-                                             .install_timeout_ms = expire ? 500 : 120000};
+  const compat::LiveReplica::Options options{
+      .replica = {.data_directory = destination,
+                  .group_id = kGroup,
+                  .local_peer = receiver,
+                  .snapshot_voters = {.peers = {sender}, .old_peers = {}}},
+      .download = {.chunk_bytes = 4, .max_snapshot_bytes = too_large ? 3u : 1024u, .rate_limit = budget},
+      .rpc_timeout_ms = expire ? 500 : 10000,
+      .install_timeout_ms = expire ? 500 : 120000};
   std::atomic<int> restored = 0;
+  std::atomic<unsigned> errors = 0;
+  std::atomic<bool> reported = false;
+  const auto expected = expire      ? std::errc::timed_out
+                        : too_large ? std::errc::file_too_large
+                                    : std::errc::address_family_not_supported;
   const compat::LiveReplica::Callbacks callbacks{
       .apply = [&](auto, const auto&) { return fail_waiting ? failure : std::error_code{}; },
       .load =
@@ -302,7 +309,12 @@ void DownloadSnapshot(SnapshotDownload scenario) {
           },
       .capture = {},
       .view = {},
-      .failed = {}};
+      .failed = {},
+      .download_failed =
+          [&](auto position, auto ec) {
+            reported = position.index == 3 && position.term == 2 && ec == expected;
+            ++errors;
+          }};
   auto replica = compat::LiveReplica::Open(runtime, options, callbacks, error);
   Check(error, "open the snapshot receiver");
 
@@ -345,6 +357,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     braft::InstallSnapshotResponse response;
     Require(response.ParseFromString(packet.body) && !response.success() && file_calls == 0,
             "make no file requests outside the outbound family");
+    Require(errors == 1 && reported, "identify the refused file route and offered cut");
 
     installed = send_install(ipv4_egress ? address : "[0:0:0:0:0:0:0:1]" + port);
     const auto [allowed_error, allowed_packet] = wait_for_install();
@@ -364,13 +377,14 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     return;
   }
 
-  if (expire) {
+  if (expire || too_large) {
     const auto [ec, packet] = wait_for_install();
-    Check(ec, "finish the stalled snapshot install");
+    Check(ec, "finish the refused snapshot install");
     braft::InstallSnapshotResponse response;
     Require(response.ParseFromString(packet.body) && !response.success(), "refuse an incomplete snapshot");
-    Require(chunk_attempts > 0 && restored == 0 && std::filesystem::is_empty(storage),
-            "drop the staged snapshot when the retry window ends");
+    Require(errors == 1 && reported, "report the download error and offered cut before replying");
+    Require((!expire || chunk_attempts > 0) && restored == 0 && std::filesystem::is_empty(storage),
+            "drop the failed stage without activating the image");
     return;
   }
 
@@ -398,6 +412,7 @@ void DownloadSnapshot(SnapshotDownload scenario) {
     braft::InstallSnapshotResponse installed_snapshot;
     Require(installed_snapshot.ParseFromString(packet.body) && installed_snapshot.success() && restored == 1,
             "restore the snapshot after the retry");
+    Require(errors == 0, "a successful retry reported a failed download");
     return;
   }
 

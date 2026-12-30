@@ -363,6 +363,7 @@ void VoterChangeCompletion();
 enum class SnapshotDownload {
   kRetry,
   kExpire,
+  kTooLarge,
   kStop,
   kLocalLimit,
   kStopWaiting,

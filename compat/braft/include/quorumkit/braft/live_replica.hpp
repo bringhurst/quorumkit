@@ -114,6 +114,10 @@ class LiveReplica final {
     // that left an older generation pinned by a reader.
     std::function<void(const SnapshotPrune&)> pruned{};
 
+    // A file transfer failed before the stage was ready. Report the
+    // offered cut and local error on the owner before answering the RPC.
+    std::function<void(raft::LogPosition, std::error_code)> download_failed{};
+
     // Observe follower transitions before applying entries from the leader.
     raft::FollowingChanged following_changed{};
 

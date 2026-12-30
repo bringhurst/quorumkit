@@ -47,6 +47,15 @@ the first chunk waiting? There are two budgets, one at each end.
    Install only ahead of commit. Publish before editing the log, keep a
    suffix only at a matching term, then load the application.
 
+If the transfer fails, `LiveReplica::Callbacks::download_failed` gives
+the receiving voter the offered term and index and the file error.
+For example, a retry window can expire at offset 4. The callback runs
+once on the replica worker with `timed_out`. A retry that succeeds
+within the window produces no error. Copy the fields before returning.
+
+The driver still checks its current term and commit index before it
+answers the sender. A later commit can cover a cut whose download failed.
+
 ## Who takes out the trash?
 
 Suppose the receiver crashes after downloading the chunk. Who knows
