@@ -156,8 +156,12 @@ def hasContacts (state : ReplicaState) (contacts : Array UInt64) : Bool :=
 def checkContacts (state : ReplicaState) (contacts : Array UInt64) : ReplicaState :=
   checkLeaderQuorum state contacts.toList
 
+-- A missing voter has no confirmed entries.
+private def matchedIndex (positions : List (UInt64 × UInt64)) (peer : UInt64) : Nat :=
+  ((positions.lookup peer).getD 0).toNat
+
 def commitMatches (peers indexes : Array UInt64) (peer : UInt64) : Nat :=
-  (((peers.toList.zip indexes.toList).lookup peer).getD 0).toNat
+  matchedIndex (peers.toList.zip indexes.toList) peer
 
 def commitEntries (committed : UInt64) (terms : Array UInt64) : List (Nat × UInt64) :=
   (terms.toList.zipIdx (committed.toNat + 1)).map Prod.swap
@@ -192,6 +196,21 @@ theorem commit_spec (state : ReplicaState) (committed : UInt64) (terms peers ind
   have same : (commit state committed terms peers indexes).toNat = chosen :=
     UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt upper fits)
   exact ⟨same, same.symm ▸ lower, same.symm ▸ upper⟩
+
+/-- The host checks the term order and counts the entries from earlier
+terms after `committed`. Only the remaining suffix can advance commit.
+Build the peer table once for all probes in this decision. -/
+def commitWindow (state : ReplicaState) (committed older : UInt64) (peers indexes : Array UInt64) : UInt64 :=
+  match activeMembership state with
+  | none => committed
+  | some membership =>
+    let positions := peers.toList.zip indexes.toList
+    let lower := committed.toNat + older.toNat
+    let tip := quorumTip membership.configuration (matchedIndex positions) lower state.hard.lastLogIndex.toNat
+
+    -- A quorum at the last older entry alone proves nothing about this
+    -- term. Leave the whole older prefix pending until a new entry passes.
+    if lower < tip then UInt64.ofNat tip else committed
 
 @[export quorumkit_lean_result_state]
 def resultState (result : ReplicaState × Bool) : ReplicaState := result.1

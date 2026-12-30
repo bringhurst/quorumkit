@@ -115,6 +115,21 @@ theorem leaderCommit_mono_matches (configuration : Configuration) (first second 
   · exact Nat.le_trans (Nat.le_of_not_gt advanced)
       (leaderCommit_monotone configuration second term committed entries)
 
+/-- Search the current term's entries in `(lower, upper]`. A majority
+that saved an entry also saved its prefix. Probe the upper midpoint so
+either answer removes at least one candidate. Return `lower` if none pass. -/
+def quorumTip (configuration : Configuration) (matched : UInt64 → Nat) (lower upper : Nat) : Nat :=
+  if lower < upper then
+    let probe := (lower + upper + 1) / 2
+    if replicated configuration matched probe then
+      quorumTip configuration matched probe upper
+    else
+      quorumTip configuration matched lower (probe - 1)
+  else
+    lower
+termination_by upper - lower
+decreasing_by all_goals omega
+
 private def matchExample (peer : UInt64) : Nat :=
   if peer = 1 then 6 else if peer = 2 then 5 else if peer = 3 then 4 else 0
 

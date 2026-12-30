@@ -207,7 +207,13 @@ example :
       empty rfl rfl rfl rfl rfl
   let peers : Array UInt64 := #[1, 2, 4, 5]
   let indexes : Array UInt64 := #[8, 8, 8, 8]
-  have advanced : (7 : UInt64).toNat < (Native.commit after 7 #[2] peers indexes).toNat := by decide
+
+  -- C found no older entries after the snapshot. Use the search result
+  -- to advance the same membership boundary as the full term scan.
+  have advanced : (7 : UInt64).toNat < (Native.commit after 7 #[2] peers indexes).toNat := by
+    rw [← commitWindow_eq after 7 0 #[2] peers indexes (by simp) (by simp [after]) rfl rfl]
+    decide +kernel
+
   refine ⟨(written.advance_native after 7 #[2] peers indexes rfl rfl (by decide)).1, ?_⟩
   exact written.native_commit_intersects_recovered_election empty rfl after rfl 7 #[2] peers indexes
     rfl (by decide) advanced 0 ⟨3, 3, [2, 3]⟩ rfl
