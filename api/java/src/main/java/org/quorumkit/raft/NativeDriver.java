@@ -15,6 +15,9 @@ import org.quorumkit.internal.NativeHandle;
 /// exceptions and transport callbacks out of the native stack.
 @NullMarked
 final class NativeDriver implements AutoCloseable {
+  // Match the native peer's one-packet snapshot profile.
+  static final int MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
+
   // Operation numbers in bridge.cpp.
   enum Op {
     OPEN(0),

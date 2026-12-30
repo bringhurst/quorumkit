@@ -8,6 +8,7 @@
 #include "../../instance.hpp"
 #include "link.hpp"
 #include "membership.hpp"
+#include "profile.hpp"
 #include "write.hpp"
 
 // The front desk just confirmed a correction. What can the leader send now?
@@ -22,9 +23,8 @@ using Result = quorumkit_raft_peer_result;
 
 namespace {
 
-constexpr size_t kCommand = 64 * 1024 * 1024;
-// Leave room for the route, both voter lists and the entry headers.
-constexpr size_t kPacket = kCommand + 4 * 1024 * 1024;
+using raft::peer::kCommand;
+using raft::peer::kPacket;
 
 bool Valid(quorumkit_raft_bytes bytes, size_t limit) { return bytes.size <= limit && (bytes.size == 0 || bytes.data); }
 
@@ -680,7 +680,7 @@ Result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now, con
 }
 
 Result quorumkit_raft_peer_snapshot(quorumkit_raft_peer* peer, uint64_t now, quorumkit_raft_bytes state) {
-  if (!Valid(state, kCommand)) {
+  if (!Valid(state, raft::peer::kSnapshotState)) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }
 

@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "profile.hpp"
 #include "transport.hpp"
 
 namespace quorumkit::raft::peer {
@@ -16,8 +17,12 @@ protocol::SnapshotResponse Install(Driver& driver, TimeMs now, const protocol::R
 
   const auto term = input.Number();
   const auto image = input.data;
+  if (image.size() > kImage) {
+    throw InvalidPacket();
+  }
+
   const auto metadata = input.Snapshot();
-  auto state = input.Bytes();
+  auto state = input.Bytes(kSnapshotState);
   input.End();
 
   SnapshotAdmission admission;
@@ -53,7 +58,11 @@ std::string Encode(const OutboundRequest& request, const Store& store) {
     out.Bytes(snapshot.route.from);
     out.Bytes(snapshot.route.to);
     out.Long(snapshot.term);
-    out.data += store.Image();
+    const auto image = store.Image();
+    if (image.empty() || out.data.size() > kInstallHeader || image.size() > kImage) {
+      throw InvalidPacket();
+    }
+    out.data += image;
   } else {
     braft::RpcMethod method;
     braft::RpcPacket packet;

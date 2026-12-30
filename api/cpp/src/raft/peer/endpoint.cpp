@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "profile.hpp"
 #include "transport.hpp"
 
 // The front desk has saved Steve. Can its reply finish a call that the
@@ -32,7 +33,7 @@ void Endpoint::Restart(TimeMs now) {
 
       Reader image{bytes};
       snapshot = image.Snapshot();
-      updates_.push_back({Update::Kind::kSnapshot, snapshot->position, image.Bytes()});
+      updates_.push_back({Update::Kind::kSnapshot, snapshot->position, image.Bytes(kSnapshotState)});
       image.End();
     }
 
@@ -62,9 +63,19 @@ std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
     return std::make_error_code(std::errc::operation_not_supported);
   }
 
+  // Both the C peer and Java reach this point. A larger state could
+  // compact away the only log a new learner can use to catch up.
+  if (data.size() > kSnapshotState) {
+    return std::make_error_code(std::errc::message_size);
+  }
+
   return driver_->SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
     Writer snapshot;
     snapshot.Snapshot(metadata);
+    if (snapshot.data.size() > kImage - 4 - data.size()) {
+      return SnapshotPublication{.error = std::make_error_code(std::errc::message_size)};
+    }
+
     snapshot.Bytes(data);
     return SnapshotPublication{.error = store_.Publish(snapshot.data), .published = true};
   });
@@ -87,6 +98,10 @@ std::vector<Call> Endpoint::TakeRequests() {
 }
 
 std::string Endpoint::Receive(TimeMs now, std::string_view sender, std::string_view packet) {
+  if (packet.size() > kPacket) {
+    throw InvalidPacket();
+  }
+
   const protocol::Route route{config_.group_id, std::string(sender), config_.local_peer};
   return peer::Receive(*driver_, now, route, Reader{packet}, store_, updates_, snapshots_);
 }
