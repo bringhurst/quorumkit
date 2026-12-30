@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "neighbor.hpp"
 #include "quorumkit/braft/live_replica.hpp"
 
 namespace {
@@ -315,7 +316,8 @@ Runtime Listen(std::map<std::string, District>& directory, std::size_t voter, st
   return runtime;
 }
 
-void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chrono::milliseconds interval) {
+void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chrono::milliseconds interval,
+         std::string_view fault) {
   auto path = (std::filesystem::temp_directory_path() / "quorumkit-districts.XXXXXX").string();
   if (!mkdtemp(path.data())) {
     throw std::system_error(errno, std::generic_category());
@@ -354,6 +356,14 @@ void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chr
     group->Drain();
   }
 
+  // Open the neighbor last. With one worker both leaders run on the
+  // same thread. Release it before any replica joins, including on failure.
+  std::unique_ptr<registry::Neighbor> neighbor;
+  if (!fault.empty()) {
+    neighbor = std::make_unique<registry::Neighbor>(fault, offices.front(), disk.root);
+    neighbor->Start();
+  }
+
   const auto start = Clock::now();
   for (auto* group : groups) {
     group->Begin(start);
@@ -364,6 +374,9 @@ void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chr
   for (std::size_t slot = 0; slot < kSlots; ++slot) {
     const Time arrival = start + interval * slot;
     std::this_thread::sleep_until(arrival);
+    if (neighbor && slot == 8) {
+      neighbor->Release();
+    }
 
     const auto write = [&](std::size_t i) { groups[i]->Post(*replicas[i][0], arrival); };
     if (mode == "each") {
@@ -388,12 +401,19 @@ void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chr
   }
 
   const auto peak = PeakKiB();
+  const auto open_groups = count + (neighbor ? 1 : 0);
+  if (neighbor) {
+    neighbor->Check();
+    neighbor.reset();
+  }
+
   replicas.clear();
   offices = {};
 
   std::cout << "groups=" << count << " workers=" << workers << " mode=" << mode << " interval_ms=" << interval.count()
+            << " neighbor=" << (fault.empty() ? "none" : fault)
             << " elapsed_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count()
-            << " peak_kib=" << peak << " growth_kib_per_group=" << (peak - base) / count << '\n';
+            << " peak_kib=" << peak << " growth_kib_per_group=" << (peak - base) / open_groups << '\n';
   for (auto* group : groups) {
     group->Report();
   }
@@ -402,8 +422,9 @@ void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chr
 }  // namespace
 
 int main(int argc, char** argv) try {
-  if (argc != 5) {
-    throw std::invalid_argument("pass group count, workers per office, total/each/hot and arrival interval in ms");
+  if (argc != 5 && argc != 6) {
+    throw std::invalid_argument(
+        "pass group count, workers per office, total/each/hot, interval in ms and optional fault");
   }
 
   const std::string_view mode = argv[3];
@@ -411,7 +432,13 @@ int main(int argc, char** argv) try {
     throw std::invalid_argument("choose total, each or hot");
   }
 
-  Run(Number(argv[1], kSlots), Number(argv[2], kSlots), mode, std::chrono::milliseconds(Number(argv[4], 1000)));
+  const auto count = Number(argv[1], kSlots);
+  const std::string_view fault = argc == 6 ? argv[5] : "";
+  if (argc == 6 && (fault.empty() || count != 1 || mode != "total")) {
+    throw std::invalid_argument("use one measured district and total mode with a neighbor");
+  }
+
+  Run(count, Number(argv[2], kSlots), mode, std::chrono::milliseconds(Number(argv[4], 1000)), fault);
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';
