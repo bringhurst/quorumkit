@@ -389,6 +389,50 @@ void CheckCut(const char* binary, int number, bool after) {
   std::filesystem::remove_all(directory);
 }
 
+// A failed close on the temporary marker must leave both the previous
+// marker and every log entry available on the next open.
+void FailMarkerClose() {
+  const auto directory = TempDirectory();
+  const compat::SegmentLog::Options options{.segment_bytes = 1};
+  const std::array records{compat::LogRecord{1, compat::EntryType::kData, "7"},
+                           compat::LogRecord{2, compat::EntryType::kData, "2"}};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && !log->ReplaceSuffix(0, records));
+
+  const auto marker = directory / "log_meta.quorumkit.tmp";
+  assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", marker.c_str(), 1) == 0);
+  assert(log->CompactPrefix(2) == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
+  log.reset();
+
+  assert(!std::filesystem::exists(marker));
+  for (int restart = 0; restart < 2; ++restart) {
+    log = compat::SegmentLog::Open(directory, options, ec);
+    assert(log && !ec && log->FirstIndex() == 1 && log->LastIndex() == 2);
+    compat::StoredLogRecord record;
+    assert(!log->Read(1, record) && record.term == 1 && record.payload == "7");
+    assert(!log->Read(2, record) && record.term == 2 && record.payload == "2");
+    log.reset();
+  }
+  std::filesystem::remove_all(directory);
+}
+
+void FailVoteClose() {
+  const auto directory = TempDirectory();
+  const std::string voter = "127.0.0.1:5000:0";
+  assert(!compat::SaveHardState(directory, {.term = 1, .voted_for = voter}));
+
+  const auto pending = directory / "raft_meta.quorumkit.tmp";
+  assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", pending.c_str(), 1) == 0);
+  assert(compat::SaveHardState(directory, {.term = 2, .voted_for = {}}) == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
+  assert(!std::filesystem::exists(pending));
+  compat::HardState vote;
+  assert(!compat::LoadHardState(directory, vote) && vote.term == 1 && vote.voted_for == voter);
+  std::filesystem::remove_all(directory);
+}
+
 // A segment can straddle the cut. Keep all its bytes until the last
 // entry in it falls below the durable first index.
 void KeepOverlappingPrefix() {
@@ -811,6 +855,8 @@ int main(int argc, char** argv) {
   for (unsigned survivors = 0; survivors < 8; ++survivors) {
     InterruptedPrefix(survivors);
   }
+  FailMarkerClose();
+  FailVoteClose();
   KeepOverlappingPrefix();
   CheckBeforeCleanup();
   ResetLogAfterIncompleteRemoval();

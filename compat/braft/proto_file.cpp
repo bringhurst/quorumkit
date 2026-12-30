@@ -57,7 +57,13 @@ std::error_code WriteTemp(int directory, const char* name, std::string_view payl
     return ec;
   }
 
-  return SyncFile(file.Get());
+  if (auto ec = SyncFile(file.Get())) {
+    return ec;
+  }
+
+  // A late write error must reach the caller before rename makes the
+  // new vote, first index or snapshot visible on the next open.
+  return file.CloseWriter();
 }
 
 }  // namespace
