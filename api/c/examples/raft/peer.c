@@ -98,7 +98,9 @@ int main(int argc, char** argv) {
 
   const char* voters[] = {"a", "b", "c"};
   quorumkit_raft_peer* peer;
-  if (quorumkit_raft_peer_create("registry", argv[1], argv[2], voters, 3, Now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
+  const quorumkit_raft_peer_options options = {"registry",  argv[1], argv[2], QUORUMKIT_RAFT_BOOTSTRAP,
+                                               {voters, 3}, NULL};
+  if (quorumkit_raft_peer_open(&options, Now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
     return 1;
   }
 

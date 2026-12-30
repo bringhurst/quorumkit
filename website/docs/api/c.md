@@ -210,7 +210,9 @@ int main(int argc, char** argv) {
 
   const char* voters[] = {"a", "b", "c"};
   quorumkit_raft_peer* peer;
-  if (quorumkit_raft_peer_create("registry", argv[1], argv[2], voters, 3, Now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
+  const quorumkit_raft_peer_options options = {"registry",  argv[1], argv[2], QUORUMKIT_RAFT_BOOTSTRAP,
+                                               {voters, 3}, NULL};
+  if (quorumkit_raft_peer_open(&options, Now(), &peer) != QUORUMKIT_RAFT_PEER_OK) {
     return 1;
   }
 
@@ -246,7 +248,8 @@ Link your C11 target to `QuorumKit::RaftSimulation` for the first
 example or `QuorumKit::RaftPeer` for the second. [Enroll each voter](../raft/processes.md#connect-a-voter-over-tls)
 and keep it on its opening thread. [The peer API][header] also lets you
 deliver requests and replies through your own authenticated transport.
-Create each directory once. Use `quorumkit_raft_peer_reopen` after a
+Create each directory once. Set `start` to `QUORUMKIT_RAFT_REOPEN`
+and `voters` to `{NULL, 0}` after a
 restart. Stop if recovery fails.
 
 <span id="run-the-vote"></span>

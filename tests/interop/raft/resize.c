@@ -124,15 +124,20 @@ int main(int argc, char** argv) {
   const bool leader = strcmp(argv[2], "a") == 0;
 
   struct Registry registry = {0};
-  quorumkit_raft_peer_result result;
-  if (reopen) {
-    result = quorumkit_raft_peer_reopen("registry", argv[2], argv[3], Now(), &registry.peer);
-  } else if (leader) {
-    const char* voters[] = {"a"};
-    result = quorumkit_raft_peer_create("registry", argv[2], argv[3], voters, 1, Now(), &registry.peer);
-  } else {
-    result = quorumkit_raft_peer_join_as_learner("registry", argv[2], argv[3], Now(), &registry.peer);
+  const char* voters[] = {"a"};
+  quorumkit_raft_peer_options options = {.group = "registry",
+                                         .local = argv[2],
+                                         .directory = argv[3],
+                                         .start = QUORUMKIT_RAFT_REOPEN,
+                                         .snapshot_format = "names/1"};
+  if (!reopen && leader) {
+    options.start = QUORUMKIT_RAFT_BOOTSTRAP;
+    options.voters = (quorumkit_raft_peer_names){voters, 1};
+  } else if (!reopen) {
+    options.start = QUORUMKIT_RAFT_JOIN_AS_LEARNER;
   }
+
+  quorumkit_raft_peer_result result = quorumkit_raft_peer_open(&options, Now(), &registry.peer);
 
   assert(result == QUORUMKIT_RAFT_PEER_OK);
   Drain(&registry, result);

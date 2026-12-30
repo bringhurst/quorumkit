@@ -88,6 +88,7 @@ int main(int argc, char** argv) {
                           edits += entry.data;
                           ++count;
                         }};
+  options.snapshot_format = "names/1";
   options.restore = [&](quorumkit::raft::AppliedData image) {
     assert(edits.empty() && image.position.index == 20);
     edits = std::move(image.data);

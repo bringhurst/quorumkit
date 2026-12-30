@@ -63,7 +63,7 @@ final class Engine<S, C, R> {
             .peers(config.initial.orElse(List.of()))
             .text(config.directory);
         request.write(config.initial.isPresent() ? 1 : 0);
-        request.write(machine.snapshots().isPresent() ? 1 : 0);
+        request.text(machine.snapshotFormat().map(Raft::id).orElse(""));
 
         boolean solo = config.directory.isEmpty() && !simulated;
         request.number(seed).count(solo ? 10 : 500).count(solo ? 0 : 500).count(solo ? 2 : 50);

@@ -52,7 +52,8 @@ void Correction() {
   other.join();
 
   quorumkit_raft_peer* b;
-  assert(quorumkit_raft_peer_create(kGroup, kB, "right", kVoters, 3, 10, &b) == QUORUMKIT_RAFT_PEER_OK);
+  const quorumkit_raft_peer_options options{kGroup, kB, "right", QUORUMKIT_RAFT_BOOTSTRAP, {kVoters, 3}, "sign/1"};
+  assert(quorumkit_raft_peer_open(&options, 10, &b) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_wait(b, 10, 0) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_connect(b, "a", 1000) == QUORUMKIT_RAFT_PEER_CONFIG);
   assert(quorumkit_raft_peer_connect(b, "b", 1000) == QUORUMKIT_RAFT_PEER_OK);
@@ -96,7 +97,7 @@ void Correction() {
 
   AppliedData copy{};
   auto update_copy = [&](AppliedData entry) { copy = std::move(entry); };
-  auto recovered = Peer::Reopen({kGroup, kB, "right", update_copy, update_copy});
+  auto recovered = Peer::Reopen({kGroup, kB, "right", update_copy, update_copy, "sign/1"});
   assert(copy.data == kEdit && copy.position.index == position.index);
   recovered.Connect("b", 1s);
 

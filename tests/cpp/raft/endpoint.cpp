@@ -1,5 +1,7 @@
 #include "endpoint.hpp"
 
+#include <zlib.h>
+
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
@@ -90,8 +92,8 @@ raft::TimeMs Elect(Endpoint& a, Endpoint& b) {
 
 void Corrections(const fs::path& root) {
   const raft::VoterConfiguration voters{{"a", "b", "c"}, {}};
-  Endpoint a({"registry", "a", voters}, {}, root / "a", true, true, 0);
-  Endpoint b({"registry", "b", voters}, {}, root / "b", true, true, 0);
+  Endpoint a({"registry", "a", voters}, {}, root / "a", true, "sign/1", 0);
+  Endpoint b({"registry", "b", voters}, {}, root / "b", true, "sign/1", 0);
   auto now = Elect(a, b);
 
   const std::string edit("A\0B", 3);
@@ -123,6 +125,15 @@ void Corrections(const fs::path& root) {
   assert(!b.SaveSnapshot(now, "paid"));
 }
 
+// Check the roster and state limits even when the checksum is valid.
+void FinishImage(raft::peer::Writer& packet, size_t start) {
+  const auto body = std::string_view(packet.data).substr(start);
+  const auto sum = crc32_z(0, reinterpret_cast<const Bytef*>(body.data()), body.size());
+  for (int shift = 24; shift >= 0; shift -= 8) {
+    packet.Byte(sum >> shift);
+  }
+}
+
 // A joint cut can have the same name on both lists. A name repeated
 // within either list would give two seats to the same voter.
 void SnapshotVoters(const fs::path& path) {
@@ -145,6 +156,10 @@ void SnapshotVoters(const fs::path& path) {
     out.Bytes(remote);
     out.Bytes(local);
     out.Long(3);
+    const auto start = out.data.size();
+    out.data.append("QKRI\1");
+    out.Bytes(group);
+    out.Bytes("sign/1");
     out.Long(3);
     out.Long(2);
     for (const auto* rows : {&current, &old}) {
@@ -154,18 +169,19 @@ void SnapshotVoters(const fs::path& path) {
       }
     }
     out.Bytes("7");
+    FinishImage(out, start);
     return out.data;
   };
 
   // Invalid bootstrap names cannot leave a half-created voter.
   try {
-    Endpoint bad({group, local, {{local, local}, {}}}, {}, path, true, true, 0);
+    Endpoint bad({group, local, {{local, local}, {}}}, {}, path, true, "sign/1", 0);
     assert(false);
   } catch (const raft::peer::InvalidPacket&) {
     assert(!fs::exists(path));
   }
 
-  Endpoint a({group, local, {}}, {}, path, true, true, 0);
+  Endpoint a({group, local, {}}, {}, path, true, "sign/1", 0);
   const auto before = View(a);
   const auto reject = [&](const std::string& packet) {
     try {
@@ -186,7 +202,12 @@ void SnapshotVoters(const fs::path& path) {
   }
 
   const auto packet = offer(voters, voters);
-  assert(packet.size() == 267057 + 1);
+  // Route, term, magic, version, group, format, position, two voter lists,
+  // state count, one byte of state and the checksum.
+  assert(packet.size() == 1 + 3 * 260 + 8 + 5 + 260 + 10 + 16 + 2 * (4 + 512 * 260) + 4 + 1 + 4);
+  auto damaged = packet;
+  damaged[damaged.size() - 5] ^= 1;
+  reject(damaged);
   assert(!a.Receive(1, remote, packet).empty());
   assert(a.TakeUpdates().at(0).data == "7");
   a.Restart(2);
@@ -199,7 +220,7 @@ void SnapshotVoters(const fs::path& path) {
 void SnapshotSize(const fs::path& path) {
   constexpr size_t kLimit = 64 * 1024 * 1024;
   const raft::VoterConfiguration voters{{"a"}, {}};
-  Endpoint a({"fees", "a", voters}, {}, path, true, true, 0);
+  Endpoint a({"fees", "a", voters}, {}, path, true, "sum/1", 0);
   const auto now = Tick(a);
   const auto term = View(a).term;
   raft::LogPosition fee{};
@@ -241,14 +262,18 @@ void OversizedState(const fs::path& path) {
   packet.Bytes("b");
   packet.Long(3);
   const auto start = packet.data.size();
+  packet.data.append("QKRI\1");
+  packet.Bytes("fees");
+  packet.Bytes("sum/1");
   packet.Snapshot({.position = {3, 2}, .voters = {{"a"}, {}}});
   packet.Count(kSize);
   packet.data.append(kSize, '7');
+  FinishImage(packet, start);
   assert(packet.data.size() < 68 * 1024 * 1024);
 
   const auto root = path / "quorumkit";
   {
-    Endpoint b({"fees", "b", {}}, {}, path, true, true, 0);
+    Endpoint b({"fees", "b", {}}, {}, path, true, "sum/1", 0);
     const auto before = View(b);
     try {
       b.Receive(1, "a", packet.data);
@@ -271,7 +296,7 @@ void OversizedState(const fs::path& path) {
     assert(file);
   }
   try {
-    Endpoint b({"fees", "b", {}}, {}, path, false, true, 0);
+    Endpoint b({"fees", "b", {}}, {}, path, false, "sum/1", 0);
     assert(false);
   } catch (const raft::peer::InvalidPacket&) {
     assert(fs::file_size(root / "image") == image.size() + 4);
@@ -279,7 +304,7 @@ void OversizedState(const fs::path& path) {
 }
 
 void Reopen(const fs::path& path) {
-  Endpoint b({"registry", "b", {}}, {}, path, false, true, 0);
+  Endpoint b({"registry", "b", {}}, {}, path, false, "sign/1", 0);
   const auto recovered = b.TakeUpdates();
   assert(recovered.size() == 1 && recovered.front().kind == Update::Kind::kSnapshot);
   assert(recovered.front().data == "paid");

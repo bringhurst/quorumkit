@@ -107,6 +107,16 @@ pub(super) enum Effect<'a> {
     Send(Request),
 }
 
+#[repr(C)]
+struct Options {
+    group: *const c_char,
+    local: *const c_char,
+    directory: *const c_char,
+    start: c_int,
+    voters: membership::Names,
+    snapshot_format: *const c_char,
+}
+
 pub(super) enum Start<'a> {
     Bootstrap(&'a [&'a str]),
     Learner,
@@ -134,52 +144,40 @@ impl Handle {
         local: &str,
         directory: &Path,
         start: Start<'_>,
+        snapshot_format: Option<&str>,
     ) -> Result<Self, PeerError> {
         let group = name(group)?;
         let local = name(local)?;
         let path = path(directory)?;
-        let mut handle = ptr::null_mut();
+        let format = snapshot_format.map(name).transpose()?;
 
-        let status = match start {
-            Start::Bootstrap(voters) => {
-                let names = voter_names(voters)?;
-                let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
-
-                // SAFETY: All names, the path and the pointer array live through
-                // create. The local output receives one handle on success.
-                unsafe {
-                    quorumkit_raft_peer_create(
-                        group.as_ptr(),
-                        local.as_ptr(),
-                        path.as_ptr(),
-                        pointers.as_ptr(),
-                        pointers.len(),
-                        0,
-                        &mut handle,
-                    )
-                }
-            }
-            // SAFETY: Each C string lives through the call. The output is local.
-            Start::Learner => unsafe {
-                quorumkit_raft_peer_join_as_learner(
-                    group.as_ptr(),
-                    local.as_ptr(),
-                    path.as_ptr(),
-                    0,
-                    &mut handle,
-                )
-            },
-            // SAFETY: Reopen borrows the same three strings and local output.
-            Start::Reopen => unsafe {
-                quorumkit_raft_peer_reopen(
-                    group.as_ptr(),
-                    local.as_ptr(),
-                    path.as_ptr(),
-                    0,
-                    &mut handle,
-                )
-            },
+        // Match quorumkit_raft_start. Only a new voter can name its initial list.
+        let (start, names) = match start {
+            Start::Bootstrap(voters) => (1, voter_names(voters)?),
+            Start::Learner => (2, Vec::new()),
+            Start::Reopen => (3, Vec::new()),
         };
+        let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
+        let options = Options {
+            group: group.as_ptr(),
+            local: local.as_ptr(),
+            directory: path.as_ptr(),
+            start,
+            voters: if pointers.is_empty() {
+                membership::NO_NAMES
+            } else {
+                membership::Names {
+                    names: pointers.as_ptr(),
+                    count: pointers.len(),
+                }
+            },
+            snapshot_format: format.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+        };
+
+        let mut handle = ptr::null_mut();
+        // SAFETY: All strings and the voter array outlive the call. On
+        // success the local output receives one handle for this owner.
+        let status = unsafe { quorumkit_raft_peer_open(&options, 0, &mut handle) };
 
         match check(status) {
             Ok(()) => Ok(Self(NonNull::new(handle).ok_or(PeerError::Open)?)),
@@ -390,29 +388,7 @@ impl Handle {
 
 #[link(name = "quorumkit_raft_peer")]
 unsafe extern "C" {
-    fn quorumkit_raft_peer_create(
-        group: *const c_char,
-        local: *const c_char,
-        directory: *const c_char,
-        voters: *const *const c_char,
-        count: usize,
-        now: u64,
-        out: *mut *mut c_void,
-    ) -> c_int;
-    fn quorumkit_raft_peer_join_as_learner(
-        group: *const c_char,
-        local: *const c_char,
-        directory: *const c_char,
-        now: u64,
-        out: *mut *mut c_void,
-    ) -> c_int;
-    fn quorumkit_raft_peer_reopen(
-        group: *const c_char,
-        local: *const c_char,
-        directory: *const c_char,
-        now: u64,
-        out: *mut *mut c_void,
-    ) -> c_int;
+    fn quorumkit_raft_peer_open(options: *const Options, now: u64, out: *mut *mut c_void) -> c_int;
     fn quorumkit_raft_peer_close(handle: *mut c_void);
     fn quorumkit_raft_peer_inspect(handle: *mut c_void, view: *mut View) -> c_int;
     fn quorumkit_raft_peer_leadership(
