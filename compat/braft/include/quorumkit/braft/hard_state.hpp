@@ -14,7 +14,9 @@ struct HardState {
   std::optional<std::string> voted_for;
 };
 
-// The replica owns this store and uses it on its driver thread.
+// The replica owns the store and serializes its calls. During an async
+// follower append, the storage worker can save a new term. The driver
+// waits for that job before using the store again.
 class HardStateStorage {
  public:
   virtual ~HardStateStorage() = default;
