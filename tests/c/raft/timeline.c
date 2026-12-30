@@ -57,6 +57,7 @@ static void SameNames(void) {
   bool isolated;
   assert(quorumkit_raft_timeline_isolated(clock, fees, "south", &isolated) == QUORUMKIT_RAFT_SIM_OK && isolated);
   assert(quorumkit_raft_timeline_isolated(clock, copies, "south", &isolated) == QUORUMKIT_RAFT_SIM_OK && !isolated);
+
   // Only the payment belongs to this group. A cut decides its fate at delivery.
   uint64_t packets;
   assert(quorumkit_raft_timeline_in_flight(clock, fees, &packets) == QUORUMKIT_RAFT_SIM_OK && packets == 1);
@@ -129,8 +130,14 @@ static void Limits(void) {
   assert(quorumkit_raft_timeline_schedule(clock, 0, NULL) == QUORUMKIT_RAFT_SIM_INVALID);
   assert(ticket == 0);
 
+  // The last tick can still hold a timer. An empty queue at that tick
+  // must leave the output alone and never report a second delivery.
   assert(quorumkit_raft_timeline_schedule(clock, 0, &ticket) == QUORUMKIT_RAFT_SIM_OK);
   Expect(clock, UINT64_MAX, ticket, false);
+
+  quorumkit_raft_event last = {.ticket = ticket};
+  assert(quorumkit_raft_timeline_next(clock, UINT64_MAX, &last) == QUORUMKIT_RAFT_SIM_EMPTY);
+  assert(last.ticket == ticket);
   quorumkit_raft_timeline_close(clock);
 }
 

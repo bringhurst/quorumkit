@@ -39,13 +39,13 @@ class Schedule {
 
   template <typename Predicate>
   bool Wait(TimeMs timeout, Predicate ready) {
-    if (now_ > UINT64_MAX - UINT32_MAX) {
+    if (Now() > UINT64_MAX - UINT32_MAX) {
       throw std::overflow_error("Raft simulation clock exhausted");
     }
 
-    const auto end = now_ + timeout;
+    const auto end = Now() + timeout;
     while (!ready()) {
-      if (now_ == end) {
+      if (Now() == end) {
         return false;
       }
 
@@ -60,7 +60,7 @@ class Schedule {
     return network_.Count([](const Flight& flight) { return flight.request || flight.reply; });
   }
 
-  TimeMs Now() const { return now_; }
+  TimeMs Now() const { return network_.Now(); }
   std::vector<Voter> voters;
   std::deque<Applied> applied;
 
@@ -77,7 +77,6 @@ class Schedule {
   Reply Receive(Driver& driver, const Request& request, RequestKind kind) const;
 
   std::vector<std::string> names_;
-  TimeMs now_ = 0;
   std::mt19937_64 elections_;
   quorumkit::simulation::Network<Flight> network_;
 };

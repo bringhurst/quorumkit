@@ -63,20 +63,20 @@ void Schedule::Start(size_t peer) {
   std::error_code error;
   voter.driver = Driver::Open({.group_id = "simulation", .local_peer = names_[peer], .initial_voters = {names_, {}}},
                               {.seed = elections_(), .send_snapshots = false},
-                              std::make_unique<VolatileStorage>(voter.disk), {}, now_, std::move(apply), error);
+                              std::make_unique<VolatileStorage>(voter.disk), {}, Now(), std::move(apply), error);
   Check(error);
 }
 
 void Schedule::Send(size_t peer) {
   for (auto& outbound : voters[peer].driver->TakeRequests()) {
-    network_.Send(now_, {peer, std::move(outbound.token), std::move(outbound.request), std::nullopt});
+    network_.Send({peer, std::move(outbound.token), std::move(outbound.request), std::nullopt});
   }
 }
 
 Reply Schedule::Receive(Driver& driver, const Request& request, RequestKind kind) const {
   if (const auto* vote = std::get_if<protocol::VoteRequest>(&request)) {
     protocol::VoteResponse reply;
-    Check(driver.ReceiveVote(now_, *vote, kind == RequestKind::kPreVote, reply));
+    Check(driver.ReceiveVote(Now(), *vote, kind == RequestKind::kPreVote, reply));
     return reply;
   }
 
@@ -88,7 +88,7 @@ Reply Schedule::Receive(Driver& driver, const Request& request, RequestKind kind
   }
 
   protocol::AppendResponse reply;
-  Check(driver.ReceiveAppend(now_, append.header, entries, reply));
+  Check(driver.ReceiveAppend(Now(), append.header, entries, reply));
   return reply;
 }
 
@@ -104,34 +104,35 @@ void Schedule::Deliver(Flight flight) {
     // Give the reply its own delay. An offline voter causes a transport
     // failure at the sender, which frees the outstanding request.
     flight.request.reset();
-    network_.Send(now_, std::move(flight));
+    network_.Send(std::move(flight));
     return;
   }
 
   if (auto& driver = voters[flight.sender].driver) {
-    Check(driver->Complete(now_, flight.token, flight.reply ? &*flight.reply : nullptr));
+    Check(driver->Complete(Now(), flight.token, flight.reply ? &*flight.reply : nullptr));
     Send(flight.sender);
   }
 }
 
 void Schedule::Advance(TimeMs end) {
-  auto next = std::min(end, network_.Next());
+  auto next = end;
   for (const auto& voter : voters) {
     if (voter.driver) {
       next = std::min(next, voter.driver->NextDeadline().value_or(end));
     }
   }
 
-  // Break ties by voter number, then packet send order.
-  now_ = next;
+  // Stop at the first packet or timer. Break ties by voter number,
+  // then deliver packets in send order, as in earlier single-group runs.
+  network_.Advance(next);
   for (size_t peer = 0; peer < voters.size(); ++peer) {
-    if (auto& driver = voters[peer].driver; driver && driver->NextDeadline().value_or(UINT64_MAX) <= now_) {
-      Check(driver->Tick(now_));
+    if (auto& driver = voters[peer].driver; driver && driver->NextDeadline().value_or(UINT64_MAX) <= Now()) {
+      Check(driver->Tick(Now()));
       Send(peer);
     }
   }
 
-  while (network_.Next() == now_) {
+  while (network_.Ready()) {
     Deliver(network_.Take());
   }
 }
