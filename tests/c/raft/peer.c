@@ -342,6 +342,58 @@ static void FreshRead(Peer* a, Peer* b, uint64_t* now, uint64_t term) {
   assert(Inspect(a).applied == applied);
 }
 
+// A removed B from the group. Only the operator can retire B's disk.
+// Keep the old identity for inspection and refuse to serve it again.
+static void Retire(Peer* a, Peer* b, uint64_t now, uint64_t term) {
+  Read read;
+  Membership current;
+  assert(quorumkit_raft_peer_read_membership(a, now, term, &read) == QUORUMKIT_RAFT_PEER_OK);
+  Drained(a);
+  assert(quorumkit_raft_peer_check_membership(a, read, &current) == QUORUMKIT_RAFT_PEER_OK);
+  assert(current.configuration_index == 5 && current.voters.count == 1);
+  assert(quorumkit_raft_peer_retire("b", "learner", NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_retire("a", "leader", &current) == QUORUMKIT_RAFT_PEER_STALE);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
+  quorumkit_raft_peer_close(b);
+
+  // An old list can omit B too. The joint entry is already on B's disk.
+  Membership old = current;
+  old.configuration_index = 1;
+  assert(quorumkit_raft_peer_retire("b", "learner", &old) == QUORUMKIT_RAFT_PEER_STALE);
+  old = current;
+  old.old_voters = (quorumkit_raft_peer_names){voters, 2};
+  assert(quorumkit_raft_peer_retire("b", "learner", &old) == QUORUMKIT_RAFT_PEER_STALE);
+  old = current;
+  old.target = (quorumkit_raft_peer_names){voters, 2};
+  assert(quorumkit_raft_peer_retire("b", "learner", &old) == QUORUMKIT_RAFT_PEER_STALE);
+
+  Membership other = current;
+  other.group = "other";
+  assert(quorumkit_raft_peer_retire("b", "learner", &other) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_retire("c", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_peer_close(b);
+
+  // Lose the first reply and retry. Reopening and bootstrapping both fail.
+  const char* active = "learner/quorumkit/identity.v1";
+  const char* retired = "learner/quorumkit/retired.v1";
+  struct stat before, after;
+  assert(stat(active, &before) == 0);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_OK);
+  assert(stat(retired, &after) == 0 && before.st_ino == after.st_ino && access(active, F_OK) != 0);
+  b = NULL;
+  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_join_as_learner("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_create("book", "b", "learner", voters, 2, now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+
+  // Restoring one old file cannot undo the retirement.
+  assert(link(retired, active) == 0);
+  assert(quorumkit_raft_peer_reopen("book", "b", "learner", now, &b) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(quorumkit_raft_peer_retire("b", "learner", &current) == QUORUMKIT_RAFT_PEER_STOPPED);
+  assert(!b && unlink(active) == 0);
+}
+
 // Alice and Bob each ask to add B. Bob reaches the owner just as Alice's
 // catch-up expires. Only Bob can get the position of the final entry.
 static void Resize(void) {
@@ -441,7 +493,7 @@ static void Resize(void) {
   assert(quorumkit_raft_peer_check_change(a, shrink, &commit) == QUORUMKIT_RAFT_PEER_OK);
   assert(commit.position.index == 5 && commit.position.term == term);
   assert(quorumkit_raft_peer_remove_voter(a, now, &pair, "b", &bob) == QUORUMKIT_RAFT_PEER_STALE);
-  quorumkit_raft_peer_close(b);
+  Retire(a, b, now, term);
   quorumkit_raft_peer_close(a);
 
   assert(quorumkit_raft_peer_reopen("book", "a", "leader", now, &a) == QUORUMKIT_RAFT_PEER_OK);
