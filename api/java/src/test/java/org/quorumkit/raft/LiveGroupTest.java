@@ -1,6 +1,7 @@
 package org.quorumkit.raft;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -78,6 +79,44 @@ class LiveGroupTest {
       assertEquals(3L, b.readAtLeast(write.position(), WAIT));
       assertEquals(3L, c.readAtLeast(write.position(), WAIT));
       assertEquals(3L, a.readWithQuorum());
+    }
+
+    assertTrue(network.routes.isEmpty());
+  }
+
+  @Test
+  void onlyTheClosedStoreCanRetireAfterRemoval(@TempDir Path data) throws InterruptedException {
+    var network = new Network();
+    var fees = Raft.group("fees").transport(network);
+    var front = fees.localPeer("a").directory(data.resolve("a"));
+    var north = fees.localPeer("b").directory(data.resolve("b"));
+    try (var a = front.bootstrap("a").open(SUMS)) {
+      var leader = a.awaitLeadership(WAIT);
+      var first = leader.readMembership(WAIT);
+      Membership removed;
+      try (var b = north.joinAsLearner().open(SUMS)) {
+        leader.addVoter("b", WAIT);
+        var payment = leader.submitWithPosition(3L, WAIT);
+        assertEquals(3L, b.readAtLeast(payment.position(), WAIT));
+
+        leader.removeVoter("b", WAIT);
+        removed = leader.readMembership(WAIT);
+        assertThrowsExactly(IllegalStateException.class, () -> north.retire(removed));
+      }
+
+      // The same voter list before B joined cannot authorize retirement.
+      assertEquals(first.voters(), removed.voters());
+      assertThrowsExactly(StaleMembershipException.class, () -> north.retire(first));
+      assertThrowsExactly(StaleMembershipException.class, () -> front.retire(removed));
+      var other = Raft.group("other").localPeer("b").directory(data.resolve("b"));
+      assertThrowsExactly(IllegalArgumentException.class, () -> other.retire(removed));
+
+      north.retire(removed);
+      north.retire(removed);
+      var failure = assertThrows(CompletionException.class, () -> north.open(SUMS));
+      var cause = assertInstanceOf(IllegalStateException.class, failure.getCause());
+      assertEquals("Replica store has been retired", cause.getMessage());
+      assertEquals(5L, leader.submit(2L, WAIT));
     }
 
     assertTrue(network.routes.isEmpty());

@@ -23,6 +23,8 @@ import org.jspecify.annotations.NullMarked;
 public final class NativeHandle implements AutoCloseable {
   private static final SymbolLookup SYMBOLS = load();
   private static final MethodHandle CREATE = bind("create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle RAFT_RETIRE =
+      bind("raft_retire", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
   private static final MethodHandle RAFT_CAN_LOSE =
       bind(
           "raft_can_lose",
@@ -68,6 +70,29 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the Raft bridge}
   public static NativeHandle raft() {
     return new NativeHandle(CREATE);
+  }
+
+  /// Retire a closed voter without opening a driver.
+  ///
+  /// @param request encoded path, local name and stable membership
+  /// @return false if the membership no longer covers the store
+  /// @throws IllegalStateException if the native call or a disk operation fails
+  public static boolean raftRetire(byte[] request) {
+    try (var arena = Arena.ofConfined()) {
+      var input = arena.allocateFrom(JAVA_BYTE, request);
+      int status;
+      try {
+        status = (int) RAFT_RETIRE.invokeExact(input, input.byteSize());
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+
+      return switch (status) {
+        case 0 -> true;
+        case 1 -> false;
+        default -> throw new IllegalStateException("Cannot retire the Raft voter directory");
+      };
+    }
   }
 
   /// Try a proposed Raft configuration in one call. The caller owns all three arrays.

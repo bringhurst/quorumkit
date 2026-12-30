@@ -270,6 +270,28 @@ using quorumkit::raft::java::Bridge;
 
 extern "C" {
 
+// A retired voter has already stopped. This call takes the store lock
+// without starting an election or registering a transport route.
+[[gnu::visibility("default")]] int32_t qk_java_raft_retire(const char* data, int64_t size) noexcept {
+  namespace raft = quorumkit::raft;
+  try {
+    raft::peer::Reader input{std::string_view(data, size)};
+    const auto path = input.Bytes();
+    const auto local = input.Bytes();
+    raft::MembershipView view;
+    view.group = input.Bytes();
+    view.term = input.Number();
+    view.applied = input.Number();
+    view.configuration_index = input.Number();
+    view.voters.peers = input.Peers();
+    input.End();
+
+    return raft::peer::Store::Retire(path, local, view) ? 0 : 1;
+  } catch (...) {
+    return 2;
+  }
+}
+
 // A planning call owns no driver. Java numbers both lists and the available
 // peers together and passes each array with its length.
 [[gnu::visibility("default")]] int32_t qk_java_raft_can_lose(const uint64_t* voters, int32_t count,
