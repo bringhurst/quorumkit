@@ -3,21 +3,21 @@
 #include <braft/raft.h>
 
 #include <atomic>
-#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <future>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "node_case.hpp"
 
 namespace quorumkit::braft::test {
 
 // Run the same application against either Node library. Fail or pause
 // the correction after commit, then give the log to a fresh process.
-class CallbackVoter final : public ::braft::StateMachine {
+class CallbackVoter final : public NodeCase {
  public:
   void on_leader_start(int64_t term) override { elected_.set_value(term); }
 
@@ -73,11 +73,7 @@ class CallbackVoter final : public ::braft::StateMachine {
     Check(mode == "reopen" || mode == "drain" || mode == "fail", "unknown callback scenario");
     mode_ = mode;
 
-    ::braft::NodeOptions options;
-    options.fsm = this;
-    options.log_uri = "local://" + (root / "log").string();
-    options.raft_meta_uri = "local://" + (root / "raft_meta").string();
-    options.election_timeout_ms = 300;
+    auto options = Options(root);
     if (mode != "reopen") {
       options.initial_conf.add_peer(peer);
     }
@@ -116,41 +112,6 @@ class CallbackVoter final : public ::braft::StateMachine {
   }
 
  private:
-  static constexpr auto kWait = std::chrono::seconds(10);
-
-  struct Completion : ::braft::Closure {
-    std::promise<int> code;
-    std::atomic<bool> called = false;
-
-    void Run() override {
-      called = true;
-      code.set_value(status().error_code());
-    }
-  };
-
-  static void Check(bool ok, const char* message) {
-    if (!ok) {
-      throw std::runtime_error(message);
-    }
-  }
-
-  template <typename T>
-  static T Wait(std::promise<T>& result, const char* message) {
-    auto future = result.get_future();
-    Check(future.wait_for(kWait) == std::future_status::ready, message);
-    return future.get();
-  }
-
-  static void Submit(::braft::Node& node, int64_t term, const std::string& text, Completion& done) {
-    butil::IOBuf data;
-    data.append(text);
-    ::braft::Task task;
-    task.expected_term = term;
-    task.data = &data;
-    task.done = &done;
-    node.apply(task);
-  }
-
   void CheckLog(const std::filesystem::path& root) const {
     using Names = std::vector<std::string>;
     const auto observed = root / "attempt";
