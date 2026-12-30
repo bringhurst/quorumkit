@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -28,6 +29,29 @@ import org.quorumkit.machine.StateMachine;
 class SimulatedNetworkTest {
   private static Simulation.Plan group(String name) {
     return Simulation.group(name).voters("a", "b", "c").seed(42);
+  }
+
+  @Test
+  void keepTheClockOnOnePlatformThread() throws Exception {
+    var network = new SimulatedNetwork();
+    var tick = Duration.ofMillis(10);
+    var times = new ArrayList<Long>();
+    network.clock.schedule(10, () -> times.add(network.nowMillis()));
+
+    // A virtual thread can change carrier between two calls to the same native clock.
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      callers
+          .submit(() -> {
+            assertThrows(IllegalStateException.class, SimulatedNetwork::new);
+            assertThrows(IllegalStateException.class, () -> network.advanceTime(tick));
+          })
+          .get();
+    }
+
+    assertEquals(0, network.nowMillis());
+    network.advanceTime(tick);
+    assertEquals(List.of(10L), times);
+    network.clock.shutdown();
   }
 
   @Test
