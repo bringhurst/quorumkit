@@ -321,6 +321,24 @@ class TestPeer:
             last = a.propose(term, b"Shirley")
             assert self.entries["a"][-1].position == last
 
+            # The leader has removed D. Its live process still owns the disk.
+            disk = self.root / "d"
+            with pytest.raises(OSError, match="Cannot retire"):
+                raft.Peer.retire("d", disk, current)
+
+        with pytest.raises(raft.StaleMembershipError):
+            raft.Peer.retire("d", disk, first)
+        with pytest.raises(raft.StaleMembershipError):
+            raft.Peer.retire("a", self.root / "a", current)
+        with pytest.raises(ValueError, match="Invalid voter directory"):
+            raft.Peer.retire("d", f"{disk}\0", current)
+        rejects("approved membership", raft.Peer.retire, "d", disk, removed)
+
+        raft.Peer.retire("d", disk, current)
+        raft.Peer.retire("d", disk, current)
+        with pytest.raises(OSError, match="Cannot open"), self.peer("d"):
+            pytest.fail("A retired voter reopened")
+
         self.entries["a"].clear()
         with self.peer() as reopened:
             self.advance(reopened)
