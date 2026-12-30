@@ -12,6 +12,9 @@
 #include "quorumkit/braft/snapshot_rate_limit.hpp"
 
 namespace quorumkit::braft {
+namespace detail {
+class SnapshotCursor;
+}
 
 struct RemoteSnapshotReader {
   std::string address;
@@ -85,6 +88,7 @@ class StagedSnapshot final {
   [[nodiscard]] std::error_code Publish();
 
  private:
+  friend class detail::SnapshotCursor;
   enum class State { kWriting, kFailed, kReady, kPublished };
 
   explicit StagedSnapshot(std::filesystem::path directory);
