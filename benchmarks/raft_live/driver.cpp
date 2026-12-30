@@ -10,7 +10,42 @@ namespace registry {
 
 namespace host = quorumkit::braft;
 
-void Serve(Trial& trial) {
+// The trial owns the bytes through shutdown. Each proposal gets its
+// local save callback before a single voter can apply the first entry.
+static void Submit(Trial& trial, host::Driver& driver, host::TimeMs now, uint64_t term, std::size_t first,
+                   std::size_t count) {
+  std::size_t next = first;
+  const auto saved = [&](auto position) {
+    if (next == first + count || position.index != next + 2 || position.term != term) {
+      trial.Reject();
+      return;
+    }
+
+    trial.Saved(next++);
+  };
+
+  quorumkit::raft::LogPosition last;
+  std::error_code ec;
+  if (count == 1) {
+    trial.Start(first);
+    ec = driver.Submit(now, term, trial.Command(first), last, saved);
+  } else {
+    std::vector<host::Driver::Proposal> queue;
+    queue.reserve(count);
+    for (std::size_t i = first; i < first + count; ++i) {
+      trial.Start(i);
+      queue.push_back({term, trial.Command(i)});
+    }
+
+    ec = driver.SubmitBatch(now, queue, last, saved);
+  }
+
+  if (ec || next != first + count || last.index != next + 1 || last.term != term) {
+    trial.Reject();
+  }
+}
+
+void Serve(Trial& trial, bool batch) {
   std::vector<std::shared_ptr<host::LiveRuntime>> listeners;
   std::vector<std::string> voters;
   std::error_code ec;
@@ -59,17 +94,13 @@ void Serve(Trial& trial) {
     }
   }
 
-  // The trial owns the command bytes through shutdown. Timestamp the
-  // local save in the callback, before a single voter can apply it.
+  // Use only the calls already waiting. A lone write goes straight to
+  // the worker in both runs.
   trial.Run([&](uint64_t term, std::size_t first, std::size_t count) {
-    for (std::size_t i = first; i < first + count; ++i) {
-      const auto send = [&, term, i](host::Driver& driver, host::TimeMs now) {
-        trial.Start(i);
-        quorumkit::raft::LogPosition position;
-        const auto saved = [&](auto) { trial.Saved(i); };
-        if (driver.Submit(now, term, trial.Command(i), position, saved)) {
-          trial.Reject();
-        }
+    const auto step = batch ? count : 1;
+    for (std::size_t i = first; i < first + count; i += step) {
+      const auto send = [&trial, term, i, step](host::Driver& driver, host::TimeMs now) {
+        Submit(trial, driver, now, term, i, step);
       };
 
       if (!offices.front()->Post(send)) {

@@ -72,6 +72,6 @@ class Trial {
 
 // Link one host per executable. Stock braft and the Node shim export the
 // same symbols and must never appear on the same link line.
-void Serve(Trial& trial);
+void Serve(Trial& trial, bool batch);
 
 }  // namespace registry

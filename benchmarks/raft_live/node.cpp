@@ -143,7 +143,11 @@ class Office final : public braft::StateMachine {
 
 }  // namespace
 
-void Serve(Trial& trial) {
+void Serve(Trial& trial, bool batch) {
+  if (batch) {
+    throw std::invalid_argument("only raft_live accepts --batch");
+  }
+
 #ifndef QUORUMKIT_NODE_SHIM
   // Match the driver's file sync on this platform. No byte threshold.
 #ifdef __APPLE__

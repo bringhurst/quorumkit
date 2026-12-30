@@ -192,7 +192,8 @@ void Trial::Report() const {
 }  // namespace registry
 
 int main(int argc, char** argv) try {
-  if (argc != 6) {
+  const bool batch = argc == 7 && std::string_view(argv[6]) == "--batch";
+  if (argc != 6 && !batch) {
     throw std::invalid_argument("pass voters, bytes, burst size, read every N and burst interval in ms");
   }
 
@@ -208,7 +209,7 @@ int main(int argc, char** argv) try {
   };
 
   registry::Trial trial(number(argv[1]), number(argv[2]), number(argv[3]), number(argv[4]), number(argv[5]));
-  registry::Serve(trial);
+  registry::Serve(trial, batch);
   trial.Report();
   return 0;
 } catch (const std::exception& error) {

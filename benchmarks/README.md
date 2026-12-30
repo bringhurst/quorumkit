@@ -270,6 +270,7 @@ cmake --build build-live --parallel 4 --target raft_live raft_shim raft_stock
 for host in raft_live raft_shim raft_stock; do
   ./build-live/benchmarks/"$host" 3 64 4 2 0
 done
+./build-live/benchmarks/raft_live 3 64 4 2 0 --batch
 ```
 
 The arguments give the voter count (1, 3 or 5), bytes per command
@@ -280,7 +281,11 @@ the fourth column means all writes. Zero in the last column starts the
 next burst as soon as the front desk applies the previous one. A positive
 interval sets the arrival times before the run. Late bursts wait in line.
 
-The [driver](raft_live/driver.cpp) posts each call to `LiveReplica`.
+The [driver](raft_live/driver.cpp) normally posts each call to `LiveReplica`.
+With `--batch` it posts the whole burst and calls `SubmitBatch` once.
+Every call still gets its own position and save callback. A lone call
+goes straight to `Submit` in both runs.
+
 The [Node caller](raft_live/node.cpp) uses `Node::apply` with either the
 shim or stock braft. Each uses a synchronous segment log and the same
 file sync call (`fsync` on Linux and `F_FULLFSYNC` on macOS). Stock braft
@@ -295,6 +300,42 @@ time to the local save callback and time from there through replication,
 commit and application. Check the position, bytes and last edit on every
 voter. A refusal, an unexpected election or a ten-second wait for progress
 fails the run. Keep timing out of the pass criteria.
+
+Here are seven runs per case on an Apple M3 with APFS, Apple Clang 21
+and Lean 4.36.0. The programs used Release builds with `-O3 -DNDEBUG`
+and stock braft `8d0128e0` built with `-O2 -DNDEBUG`. Each round ran all
+20 cases in shuffled order. All 140 runs finished with 64 replies and no
+refusals or timeouts.
+
+The table gives median elapsed time for 64 calls in ms. Parentheses show
+the fastest and slowest runs. Use the five input columns as arguments.
+
+| Voters | Bytes | Burst | Read every | Interval (ms) | Driver | Driver `--batch` | Node shim | Stock braft |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 64 | 8 | 0 | 0 | 289 (273–293) | 38 (36–40) | 283 (271–287) | 64 (64–64) |
+| 3 | 64 | 1 | 0 | 0 | 734 (680–763) | 692 (669–1057) | 709 (694–750) | 692 (637–720) |
+| 3 | 64 | 4 | 2 | 0 | 1260 (1243–1277) | 180 (172–227) | 1240 (1233–1293) | 219 (174–241) |
+| 5 | 4096 | 8 | 2 | 0 | 868 (858–879) | 158 (152–569) | 859 (829–895) | 195 (177–230) |
+| 3 | 64 | 8 | 0 | 125 | 972 (967–979) | 889 (886–890) | 975 (971–981) | 889 (883–919) |
+
+For the four-call burst above, each column below gives the median of
+seven samples. Each run has only 64 calls, so p99 is the slowest call.
+
+| Host | Calls/s | Process CPU (ms) | p50 (ms) | p95 (ms) | p99 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Driver | 51 | 102 | 78.2 | 82.3 | 84.2 |
+| Driver `--batch` | 355 | 43 | 10.5 | 13.2 | 13.3 |
+| Node shim | 52 | 104 | 77.0 | 81.1 | 83.1 |
+| Stock braft | 292 | 39 | 12.7 | 18.3 | 18.8 |
+
+Posting the four calls together cut the mean wait for the driver worker
+from 9.03 to 0.02 ms in the median run for that metric. The local save
+cost 5.79 and 5.54 ms per caller. The time from save to application fell
+from 50.95 to 5.67 ms. A batch changes both worker scheduling and the
+number of writes per sync. The [disk run](#how-long-does-alice-wait-for-the-last-correction)
+measures the cost of sharing the sync on one voter. The live runs show
+overlapping ranges for a lone call and for several comparisons with
+stock braft.
 
 ### When can Alice write again after a restart?
 

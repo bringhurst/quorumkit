@@ -13,6 +13,10 @@ endfunction()
 
 live_host(raft_live driver.cpp)
 target_link_libraries(raft_live PRIVATE QuorumKit::BraftRpc)
+if(BUILD_TESTING)
+  add_test(NAME raft_live_batch COMMAND raft_live 3 64 4 2 0 --batch)
+  set_tests_properties(raft_live_batch PROPERTIES LABELS live TIMEOUT 45)
+endif()
 
 if(TARGET QuorumKit::BraftNode)
   live_host(raft_shim node.cpp)
