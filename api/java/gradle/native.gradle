@@ -25,7 +25,8 @@ def buildNative = tasks.register('buildNative', Exec) {
     description = 'Build the Java bridge with the native driver.'
     dependsOn configureNative
 
-    commandLine 'cmake', '--build', nativeDir, '--parallel', '4', '--target', 'quorumkit_java'
+    commandLine 'cmake', '--build', nativeDir, '--parallel', '4', '--target',
+        'quorumkit_java', 'quorumkit_raft_simulation'
 }
 
 def exchanges = ['quorumkit.exchange': 'abd_exchange', 'quorumkit.paxos.exchange': 'paxos_exchange']

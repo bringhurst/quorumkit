@@ -3,11 +3,8 @@ package org.quorumkit.raft;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.NullMarked;
@@ -35,14 +32,19 @@ import org.jspecify.annotations.NullMarked;
 public final class SimulatedNetwork {
   private record Route(String group, String peer) {}
 
-  private record Link(String from, String to) {}
-
   final Timeline clock = new Timeline();
   private final Map<Route, Transport.Receiver> routes = new HashMap<>();
-  private final Set<String> groups = new HashSet<>();
+  private int groups;
 
   /// Start at virtual time zero with no groups.
-  public SimulatedNetwork() {}
+  ///
+  /// @throws IllegalStateException if the caller is a virtual thread
+  public SimulatedNetwork() {
+    // The native queue belongs to one OS thread, even before the first group joins.
+    if (Thread.currentThread().isVirtual()) {
+      throw new IllegalStateException("Run a simulation on a platform thread");
+    }
+  }
 
   /// {@return milliseconds since this network started}
   public long nowMillis() {
@@ -59,25 +61,21 @@ public final class SimulatedNetwork {
 
   Channel join(String group, long seed) {
     clock.checkBlocking();
-    if (!groups.add(group)) {
-      throw new IllegalArgumentException("Group already open on this network: " + group);
-    }
-
-    return new Channel(group, seed);
+    var channel = new Channel(group, seed);
+    groups++;
+    return channel;
   }
 
   // A channel lasts for the life of the group, including crashes and restarts of individual peers.
   final class Channel implements Transport {
     private final String name;
-    private final SplittableRandom delays;
-    private final Set<Link> cuts = new HashSet<>();
-    private final Set<String> isolated = new HashSet<>();
+    private final long id;
     private final List<String> events = new ArrayList<>();
     private boolean closed;
 
     private Channel(String name, long seed) {
       this.name = name;
-      delays = new SplittableRandom(seed).split();
+      id = clock.host().join(name, seed);
       events.add("seed " + seed);
     }
 
@@ -89,23 +87,26 @@ public final class SimulatedNetwork {
       return List.copyOf(events);
     }
 
+    long inFlight() {
+      return clock.host().inFlight(id);
+    }
+
     boolean isolated(String peer) {
-      return isolated.contains(peer);
+      return clock.host().isolated(id, peer);
     }
 
     void isolate(String peer) {
-      isolated.add(peer);
+      clock.host().isolate(id, peer);
       record("isolate " + peer);
     }
 
     void cut(String from, String to) {
-      cuts.add(new Link(from, to));
+      clock.host().cut(id, from, to);
       record("cut " + from + " " + to);
     }
 
     void heal() {
-      isolated.clear();
-      cuts.clear();
+      clock.host().heal(id);
       record("heal");
     }
 
@@ -119,31 +120,27 @@ public final class SimulatedNetwork {
       return () -> routes.remove(route, receiver);
     }
 
-    private boolean dropped(String from, String to) {
-      if (closed) {
-        return true;
-      }
-
-      if (isolated(from) || isolated(to) || cuts.contains(new Link(from, to))) {
-        record("drop " + from + " " + to);
-        return true;
-      }
-
-      return false;
-    }
-
     private void deliver(String from, String to, Runnable delivery) {
-      if (dropped(from, to)) {
+      if (closed) {
         return;
       }
 
-      clock.schedule(
-          clock.now() + delays.nextInt(1, 15),
-          () -> {
-            if (!dropped(from, to)) {
-              record("deliver " + from + " " + to);
-              delivery.run();
+      clock.send(
+          id,
+          from,
+          to,
+          dropped -> {
+            // A group can close with a reply in flight. Its trace ends at close.
+            if (closed) {
+              return;
             }
+            if (dropped) {
+              record("drop " + from + " " + to);
+              return;
+            }
+
+            record("deliver " + from + " " + to);
+            delivery.run();
           });
     }
 
@@ -177,9 +174,15 @@ public final class SimulatedNetwork {
     }
 
     void leave() {
+      clock.checkBlocking();
+      if (closed) {
+        return;
+      }
+
+      clock.host().leave(id);
       closed = true;
-      groups.remove(name);
-      if (groups.isEmpty()) {
+      groups--;
+      if (groups == 0) {
         clock.shutdown();
       }
     }

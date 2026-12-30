@@ -98,16 +98,21 @@ The thread keeps its interrupt flag in both cases.
 
 After `InterruptedWriteException` or `OutcomeUnknownException`, the write
 can still commit. Give each request an ID and have the transition return
-[the saved receipt](./retry.md) when it sees that ID again. The replica
+[the saved result](./retry.md) when it sees that ID again. The replica
 never retries a write for you.
 
 ## Run that election again
 
 `Simulation` runs the replica code on one platform thread. Each wait
-moves a virtual clock to the next packet or timer. Keep the seed, peer
-names and calls the same to replay a run. Add
-`cluster.trace().forEach(IO::println);` at the end of the `try` block to
-see the times and routes.
+moves the [native clock](https://github.com/bringhurst/quorumkit/blob/master/api/c/include/quorumkit/raft/timeline.h)
+to the next packet or timer. Events due at the same millisecond run in
+the order you scheduled them.
+
+To replay an earlier Java run, use the same driver rules, seed, voter
+order, calls and faults. The clock uses the same packet delays as the
+Java queue it replaced. Add `cluster.trace().forEach(IO::println);` at
+the end of the `try` block. Compare the times and routes line by line.
+Keep the commands too. The trace leaves out their bytes.
 
 Try `cluster.isolate(originalLeader.localPeer())` in place of
 `cluster.crash(originalLeader)`. Replace the restart line with

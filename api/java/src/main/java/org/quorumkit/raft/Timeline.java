@@ -1,32 +1,37 @@
 package org.quorumkit.raft;
 
-import java.util.PriorityQueue;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 
-/// Which comes first when a heartbeat and an election timer both arrive at millisecond 500? Run the
-/// one scheduled first. Recording that order lets the same workload replay a tie.
+/// Which comes first when a heartbeat and an election timer both arrive at millisecond 500? The
+/// native clock chooses the earlier ticket. Java keeps each action alive until its ticket returns.
 @NullMarked
 final class Timeline implements EventLoop {
-  private record Event(long at, long sequence, Runnable action) implements Comparable<Event> {
-    @Override
-    public int compareTo(Event other) {
-      int byTime = Long.compare(at, other.at);
-      return byTime == 0 ? Long.compare(sequence, other.sequence) : byTime;
-    }
-  }
-
   private final Thread owner = Thread.currentThread();
-  private final PriorityQueue<Event> queue = new PriorityQueue<>();
+  private final Map<Long, Consumer<Boolean>> actions = new HashMap<>();
+  private Optional<NativeTimeline> current = Optional.empty();
   private long now;
-  private long sequence;
   private boolean dispatching;
 
   private void checkOwner() {
     if (Thread.currentThread() != owner) {
       throw new IllegalStateException("Run a simulation on its opening thread");
     }
+  }
+
+  // Closing the last group clears the queue. Reusing this network starts at the same instant.
+  NativeTimeline host() {
+    checkOwner();
+    if (current.isEmpty()) {
+      current = Optional.of(new NativeTimeline(now));
+    }
+
+    return current.orElseThrow();
   }
 
   @Override
@@ -42,9 +47,26 @@ final class Timeline implements EventLoop {
 
   @Override
   public Runnable schedule(long at, Runnable action) {
-    var event = new Event(Math.max(now(), at), sequence++, action);
-    queue.add(event);
-    return () -> queue.remove(event);
+    var clock = host();
+    long ticket = clock.schedule(Math.max(now, at));
+    actions.put(ticket, dropped -> action.run());
+
+    return () -> {
+      checkOwner();
+      // A replacement clock can issue ticket one again. An old cancellation cannot touch it.
+      if (current.orElse(null) == clock && actions.remove(ticket) != null) {
+        clock.cancel(ticket);
+      }
+    };
+  }
+
+  void send(long group, String from, String to, Consumer<Boolean> delivery) {
+    long ticket = host().send(group, from, to);
+    if (ticket == 0) {
+      delivery.accept(true);
+    } else {
+      actions.put(ticket, delivery);
+    }
   }
 
   @Override
@@ -58,17 +80,21 @@ final class Timeline implements EventLoop {
   void runUntil(long deadline, BooleanSupplier done) {
     checkBlocking();
     while (!done.getAsBoolean()) {
-      var next = queue.peek();
-      if (next == null || next.at() > deadline) {
-        now = deadline;
+      var event = host().next(deadline);
+      now = event.time();
+      if (event.ticket() == 0) {
         return;
       }
 
-      queue.remove();
-      now = next.at();
+      // Forget the ticket before running the callback. A timer can replace itself here.
+      var action = actions.remove(event.ticket());
+      if (action == null) {
+        throw new IllegalStateException("No action for ticket " + event.ticket());
+      }
+
       dispatching = true;
       try {
-        next.action().run();
+        action.accept(event.dropped());
       } finally {
         dispatching = false;
       }
@@ -93,6 +119,9 @@ final class Timeline implements EventLoop {
 
   @Override
   public void shutdown() {
-    queue.clear();
+    checkBlocking();
+    actions.clear();
+    current.ifPresent(NativeTimeline::close);
+    current = Optional.empty();
   }
 }
