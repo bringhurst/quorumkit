@@ -56,6 +56,7 @@ struct quorumkit_raft_peer {
   bool stopped = false;
   std::unique_ptr<raft::peer::Link> link;
   std::string reply;
+  bool reply_waiting = false;
   std::vector<Update> updates;
   raft::LogPosition last_update{};
   std::vector<raft::peer::Call> calls;
@@ -96,7 +97,7 @@ Result Ready(const quorumkit_raft_peer* peer) {
     return result;
   }
 
-  return peer->pending ? QUORUMKIT_RAFT_PEER_NEEDS_DRAIN : QUORUMKIT_RAFT_PEER_OK;
+  return peer->pending || peer->reply_waiting ? QUORUMKIT_RAFT_PEER_NEEDS_DRAIN : QUORUMKIT_RAFT_PEER_OK;
 }
 
 template <typename Event>
@@ -634,25 +635,43 @@ Result quorumkit_raft_peer_step(quorumkit_raft_peer* peer, uint64_t now) {
   });
 }
 
-Result quorumkit_raft_peer_receive(quorumkit_raft_peer* peer, uint64_t now, const char* sender,
-                                   quorumkit_raft_bytes request, quorumkit_raft_bytes* reply) {
-  if (!reply || !Name(sender) || !Valid(request, kPacket)) {
+Result quorumkit_raft_peer_deliver(quorumkit_raft_peer* peer, uint64_t now, const char* sender,
+                                   quorumkit_raft_bytes request) {
+  if (!Name(sender) || !Valid(request, kPacket)) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }
 
-  auto result = Run(peer, now, [&] {
+  return Run(peer, now, [&] {
     if (peer->link) {
       return std::make_error_code(std::errc::invalid_argument);
     }
 
     peer->reply = peer->endpoint.Receive(now, sender, Borrow(request));
+    peer->reply_waiting = true;
     return std::error_code{};
   });
+}
 
-  if (result == QUORUMKIT_RAFT_PEER_OK) {
-    *reply = Bytes(peer->reply);
+Result quorumkit_raft_peer_take_reply(quorumkit_raft_peer* peer, quorumkit_raft_bytes* reply) {
+  if (!reply) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
   }
-  return result;
+  if (auto result = Check(peer); result != QUORUMKIT_RAFT_PEER_OK) {
+    return result;
+  }
+  if (!peer->reply_waiting) {
+    return QUORUMKIT_RAFT_PEER_EMPTY;
+  }
+
+  // The cursor advances when the host receives an update. Only the
+  // following call to next confirms that the application finished it.
+  if (!peer->updates.empty() && peer->pending && peer->cursor <= peer->updates.size()) {
+    return QUORUMKIT_RAFT_PEER_NEEDS_DRAIN;
+  }
+
+  *reply = Bytes(peer->reply);
+  peer->reply_waiting = false;
+  return QUORUMKIT_RAFT_PEER_OK;
 }
 
 Result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now, const char* sender,

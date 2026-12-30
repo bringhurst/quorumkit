@@ -204,11 +204,9 @@ def library() -> ctypes.CDLL:
         ctypes.POINTER(CommitPosition),
     ]
 
-    lib.quorumkit_raft_peer_receive.argtypes = [
+    lib.quorumkit_raft_peer_deliver.argtypes = [_handle, _word, _name, Bytes]
+    lib.quorumkit_raft_peer_take_reply.argtypes = [
         _handle,
-        _word,
-        _name,
-        Bytes,
         ctypes.POINTER(Bytes),
     ]
     lib.quorumkit_raft_peer_complete.argtypes = [

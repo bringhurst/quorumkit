@@ -33,6 +33,13 @@ You can run a different language at each address.
 4. The reply travels back on the same connection. A checks the group, both
    names and the call number. A late answer to a finished call has no effect.
 
+With your own transport in C, call `quorumkit_raft_peer_deliver` on B.
+Drain `quorumkit_raft_peer_next` through `EMPTY`. After a successful
+drain, call `quorumkit_raft_peer_take_reply` once and copy the bytes
+before the next event. A failed callback stops the drain. Close B and
+leave the caller to time out. The built-in TLS transport follows the
+same order.
+
 The three processes run under one account with access to all three keys.
 Use these keys only for this run. On separate hosts, generate each key
 on its own host.
