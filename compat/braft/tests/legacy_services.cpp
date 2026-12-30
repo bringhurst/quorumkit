@@ -92,6 +92,21 @@ void RejectRegistrationWithoutPolicy() {
   assert(!compat::legacy::FindRuntime(address));
 }
 
+template <typename Message>
+std::pair<std::error_code, compat::RpcPacket> Call(brpc::Channel& channel, compat::RpcMethod method,
+                                                   const Message& message) {
+  compat::RpcPacket request;
+  assert(message.SerializeToString(&request.body));
+
+  using Reply = std::pair<std::error_code, compat::RpcPacket>;
+  auto promise = std::make_shared<std::promise<Reply>>();
+  auto result = promise->get_future();
+  compat::SendRpc(channel, method, std::move(request),
+                  [promise](auto ec, auto response) { promise->set_value({ec, std::move(response)}); });
+  assert(result.wait_for(5s) == std::future_status::ready);
+  return result.get();
+}
+
 void CheckCliServices() {
   const auto permit_cli = std::make_shared<std::atomic<bool>>(false);
   auto [server, address] = Listen([&](brpc::Server& server, const butil::EndPoint& address) {
@@ -134,21 +149,10 @@ void CheckCliServices() {
     brpc::ChannelOptions channel_options;
     channel_options.protocol = "baidu_std";
     assert(channel.Init(address, &channel_options) == 0);
-    const auto call = [&](compat::RpcMethod method, const auto& message) {
-      compat::RpcPacket request;
-      assert(message.SerializeToString(&request.body));
-      using Reply = std::pair<std::error_code, compat::RpcPacket>;
-      auto promise = std::make_shared<std::promise<Reply>>();
-      auto result = promise->get_future();
-      compat::SendRpc(channel, method, std::move(request),
-                      [promise](auto ec, auto response) { promise->set_value({ec, std::move(response)}); });
-      assert(result.wait_for(5s) == std::future_status::ready);
-      return result.get();
-    };
 
     wire::GetLeaderRequest query;
     query.set_group_id("visible");
-    assert(call(compat::RpcMethod::kGetLeader, query).first == std::errc::permission_denied);
+    assert(Call(channel, compat::RpcMethod::kGetLeader, query).first == std::errc::permission_denied);
     braft::Configuration voters;
     voters.add_peer(peer);
     braft::cli::CliOptions cli;
@@ -165,17 +169,17 @@ void CheckCliServices() {
     assert(braft::cli::transfer_leader("visible", voters, peer, cli).ok());
     assert(braft::cli::change_peers("hidden", voters, voters, cli).error_code() == ENOENT);
 
-    const auto [ec, response] = call(compat::RpcMethod::kGetLeader, query);
+    const auto [ec, response] = Call(channel, compat::RpcMethod::kGetLeader, query);
     wire::GetLeaderResponse leader;
     assert(!ec && leader.ParseFromString(response.body) && leader.leader_id() == peer.to_string());
 
     query.set_group_id("hidden");
-    assert(call(compat::RpcMethod::kGetLeader, query).first == std::errc::no_such_file_or_directory);
+    assert(Call(channel, compat::RpcMethod::kGetLeader, query).first == std::errc::no_such_file_or_directory);
 
     wire::SnapshotRequest snapshot;
     snapshot.set_group_id("hidden");
     snapshot.set_peer_id(peer.to_string());
-    assert(call(compat::RpcMethod::kCaptureSnapshot, snapshot).first == std::errc::no_such_file_or_directory);
+    assert(Call(channel, compat::RpcMethod::kCaptureSnapshot, snapshot).first == std::errc::no_such_file_or_directory);
   }
 
   server->Stop(0);

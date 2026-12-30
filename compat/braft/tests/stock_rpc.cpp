@@ -1,3 +1,4 @@
+#include "authenticator.hpp"
 #include "stock_fixture.hpp"
 
 namespace stock_test {
@@ -203,30 +204,8 @@ void RouteSamePeerOnBothAddressFamilies() {
   Require(b_sent_v4 && !b_sent_v6, "initiate new requests only over IPv4");
 }
 
-class TestAuthenticator final : public brpc::Authenticator {
- public:
-  explicit TestAuthenticator(std::string user) : user_(std::move(user)) {}
-
-  int GenerateCredential(std::string* credential) const override {
-    *credential = user_;
-    return 0;
-  }
-
-  int VerifyCredential(const std::string& credential, const butil::EndPoint&,
-                       brpc::AuthContext* context) const override {
-    if (credential != "first" && credential != "second") {
-      return -1;
-    }
-
-    context->set_user(credential);
-    return 0;
-  }
-
- private:
-  std::string user_;
-};
-
 void AuthenticateRaftAndSnapshot() {
+  using compat::test::TestAuthenticator;
   TempDirectory root;
   const auto first_auth = std::make_shared<TestAuthenticator>("first");
   const auto second_auth = std::make_shared<TestAuthenticator>("second");
