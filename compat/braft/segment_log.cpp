@@ -11,10 +11,10 @@
 #include <utility>
 #include <vector>
 
-#include "storage/file.hpp"
 #include "quorumkit/braft/log_metadata.hpp"
 #include "record_format.hpp"
 #include "segment_records.hpp"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -240,6 +240,60 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
   return detail::SyncFile(file.Get());
 }
 
+// Index all complete records before deciding what to do with a short
+// tail. A missing log_meta is legal only in an empty directory.
+std::error_code ScanLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
+                        std::optional<int64_t>& first_index, std::vector<Segment>& segments) {
+  if (auto ec = LoadFirstLogIndex(path, first_index)) {
+    return ec;
+  }
+
+  std::vector<Segment> files;
+  if (auto ec = ListSegments(path, files)) {
+    return ec;
+  }
+
+  if (!first_index) {
+    if (!files.empty()) {
+      return Corruption();
+    }
+
+    return {};
+  }
+
+  const auto first = *first_index;
+  for (std::size_t i = 0; i < files.size(); ++i) {
+    auto& segment = files[i];
+    if (segment.closed_last && *segment.closed_last < first) {
+      continue;
+    }
+
+    if (!segment.closed_last && i + 1 != files.size()) {
+      return Corruption();
+    }
+
+    if (auto ec = ScanSegment(directory, max_entry_bytes, segment)) {
+      return ec;
+    }
+
+    if (segments.empty()) {
+      if (segment.first > first) {
+        return Corruption();
+      }
+    } else {
+      const auto& previous = segments.back();
+      if (previous.Last() == kMaxIndex || segment.first != previous.Last() + 1 ||
+          (!segment.records.empty() && segment.records.front().term < previous.records.back().term)) {
+        return Corruption();
+      }
+    }
+
+    segments.push_back(std::move(segment));
+  }
+
+  return {};
+}
+
 }  // namespace
 
 struct SegmentLog::Impl {
@@ -248,53 +302,14 @@ struct SegmentLog::Impl {
 
   std::error_code Recover() {
     std::optional<int64_t> first_index;
-    if (auto ec = LoadFirstLogIndex(path, first_index)) {
+    if (auto ec = ScanLog(path, directory.Get(), options.max_entry_bytes, first_index, segments)) {
       return ec;
     }
-
-    std::vector<Segment> files;
-    if (auto ec = ListSegments(path, files)) {
-      return ec;
-    }
-
     if (!first_index) {
-      if (!files.empty()) {
-        return Corruption();
-      }
-
       return SaveFirstLogIndex(path, first);
     }
 
     first = *first_index;
-    for (std::size_t i = 0; i < files.size(); ++i) {
-      auto& segment = files[i];
-      if (segment.closed_last && *segment.closed_last < first) {
-        continue;
-      }
-
-      if (!segment.closed_last && i + 1 != files.size()) {
-        return Corruption();
-      }
-
-      if (auto ec = ScanSegment(directory.Get(), options.max_entry_bytes, segment)) {
-        return ec;
-      }
-
-      if (segments.empty()) {
-        if (segment.first > first) {
-          return Corruption();
-        }
-      } else {
-        const auto& previous = segments.back();
-        if (previous.Last() == kMaxIndex || segment.first != previous.Last() + 1 ||
-            (!segment.records.empty() && segment.records.front().term < previous.records.back().term)) {
-          return Corruption();
-        }
-      }
-
-      segments.push_back(std::move(segment));
-    }
-
     if (!segments.empty() && !segments.back().closed_last) {
       const auto& open = segments.back();
       if (open.Last() < first && open.first < first) {
