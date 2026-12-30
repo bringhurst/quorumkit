@@ -72,6 +72,22 @@ void ReadSparsePayload() {
   calls = 0;
   pieces = 0;
   assert(stream.ReadFile("payload", 7, write, size) == std::errc::file_too_large && calls == 3 && pieces == 1);
+
+  // Schedule a retry ourselves. The first failed fetch must leave the
+  // first range due. The second range is a hole through the end of file.
+  calls = 0;
+  pieces = 0;
+  const compat::StagedSnapshot::WaitForRetry no_retry;
+  const compat::detail::SnapshotChunks scheduled(7, options, fetch, no_retry);
+  compat::detail::SnapshotChunks::Position position;
+  assert(scheduled.ReadRange("payload", 8, write, position) == std::errc::resource_unavailable_try_again);
+  assert(position.offset == 0 && !position.eof && calls == 1 && pieces == 0);
+  assert(!scheduled.ReadRange("payload", 8, write, position));
+  assert(position.offset == 4 && !position.eof && calls == 2 && pieces == 1);
+  assert(!scheduled.ReadRange("payload", 8, write, position));
+  assert(position.offset == 8 && position.eof && calls == 3 && pieces == 1);
+  assert(scheduled.ReadRange("payload", 8, write, position) == std::errc::invalid_argument);
+  assert(calls == 3);
 }
 
 void RejectMetadataAsPayload() {

@@ -114,37 +114,48 @@ std::error_code SnapshotChunks::ReadManifest(SnapshotManifest& manifest) const {
   return DecodeRemoteSnapshotManifest(payload, manifest);
 }
 
-std::error_code SnapshotChunks::ReadFile(const std::string& name, uint64_t limit, const Write& write,
-                                         uint64_t& size) const {
+std::error_code SnapshotChunks::ReadRange(const std::string& name, uint64_t limit, const Write& write,
+                                          Position& position) const {
   limit = std::min(limit, static_cast<uint64_t>(std::numeric_limits<int64_t>::max()));
-  uint64_t offset = 0;
+  if (position.eof || position.offset > limit) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  Chunk chunk;
+  if (auto ec = Read(name, position.offset, chunk)) {
+    return ec;
+  }
+  if (chunk.size > limit - position.offset) {
+    return std::make_error_code(std::errc::file_too_large);
+  }
+
   std::vector<FilePiece> pieces;
-  for (;;) {
-    Chunk chunk;
-    if (auto ec = Read(name, offset, chunk)) {
+  if (auto ec = DecodeFilePieces(chunk.packet.attachment, position.offset, chunk.size, pieces)) {
+    return ec;
+  }
+  for (auto piece : pieces) {
+    if (auto ec = write(piece)) {
       return ec;
-    }
-
-    if (chunk.size > limit - offset) {
-      return std::make_error_code(std::errc::file_too_large);
-    }
-
-    if (auto ec = DecodeFilePieces(chunk.packet.attachment, offset, chunk.size, pieces)) {
-      return ec;
-    }
-
-    for (auto piece : pieces) {
-      if (auto ec = write(piece)) {
-        return ec;
-      }
-    }
-
-    offset += chunk.size;
-    if (chunk.eof) {
-      size = offset;
-      return {};
     }
   }
+
+  // A sparse tail can have no pieces. The sender's read size still
+  // advances the next request past those zero bytes.
+  position = {.offset = position.offset + chunk.size, .eof = chunk.eof};
+  return {};
+}
+
+std::error_code SnapshotChunks::ReadFile(const std::string& name, uint64_t limit, const Write& write,
+                                         uint64_t& size) const {
+  Position position;
+  while (!position.eof) {
+    if (auto ec = ReadRange(name, limit, write, position)) {
+      return ec;
+    }
+  }
+
+  size = position.offset;
+  return {};
 }
 
 }  // namespace quorumkit::braft::detail

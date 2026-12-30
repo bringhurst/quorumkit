@@ -16,7 +16,16 @@ class SnapshotChunks final {
                  const StagedSnapshot::WaitForRetry& retry, bool read_partly = true)
       : reader_id_(reader_id), options_(options), fetch_(fetch), retry_(retry), read_partly_(read_partly) {}
 
+  struct Position {
+    uint64_t offset = 0;
+    bool eof = false;
+  };
+
   [[nodiscard]] std::error_code ReadManifest(SnapshotManifest& manifest) const;
+  // Advance by the logical range, including holes. Write borrows each
+  // piece for one call. A failed range leaves the position unchanged.
+  [[nodiscard]] std::error_code ReadRange(const std::string& name, uint64_t limit, const Write& write,
+                                          Position& position) const;
   [[nodiscard]] std::error_code ReadFile(const std::string& name, uint64_t limit, const Write& write,
                                          uint64_t& size) const;
 
