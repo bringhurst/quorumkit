@@ -97,6 +97,12 @@ if(QUORUMKIT_BUILD_BPCON)
   target_sources(quorumkit_native PRIVATE src/bpcon/signatures.c src/bpcon/verify.c src/bpcon/voter.c)
   target_compile_definitions(quorumkit_native PRIVATE QUORUMKIT_BUILD_BPCON)
   target_link_libraries(quorumkit_native PRIVATE OpenSSL::Crypto)
+
+  # A host that sets provider policy must use the same libcrypto as the
+  # verifier. Record the major version without exporting a build path.
+  string(REGEX MATCH "^[0-9]+" crypto_major "${OPENSSL_VERSION}")
+  set_property(TARGET quorumkit_native PROPERTY QUORUMKIT_OPENSSL_MAJOR "${crypto_major}")
+  set_property(TARGET quorumkit_native APPEND PROPERTY EXPORT_PROPERTIES QUORUMKIT_OPENSSL_MAJOR)
 endif()
 
 if(QUORUMKIT_BUILD_SWIM)

@@ -200,6 +200,17 @@ endif()
 
 if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
+
+  # verify.c changes the default provider for this process. Changing it
+  # in a second copy of libcrypto leaves the verifier's provider running.
+  get_target_property(sdk_major QuorumKit::Native QUORUMKIT_OPENSSL_MAJOR)
+  string(REGEX MATCH "^[0-9]+" client_major "${OPENSSL_VERSION}")
+  if(NOT sdk_major OR NOT client_major STREQUAL sdk_major)
+    message(FATAL_ERROR
+      "BPCon uses OpenSSL ${sdk_major}. The client found ${OPENSSL_VERSION}. "
+      "Set OPENSSL_ROOT_DIR to the SDK's OpenSSL installation and use a fresh build directory.")
+  endif()
+
   add_executable(installed_bpcon_voter ../c/bpcon/voter.c)
   set_target_properties(installed_bpcon_voter PROPERTIES C_STANDARD 11)
   target_link_libraries(installed_bpcon_voter PRIVATE QuorumKit::BPConC OpenSSL::Crypto)
