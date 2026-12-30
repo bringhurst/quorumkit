@@ -14,6 +14,7 @@
 
 #include "../configuration_record.hpp"
 #include "../segment_records.hpp"
+#include "../snapshot_cursor.hpp"
 #include "../storage/segment_storage.hpp"
 #include "child_process.hpp"
 #include "quorumkit/braft/append_entries.hpp"
@@ -22,6 +23,7 @@
 #include "quorumkit/braft/log_metadata.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 
 namespace {
@@ -533,6 +535,50 @@ void SyncVoteBeforeReopen() {
   std::filesystem::remove_all(directory);
 }
 
+// A final range can arrive in full and still fail to reach the file.
+// The receiver must discard that stage before another download starts.
+void FailPayloadClose() {
+  using Cursor = compat::detail::SnapshotCursor;
+  const auto root = TempDirectory();
+  const auto source = root / "source";
+  const auto target = root / "target";
+  std::filesystem::create_directory(source);
+  std::filesystem::create_directory(target);
+  std::error_code ec;
+  auto image = compat::StagedSnapshot::CaptureLocal(
+      source, {.index = 2, .term = 1, .peers = {"127.0.0.1:5000:0"}},
+      [](const auto& directory, auto& files) {
+        std::ofstream(directory / "fees") << "7/41:7";
+        files.push_back({.name = "fees", .user_meta = {}, .source = {}, .checksum = {}});
+        return std::error_code{};
+      },
+      ec);
+  assert(image && !ec && !image->Publish());
+  auto reader = compat::SnapshotFiles::Open(image->Directory(), {.reader_id = 1}, ec);
+  assert(reader && !ec);
+  const auto fetch = [&](const auto& request, auto& reply) { return reader->GetFile(request, reply); };
+
+  Cursor cursor(target, &image->Manifest(), 1, {.chunk_bytes = 4});
+  assert(!cursor.Step(fetch) && cursor.Next() == Cursor::Phase::kOpen);
+  assert(!cursor.Step(fetch) && cursor.Next() == Cursor::Phase::kRange);
+  assert(!cursor.Step(fetch) && cursor.Offset() == 4);
+  assert(!cursor.Step(fetch) && cursor.Next() == Cursor::Phase::kClose && cursor.Offset() == 6);
+  assert(!cursor.Take());
+
+  const auto payload = std::filesystem::directory_iterator(target)->path() / "fees";
+  assert(std::filesystem::file_size(payload) == 6);
+  assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", payload.c_str(), 1) == 0);
+  assert(cursor.Step(fetch) == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
+  assert(cursor.Next() == Cursor::Phase::kFailed && !cursor.Take() && std::filesystem::is_empty(target));
+  assert(cursor.Step(fetch) == std::errc::operation_not_permitted);
+
+  auto retry = compat::StagedSnapshot::Download(target, image->Manifest(), 1, {.chunk_bytes = 4}, fetch, ec);
+  assert(retry && !ec && !retry->Publish());
+  reader.reset();
+  std::filesystem::remove_all(root);
+}
+
 void SyncSnapshotBeforeRecovery() {
   const auto directory = TempDirectory();
   const auto metadata = directory / "raft_meta";
@@ -769,6 +815,7 @@ int main(int argc, char** argv) {
   CheckBeforeCleanup();
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
+  FailPayloadClose();
   SyncSnapshotBeforeRecovery();
   RecoverAfterInterruptedSnapshotCut(2);
   RecoverAfterInterruptedSnapshotCut(3);

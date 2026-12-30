@@ -8,12 +8,15 @@
 // follows the removal of exactly one segment.
 static int stop_after_sync;
 
-static int fail_sync(int fd) {
-  const char* path = getenv("QUORUMKIT_FAIL_DIRECTORY_SYNC");
+static int matches(int fd, const char* path) {
   struct stat target;
   struct stat current;
-  if (path && stat(path, &target) == 0 && fstat(fd, &current) == 0 && target.st_dev == current.st_dev &&
-      target.st_ino == current.st_ino) {
+  return path && stat(path, &target) == 0 && fstat(fd, &current) == 0 && target.st_dev == current.st_dev &&
+         target.st_ino == current.st_ino;
+}
+
+static int fail_sync(int fd) {
+  if (matches(fd, getenv("QUORUMKIT_FAIL_DIRECTORY_SYNC"))) {
     const char* cut = getenv("QUORUMKIT_PREFIX_SYNC");
     if (cut) {
       static unsigned number;
@@ -41,13 +44,28 @@ static int finish_sync(int result) {
   return result;
 }
 
+// The descriptor is gone even when the filesystem reports a delayed
+// write error. A second close could hit an unrelated file.
+static int close_with_fault(int fd, int (*release)(int)) {
+  const int fail = matches(fd, getenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE"));
+  const int result = release(fd);
+  if (fail && result == 0) {
+    errno = EIO;
+    return -1;
+  }
+  return result;
+}
+
 #ifdef __APPLE__
 static int sync_with_fault(int fd) { return fail_sync(fd) ? -1 : finish_sync(fsync(fd)); }
+static int close_payload(int fd) { return close_with_fault(fd, close); }
 
 __attribute__((used, section("__DATA,__interpose"))) static const void* const interpose[][2] = {
-    {(void*)sync_with_fault, (void*)fsync}};
+    {(void*)sync_with_fault, (void*)fsync}, {(void*)close_payload, (void*)close}};
 #else
 int __real_fsync(int fd);
+int __real_close(int fd);
 
 int __wrap_fsync(int fd) { return fail_sync(fd) ? -1 : finish_sync(__real_fsync(fd)); }
+int __wrap_close(int fd) { return close_with_fault(fd, __real_close); }
 #endif

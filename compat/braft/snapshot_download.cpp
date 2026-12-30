@@ -395,7 +395,11 @@ std::error_code SnapshotCursor::Close() {
   if (auto ec = SyncFile(output_.Get())) {
     return ec;
   }
-  output_ = File(-1);
+  // A delayed write error can still arrive on close. Never mark that
+  // file complete or let the manifest name it in a published image.
+  if (auto ec = output_.CloseWriter()) {
+    return ec;
+  }
 
   remaining_ -= position_.offset;
   ++file_;

@@ -46,6 +46,18 @@ class File {
 
   int Get() const { return fd_; }
 
+  // A writer must check for a delayed error before sealing its file.
+  // Never retry close. The descriptor number can already be in use again.
+  [[nodiscard]] std::error_code CloseWriter() {
+    if (lock_owner_ != 0 || fd_ < 0) {
+      return std::make_error_code(std::errc::operation_not_permitted);
+    }
+    if (close(std::exchange(fd_, -1)) != 0) {
+      return {errno, std::generic_category()};
+    }
+    return {};
+  }
+
   [[nodiscard]] int Lock(int flags) {
     const int result = flock(fd_, flags);
     if (result == 0) {
