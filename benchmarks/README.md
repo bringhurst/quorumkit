@@ -118,6 +118,29 @@ We tried keeping the match vector in each replica and clearing it before
 The driver keeps the vector local so a large voter list leaves no buffer
 behind after a change.
 
+### What piles up when the north office pauses?
+
+Run `SlowOffice` on five voters. Submit 128 corrections of 4 KiB each
+in one driver call. Hold the north office's packets for four heartbeats.
+The other three followers keep replying. At 400 virtual ms, deliver
+the waiting packets in send order. Stop when all five offices have
+applied the last correction.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='(SlowOffice|WriteBurst|FollowerCatchUp|ReadBurst)' \
+  --benchmark_min_time=0.11s --benchmark_repetitions=7 \
+  --benchmark_enable_random_interleaving=true
+```
+
+The arguments give the target payload bytes per packet and the maximum
+number of outstanding requests per follower. Each run delivers 2 MiB of
+commands across four followers. `peak_payload_bytes` counts command
+bytes in the delayed and outgoing packets before delivery. Count a
+shared array once. Exclude headers, spare capacity and application data.
+`virtual_ms` counts 100 ms per heartbeat. Elapsed time includes building,
+counting and delivering the packets. All five stores use memory.
+
 ### How long does Alice wait for the last correction?
 
 Run the [disk benchmark](raft_disk.cpp) from the checkout root with
