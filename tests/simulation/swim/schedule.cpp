@@ -218,9 +218,8 @@ void Enumerate(Trial trial, Offsets offsets = {}, Node node = 0) {
 }  // namespace
 
 int main(int argc, char** argv) try {
-  trial::Initialize();
-
   if (argc == 1) {
+    trial::Initialize();
     for (auto name : kTrials) Enumerate(Trial(name));
   } else if (argc == 6) {
     const Trial trial(argv[1]);
@@ -233,12 +232,18 @@ int main(int argc, char** argv) try {
       offsets[node] = value[0] - '0';
     }
 
+    // Bad arguments need no detectors. Finish validation before Lean
+    // allocates the process-wide tables for the experiment.
+    trial::Initialize();
     Run(trial, offsets);
   } else {
     throw std::invalid_argument("Usage: swim_schedule [trial A B C D]");
   }
 
   return std::cout.flush() ? 0 : 1;
+} catch (const std::invalid_argument& error) {
+  std::cerr << error.what() << '\n';
+  return 2;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';
   return 1;
