@@ -128,20 +128,46 @@ Use a temporary directory on the disk you want to measure.
 cmake -S . -B build-perf -DCMAKE_BUILD_TYPE=Release \
   -DQUORUMKIT_BUILD_BENCHMARKS=ON -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON
 cmake --build build-perf --target raft_disk --parallel 4
-./build-perf/benchmarks/raft_disk --benchmark_repetitions=7
+./build-perf/benchmarks/raft_disk --benchmark_repetitions=7 \
+  --benchmark_enable_random_interleaving=true
 ```
 
 The front desk is the only voter. It writes the opening barrier before
 starting the clock. Each run sends 16 bursts of one or 32 corrections.
 Each command takes 64 bytes. All writes fit in the first segment. The
-voter uses the braft disk format and syncs each write before application.
-There are no network calls. The virtual clock stays at 1,000 ms.
+voter uses the braft disk format. There are no network calls. The virtual
+clock stays at 1,000 ms.
+
+The first argument gives the burst size. The second chooses how to
+submit it. With `0`, pass each correction to `Submit`. With `1`, pass
+the waiting queue to `SubmitBatch`. Each call syncs the segment once.
+The driver checks every caller's term before writing and reports the
+positions in order after the sync.
 
 Time covers one burst through the last return from the driver. CPU
 covers the same loop. `items_per_second` counts applied corrections.
 The latency counters give the 50th, 95th and 99th percentiles in
 microseconds from arrival to application. All corrections in a burst
 arrive together. Alice waits behind every earlier write in the queue.
+
+On the same M3 with APFS, 118 of 121 samples in the submission loop
+landed in the segment's `F_FULLFSYNC` call. Here are the medians from
+seven runs in shuffled order. The range covers elapsed time per burst.
+The last three columns measure one correction. All times are in ms.
+
+| Corrections | Calls | Elapsed | CPU | p50 | p95 | p99 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 `Submit` | 4.05 (4.00 to 4.50) | 0.31 | 4.07 | 4.57 | 4.57 |
+| 1 | 1 `SubmitBatch` | 4.06 (4.00 to 4.59) | 0.30 | 4.08 | 4.71 | 4.71 |
+| 32 | 32 `Submit` | 132.69 (129.50 to 134.99) | 10.23 | 67.98 | 127.95 | 136.67 |
+| 32 | 1 `SubmitBatch` | 5.35 (5.17 to 5.92) | 1.40 | 4.85 | 6.24 | 6.62 |
+
+One save raised throughput from 241 to 5,980 corrections per second for
+the full queue. The first caller has to wait for every write in its
+batch to reach disk. Send a lone correction right away. A segment roll
+can require more syncs. [Cut power during a roll](../compat/braft/tests/sync_recovery.cpp)
+to see how much of the batch comes back. A failed save can leave a
+prefix on disk. Check each request ID before retrying.
 
 ### Which readers can share a quorum round?
 

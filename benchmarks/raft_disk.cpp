@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "quorumkit/braft/driver.hpp"
@@ -53,6 +54,7 @@ constexpr int kBursts = 16;
 
 void CorrectFiles(benchmark::State& state) {
   const auto count = static_cast<uint64_t>(state.range(0));
+  const bool together = state.range(1) != 0;
   std::vector<std::string> commands;
   for (uint64_t i = 0; i < count; ++i) {
     auto command = std::to_string(1042 + i) + " Steve";
@@ -98,20 +100,37 @@ void CorrectFiles(benchmark::State& state) {
     throw std::runtime_error("missing opening barrier");
   }
 
+  // Both hosts start with the same queue and register every position.
+  // Only the number of calls into the driver changes.
+  std::vector<Driver::Proposal> queue;
+  for (const auto& command : commands) {
+    queue.push_back({view.status.hard_state.term, command});
+  }
+
+  uint64_t registered = next;
+  const Driver::Appended appended = [&](raft::LogPosition position) {
+    if (position.index != registered || position.term != view.status.hard_state.term) {
+      throw std::runtime_error("wrong local position");
+    }
+
+    ++registered;
+  };
+
   for (auto _ : state) {
     const auto first = next;
+    raft::LogPosition last;
     arrival = Clock::now();
-    for (const auto& command : commands) {
-      raft::LogPosition position;
-      Check(driver->Submit(1000, view.status.hard_state.term, command, position));
-      if (position.index + 1 != next || position.term != view.status.hard_state.term) {
-        throw std::runtime_error("wrong local position");
+    if (together) {
+      Check(driver->SubmitBatch(1000, queue, last, appended));
+    } else {
+      for (const auto& proposal : queue) {
+        Check(driver->Submit(1000, proposal.expected_term, proposal.payload, last, appended));
       }
     }
 
     state.SetIterationTime(std::chrono::duration<double>(Clock::now() - arrival).count());
 
-    if (next != first + count) {
+    if (next != first + count || next != registered || last.index + 1 != next) {
       throw std::runtime_error("missing correction");
     }
   }
@@ -126,7 +145,7 @@ void CorrectFiles(benchmark::State& state) {
   state.SetItemsProcessed(state.iterations() * count);
 }
 
-BENCHMARK(CorrectFiles)->Arg(1)->Arg(32)->Iterations(kBursts)->UseManualTime();
+BENCHMARK(CorrectFiles)->Args({1, 0})->Args({1, 1})->Args({32, 0})->Args({32, 1})->Iterations(kBursts)->UseManualTime();
 
 }  // namespace
 }  // namespace quorumkit::braft
