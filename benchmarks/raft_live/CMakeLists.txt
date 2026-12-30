@@ -1,0 +1,30 @@
+# Start a fresh process for each sample. Each host owns its listeners,
+# replica threads and stores. Keep stock symbols out of the Node shim.
+function(live_host name source)
+  add_executable(${name} trial.cpp ${source})
+  target_compile_features(${name} PRIVATE cxx_std_20)
+  target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
+  set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/benchmarks")
+  if(BUILD_TESTING)
+    add_test(NAME ${name} COMMAND ${name} 3 64 4 2 0)
+    set_tests_properties(${name} PROPERTIES LABELS live TIMEOUT 45)
+  endif()
+endfunction()
+
+live_host(raft_live driver.cpp)
+target_link_libraries(raft_live PRIVATE QuorumKit::BraftRpc)
+
+if(TARGET QuorumKit::BraftNode)
+  live_host(raft_shim node.cpp)
+  target_compile_definitions(raft_shim PRIVATE QUORUMKIT_NODE_SHIM)
+  target_link_libraries(raft_shim PRIVATE QuorumKit::BraftNode ${GFLAGS_TARGET})
+endif()
+
+if(TARGET quorumkit_stock_braft)
+  live_host(raft_stock node.cpp)
+  target_include_directories(raft_stock SYSTEM PRIVATE "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
+  target_link_libraries(raft_stock PRIVATE
+    "${QUORUMKIT_STOCK_BRAFT_LIBRARY}" QuorumKit::BraftRpc
+    "${QUORUMKIT_STOCK_LEVELDB_LIBRARY}" ${GFLAGS_TARGET} Threads::Threads
+  )
+endif()

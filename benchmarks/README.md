@@ -248,6 +248,54 @@ can require more syncs. [Cut power during a roll](../compat/braft/tests/sync_rec
 to see how much of the batch comes back. A failed save can leave a
 prefix on disk. Check each request ID before retrying.
 
+### How long does a correction take on three live voters?
+
+Give the front desk and two offices their own brpc listeners on loopback
+and their own log directories on the same disk. The [caller](raft_live/trial.cpp)
+starts each run with a new group. One edit saves Dave on all three voters
+and warms the connections. Start timing after that edit.
+
+Build [stock braft and brpc](../.github/workflows/braft.yml) first. Set
+`STOCK_PREFIX` to the installation prefix. The three programs use the
+same command stream. Run each sample in a new process.
+
+```sh
+export PKG_CONFIG_PATH="$STOCK_PREFIX/lib/pkgconfig"
+export LD_LIBRARY_PATH="$STOCK_PREFIX/lib"
+cmake -S . -B build-live -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$STOCK_PREFIX" -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON \
+  -DQUORUMKIT_BUILD_BRPC=ON -DQUORUMKIT_BUILD_BRAFT_CPP_SHIM=ON \
+  -DQUORUMKIT_BUILD_BRAFT_INTEROP_TESTS=ON
+cmake --build build-live --parallel 4 --target raft_live raft_shim raft_stock
+for host in raft_live raft_shim raft_stock; do
+  ./build-live/benchmarks/"$host" 3 64 4 2 0
+done
+```
+
+The arguments give the voter count (1, 3 or 5), bytes per command
+(32 to 65,536), calls per burst (a divisor of 64), read interval in
+calls and burst interval in ms. Here Alice queues four calls at once.
+Every second call reads the last edit number through the log. Zero in
+the fourth column means all writes. Zero in the last column starts the
+next burst as soon as the front desk applies the previous one. A positive
+interval sets the arrival times before the run. Late bursts wait in line.
+
+The [driver](raft_live/driver.cpp) posts each call to `LiveReplica`.
+The [Node caller](raft_live/node.cpp) uses `Node::apply` with either the
+shim or stock braft. Each uses a synchronous segment log and the same
+file sync call (`fsync` on Linux and `F_FULLFSYNC` on macOS). Stock braft
+can group requests for a sync. Each read takes a log position. No run
+uses a lease or a local read. All 64 calls fit in one open segment.
+
+Latency runs from arrival to local application at the leader. Report the
+50th, 95th and 99th percentiles in microseconds. `elapsed_us` ends at the
+last reply. `cpu_us` covers all process threads through the caller waking
+up. The driver also reports means per call for time to reach the worker,
+time to the local save callback and time from there through replication,
+commit and application. Check the position, bytes and last edit on every
+voter. A refusal, an unexpected election or a ten-second wait for progress
+fails the run. Keep timing out of the pass criteria.
+
 ### When can Alice write again after a restart?
 
 Run the same disk program with a log full of corrections. The two
