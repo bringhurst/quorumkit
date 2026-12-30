@@ -1,4 +1,4 @@
-import QuorumKit.SegmentedLog.History.Callbacks
+import QuorumKit.SegmentedLog.History.Tickets
 
 /-!
 # Did the archive apply Alice's correction before it lost power?
@@ -169,6 +169,14 @@ private theorem retrySave : Dispatch 7 opened packets saving [.deliver command, 
 private theorem finishSave : Dispatch 7 saving [synced, synced, apply] applied [.saved, .apply] := by
   exact .step (t := waiting) trivial rfl
     (.step (t := waiting) trivial rfl (.step trivial (by decide) .done))
+
+-- At any later cut, even if a later command also waits for a sync,
+-- another notification for this save changes nothing.
+example {last : Worker} {inputs events} (rest : Dispatch 7 applied inputs last events)
+    (result : Completion) : last.step 7 (.callback saving.ticket result) = some last := by
+  have later : Dispatch 7 waiting (synced :: apply :: inputs) last (.apply :: events) :=
+    .step (t := waiting) trivial rfl (.step (t := applied) trivial (by decide) rest)
+  exact later.duplicate (w := saving) (input := synced) rfl (by decide) result
 
 example : ∃ after, Represents applied after ∧ Execution 7 ⟨disk, initial, .writing command⟩ [.saved, .apply] after :=
   finishSave.project (.save ⟨_, chosen⟩)

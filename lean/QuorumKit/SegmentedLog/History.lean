@@ -20,3 +20,4 @@ import QuorumKit.SegmentedLog.History.Roll
 import QuorumKit.SegmentedLog.History.Seal
 import QuorumKit.SegmentedLog.History.Snapshot
 import QuorumKit.SegmentedLog.History.Stream
+import QuorumKit.SegmentedLog.History.Tickets
