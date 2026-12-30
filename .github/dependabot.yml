@@ -4,7 +4,12 @@ updates:
     directory: /website
     schedule:
       interval: weekly
+    # Keep routine upgrades to one open PR. Security fixes use their own queue.
+    open-pull-requests-limit: 1
     groups:
+      website-security:
+        applies-to: security-updates
+        patterns: ['*']
       docusaurus:
         patterns: ['@docusaurus/*']
       react:
