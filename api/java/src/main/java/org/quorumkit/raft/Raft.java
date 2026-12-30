@@ -45,12 +45,14 @@ import org.quorumkit.machine.StateMachine;
 @NullMarked
 public final class Raft {
   private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
+  private static final long DEFAULT_INSTALL_MS = 9000;
   final String group;
   final String peer;
   final Optional<List<String>> initial;
   final String directory;
   final Optional<Transport> transport;
   final Duration timeout;
+  final long installMillis;
   private final boolean memory;
 
   private Raft(
@@ -60,6 +62,7 @@ public final class Raft {
       String directory,
       Optional<Transport> transport,
       Duration timeout,
+      long installMillis,
       boolean memory) {
     this.group = group;
     this.peer = peer;
@@ -67,6 +70,7 @@ public final class Raft {
     this.directory = directory;
     this.transport = transport;
     this.timeout = timeout;
+    this.installMillis = installMillis;
     this.memory = memory;
   }
 
@@ -83,6 +87,7 @@ public final class Raft {
         "",
         Optional.empty(),
         DEFAULT_REQUEST_TIMEOUT,
+        DEFAULT_INSTALL_MS,
         /* memory= */ true);
   }
 
@@ -101,6 +106,7 @@ public final class Raft {
         "",
         Optional.empty(),
         DEFAULT_REQUEST_TIMEOUT,
+        DEFAULT_INSTALL_MS,
         /* memory= */ false);
   }
 
@@ -112,7 +118,15 @@ public final class Raft {
   /// @throws IllegalStateException for an in-memory replica
   public Raft localPeer(String peerId) {
     durable();
-    return new Raft(group, id(peerId), initial, directory, transport, timeout, /* memory= */ false);
+    return new Raft(
+        group,
+        id(peerId),
+        initial,
+        directory,
+        transport,
+        timeout,
+        installMillis,
+        /* memory= */ false);
   }
 
   /// Give one replica its own directory for the log, term, vote and snapshots.
@@ -129,6 +143,7 @@ public final class Raft {
         dataDirectory.toAbsolutePath().toString(),
         transport,
         timeout,
+        installMillis,
         /* memory= */ false);
   }
 
@@ -140,7 +155,14 @@ public final class Raft {
   public Raft transport(Transport peerTransport) {
     durable();
     return new Raft(
-        group, peer, initial, directory, Optional.of(peerTransport), timeout, /* memory= */ false);
+        group,
+        peer,
+        initial,
+        directory,
+        Optional.of(peerTransport),
+        timeout,
+        installMillis,
+        /* memory= */ false);
   }
 
   /// Set one deadline for queueing, replication and local application.
@@ -150,7 +172,22 @@ public final class Raft {
   /// @throws IllegalArgumentException if the duration is shorter than a millisecond
   public Raft requestTimeout(Duration timeout) {
     millis(timeout);
-    return new Raft(group, peer, initial, directory, transport, timeout, memory);
+    return new Raft(group, peer, initial, directory, transport, timeout, installMillis, memory);
+  }
+
+  /// Allow one outgoing snapshot exchange this long, including encoding and the receiver's install.
+  /// Ordinary calls still have 300 ms. Set the transport timeout to cover the exchange. The learner
+  /// has ten seconds in total to catch up, including any retries.
+  ///
+  /// @param timeout time for one install in whole milliseconds, from 1 to 9999
+  /// @return a configuration with this budget in place of the nine-second default
+  /// @throws IllegalArgumentException if the budget falls outside the learner's catch-up window
+  public Raft snapshotTimeout(Duration timeout) {
+    if (timeout.compareTo(Duration.ofSeconds(10)) >= 0) {
+      throw new IllegalArgumentException("Allow less than ten seconds for a snapshot exchange");
+    }
+    return new Raft(
+        group, peer, initial, directory, transport, this.timeout, millis(timeout), memory);
   }
 
   /// Choose the first voter list. Use the same list on every voter. [#open] creates the store and
@@ -170,6 +207,7 @@ public final class Raft {
         directory,
         transport,
         timeout,
+        installMillis,
         /* memory= */ false);
   }
 
@@ -180,7 +218,14 @@ public final class Raft {
   public Raft joinAsLearner() {
     durable();
     return new Raft(
-        group, peer, Optional.of(List.of()), directory, transport, timeout, /* memory= */ false);
+        group,
+        peer,
+        Optional.of(List.of()),
+        directory,
+        transport,
+        timeout,
+        installMillis,
+        /* memory= */ false);
   }
 
   /// Permanently retire a closed voter after its removal. Use the same [#localPeer] and

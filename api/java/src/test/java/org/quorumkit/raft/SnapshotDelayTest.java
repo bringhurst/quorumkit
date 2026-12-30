@@ -1,0 +1,191 @@
+package org.quorumkit.raft;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.quorumkit.raft.ReplicaTest.SUMS;
+import static org.quorumkit.raft.ReplicaTest.WAIT;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+
+/// A saves 7, then adds 2. Can B join if the snapshot takes longer than a heartbeat round trip?
+@NullMarked
+@Timeout(20)
+class SnapshotDelayTest {
+  private static final int IMAGE_BYTES = 1024 * 1024;
+  private static final Duration PROMOTION = Duration.ofMillis(2050);
+
+  // Only the image is this large. Keep every ordinary packet on a fast route.
+  private static final class Link implements Transport {
+    private final Map<String, Receiver> routes = new ConcurrentHashMap<>();
+    private final Consumer<Runnable> delay;
+    private final Consumer<Runnable> firstReply;
+    private final AtomicInteger offers = new AtomicInteger();
+    private final AtomicInteger restores = new AtomicInteger();
+
+    Link(Consumer<Runnable> delay) {
+      this(delay, Runnable::run);
+    }
+
+    Link(Consumer<Runnable> delay, Consumer<Runnable> firstReply) {
+      this.delay = delay;
+      this.firstReply = firstReply;
+    }
+
+    StateMachine<Long, Long, Long> book() {
+      return SUMS.snapshotsWith(
+          Codec.of(
+              value -> {
+                var image = new byte[IMAGE_BYTES];
+                image[0] = value.byteValue();
+                return image;
+              },
+              image -> {
+                restores.incrementAndGet();
+                return (long) image[0];
+              }));
+    }
+
+    @Override
+    public Registration bind(String group, String local, Receiver receiver) {
+      routes.put(local, receiver);
+      return () -> routes.remove(local, receiver);
+    }
+
+    @Override
+    public CompletionStage<byte[]> send(String group, String from, String to, byte[] request) {
+      var receiver = routes.get(to);
+      if (receiver == null) {
+        return CompletableFuture.failedFuture(new IllegalStateException("Peer stopped"));
+      }
+      if (request.length < IMAGE_BYTES) {
+        return receiver.receive(from, request);
+      }
+
+      int offer = offers.incrementAndGet();
+      var ready = new CompletableFuture<Boolean>();
+      delay.accept(() -> ready.complete(true));
+      var reply = ready.thenCompose(ignored -> receiver.receive(from, request));
+      return offer == 1 ? reply.thenApplyAsync(bytes -> bytes, firstReply::accept) : reply;
+    }
+  }
+
+  private static CommitPosition promote(
+      Replica<Long, Long, Long> a, Replica<Long, Long, Long> b, Link link)
+      throws InterruptedException {
+    var leader = a.awaitLeadership(WAIT);
+    var cut = leader.submitWithPosition(7L).position();
+    a.saveSnapshot();
+    var fee = leader.submitWithPosition(2L).position();
+
+    var added = leader.addVoter("b", PROMOTION);
+    assertEquals(9L, b.readAtLeast(added, WAIT));
+    assertEquals(cut.index(), b.status().snapshotIndex());
+    assertEquals(fee, b.lastUpdate().orElseThrow());
+    assertEquals(1, link.restores.get());
+    return added;
+  }
+
+  @Test
+  void crossTheOrdinaryCallDeadline() throws InterruptedException {
+    for (int delay : new int[] {100, 299, 300, 301, 350}) {
+      var clock = new Timeline();
+      var link = new Link(action -> clock.schedule(clock.now() + delay, action));
+      var group = Raft.group("fees").transport(link);
+      var a =
+          Engine.open(
+              group.localPeer("a").bootstrap("a"), link.book(), clock, 42, Optional.empty());
+      var b =
+          Engine.open(
+              group.localPeer("b").joinAsLearner(), link.book(), clock, 42, Optional.empty());
+      try (a;
+          b) {
+        promote(a, b, link);
+        assertEquals(1, link.offers.get(), "delay in ms: " + delay);
+      } finally {
+        a.engine.driver.close();
+        b.engine.driver.close();
+        clock.shutdown();
+      }
+    }
+  }
+
+  @Test
+  void retryACoveredCutAfterLosingTheReply() throws InterruptedException {
+    for (int late : new int[] {299, 300, 301, 600}) {
+      var clock = new Timeline();
+      var link = new Link(Runnable::run, action -> clock.schedule(clock.now() + late, action));
+      var group = Raft.group("fees").snapshotTimeout(Duration.ofMillis(300)).transport(link);
+      var a =
+          Engine.open(
+              group.localPeer("a").bootstrap("a"), link.book(), clock, 42, Optional.empty());
+      var b =
+          Engine.open(
+              group.localPeer("b").joinAsLearner(), link.book(), clock, 42, Optional.empty());
+      try (a;
+          b) {
+        var added = promote(a, b, link);
+        // At 300 ms the deadline wins. The first success can arrive after a second call
+        // has already confirmed the same cut. Only one restore runs on this open.
+        clock.runUntil(clock.now() + 650, () -> false);
+        assertEquals(late < 300 ? 1 : 2, link.offers.get());
+        assertEquals(1, link.restores.get());
+        assertEquals(9L, b.readAtLeast(added, WAIT));
+      } finally {
+        a.engine.driver.close();
+        b.engine.driver.close();
+        clock.shutdown();
+      }
+    }
+  }
+
+  @Test
+  void rejectAnInstallBudgetOutsideTheCatchUpWindow() {
+    var group = Raft.group("fees");
+    for (var timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(10)}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> {
+            var configured = group.snapshotTimeout(timeout);
+            assertEquals(timeout.toMillis(), configured.installMillis);
+          });
+    }
+
+    assertEquals(1, group.snapshotTimeout(Duration.ofMillis(1)).installMillis);
+    assertEquals(9999, group.snapshotTimeout(Duration.ofMillis(9999)).installMillis);
+  }
+
+  @Test
+  void restartTheLearnerAfterASlowInstall(@TempDir Path data) throws InterruptedException {
+    var link = new Link(CompletableFuture.delayedExecutor(350, TimeUnit.MILLISECONDS)::execute);
+    var group = Raft.group("fees").transport(link);
+    var north = group.localPeer("a").directory(data.resolve("a"));
+    var south = group.localPeer("b").directory(data.resolve("b"));
+    try (var a = north.bootstrap("a").open(link.book())) {
+      CommitPosition added;
+      try (var b = south.joinAsLearner().open(link.book())) {
+        added = promote(a, b, link);
+        assertEquals(1, link.offers.get());
+      }
+
+      try (var reopened = south.open(link.book())) {
+        assertEquals(9L, reopened.readAtLeast(added, WAIT));
+        assertEquals(2, link.restores.get());
+      }
+    }
+  }
+}
