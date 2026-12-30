@@ -21,6 +21,10 @@ struct Voter {
 
   ReplicaView View() const;
   bool Applied(LogPosition position) const;
+  bool Matches(LogPosition position, std::string_view command) const;
+
+ private:
+  const LogEntry* Command(LogPosition position) const;
 };
 
 struct Applied {

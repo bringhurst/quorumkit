@@ -171,7 +171,7 @@ quorumkit_raft_sim_status quorumkit_raft_sim_submit(quorumkit_raft_simulation* s
     const bool finished = schedule.Wait(timeout_ms, [&] {
       return voter->driver->AppliedIndex() >= position.index || voter->View().term != position.term;
     });
-    if (!finished || !voter->Applied(position) || voter->disk.log.at(position.index - 1).data != command) {
+    if (!finished || !voter->Matches(position, command)) {
       return QUORUMKIT_RAFT_SIM_UNKNOWN;
     }
 

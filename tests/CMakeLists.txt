@@ -49,6 +49,13 @@ target_link_libraries(raft_simulation PRIVATE QuorumKit::RaftSimulation)
 add_test(NAME raft_simulation COMMAND raft_simulation)
 set_tests_properties(raft_simulation PROPERTIES LABELS simulation TIMEOUT 60)
 
+add_executable(raft_compacted cpp/raft/compacted.cpp ../api/cpp/src/raft/simulation/schedule.cpp)
+target_include_directories(raft_compacted PRIVATE ../api/cpp/src/raft/simulation)
+target_compile_options(raft_compacted PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(raft_compacted PRIVATE QuorumKit::Raft)
+add_test(NAME raft_compacted COMMAND raft_compacted)
+set_tests_properties(raft_compacted PROPERTIES LABELS simulation)
+
 add_executable(raft_timeline c/raft/timeline.c)
 set_target_properties(raft_timeline PROPERTIES C_STANDARD 11)
 target_compile_options(raft_timeline PRIVATE -UNDEBUG -Wall -Wextra -Werror)

@@ -20,14 +20,32 @@ ReplicaView Voter::View() const {
   return view;
 }
 
-bool Voter::Applied(LogPosition position) const {
-  if (position.index == 0 || position.index > driver->AppliedIndex()) {
-    return false;
+const LogEntry* Voter::Command(LogPosition position) const {
+  if (position.index < disk.first || position.index > driver->AppliedIndex()) {
+    return nullptr;
   }
 
-  // The simulation keeps the whole log, starting at index one.
-  const auto& entry = disk.log.at(position.index - 1);
-  return entry.term == position.term && entry.kind == EntryKind::kData;
+  const auto offset = position.index - disk.first;
+  if (offset >= disk.log.size()) {
+    return nullptr;
+  }
+  const auto& entry = disk.log[offset];
+  return entry.term == position.term && entry.kind == EntryKind::kData ? &entry : nullptr;
+}
+
+bool Voter::Applied(LogPosition position) const {
+  // An earlier commit can be covered by a snapshot. Only the driver
+  // knows the term at the cut and how far this voter has applied.
+  if (driver->CheckApplied("simulation", position)) {
+    return false;
+  }
+  return position.index < disk.first || Command(position) != nullptr;
+}
+
+bool Voter::Matches(LogPosition position, std::string_view command) const {
+  // Coverage alone cannot establish which command won a new proposal.
+  const auto* entry = Command(position);
+  return entry && entry->data == command;
 }
 
 Schedule::Schedule(size_t count, uint64_t seed) : voters(count), elections_(seed), network_(~seed) {
