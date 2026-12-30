@@ -198,6 +198,10 @@ rm -rf "$work"
 - [MembershipStorage][membership-storage] traces an interrupted edit to
   the old receiver log or the sender's log when it sent the request.
   The voters through the old commit must agree.
+- [Window][window] proves that `Native.commitWindow` returns the same
+  index as a scan of the whole suffix. The C adapter checks term order
+  and counts older entries on every call. A new leader can replace the
+  suffix without changing its length.
 - [MembershipCommit][membership-commit] connects `Native.commit_spec` to
   the boundary. Subtract the snapshot index from the absolute commit
   index. Check the term window and each durable match. These storage
@@ -214,4 +218,5 @@ answer](./client-history.md)?
 [membership-overlap]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/MembershipOverlap.lean
 [membership-log]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/MembershipLog.lean
 [membership-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/MembershipStorage.lean
+[window]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Commit/Window.lean
 [membership-commit]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/MembershipCommit.lean

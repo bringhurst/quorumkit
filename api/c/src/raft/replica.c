@@ -50,7 +50,7 @@ uint8_t quorumkit_lean_configuration_stable(uint64_t configuration_index, uint64
 uint8_t quorumkit_lean_can_lose(lean_obj_arg voters, lean_obj_arg old_voters, lean_obj_arg available, uint64_t losses);
 uint8_t quorumkit_lean_has_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
 lean_obj_res quorumkit_lean_check_leader_quorum(lean_obj_arg state, lean_obj_arg contacts);
-uint64_t quorumkit_lean_leader_commit(lean_obj_arg state, uint64_t committed, lean_obj_arg terms, lean_obj_arg peers,
+uint64_t quorumkit_lean_commit_window(lean_obj_arg state, uint64_t committed, uint64_t older, lean_obj_arg peers,
                                       lean_obj_arg indexes);
 lean_obj_res quorumkit_lean_append(lean_obj_arg state, uint64_t term, uint64_t base_term, uint64_t base_index,
                                    uint64_t committed, uint64_t prev_term, uint64_t prev_index, uint64_t leader_commit,
@@ -139,20 +139,29 @@ static bool valid_array(const void* data, size_t count) {
   return (count == 0 || data != NULL) && count <= (SIZE_MAX - sizeof(lean_array_object)) / sizeof(void*);
 }
 
-static bool valid_terms(quorumkit_raft_log_position base, quorumkit_raft_terms terms, uint64_t max_term) {
+// The terms below max_term form a prefix. Count them during the order
+// check so the commit call needs no second pass over the suffix.
+static bool valid_terms(quorumkit_raft_log_position base, quorumkit_raft_terms terms, uint64_t max_term,
+                        uint64_t* older) {
   if ((base.term == 0) != (base.index == 0) || base.term > max_term || terms.count > UINT64_MAX - base.index ||
       !valid_array(terms.data, terms.count)) {
     return false;
   }
 
   uint64_t previous = base.term;
+  uint64_t prefix = 0;
   for (size_t i = 0; i < terms.count; ++i) {
     const uint64_t term = terms.data[i];
     if (term == 0 || term < previous || term > max_term) {
       return false;
     }
 
+    prefix += term < max_term;
     previous = term;
+  }
+
+  if (older != NULL) {
+    *older = prefix;
   }
 
   return true;
@@ -375,7 +384,8 @@ bool quorumkit_raft_leader_commit(const quorumkit_raft_replica* replica, quorumk
                                   quorumkit_raft_terms terms, const quorumkit_raft_match* matches, size_t count,
                                   uint64_t* index) {
   const quorumkit_raft_status status = quorumkit_raft_get_status(replica);
-  if (index == NULL || !valid_terms(committed, terms, status.hard_state.term) ||
+  uint64_t older;
+  if (index == NULL || !valid_terms(committed, terms, status.hard_state.term, &older) ||
       !valid_matches(matches, count, status.last_log.index)) {
     return false;
   }
@@ -389,16 +399,17 @@ bool quorumkit_raft_leader_commit(const quorumkit_raft_replica* replica, quorumk
   lean_object* indexes;
   pack_matches(matches, count, &peers, &indexes);
 
-  *index = quorumkit_lean_leader_commit(copy_ref(replica->state), committed.index, make_array(terms.data, terms.count),
-                                        peers, indexes);
+  // The last index in the replica closes this window. Recompute its
+  // start on every call because a new leader can replace the suffix.
+  *index = quorumkit_lean_commit_window(copy_ref(replica->state), committed.index, older, peers, indexes);
   return true;
 }
 
 static bool valid_append(const quorumkit_raft_replica* replica, quorumkit_raft_log_view log,
                          quorumkit_raft_append_request request) {
   const uint64_t term = quorumkit_lean_state_term(copy_ref(replica->state));
-  if (request.term == 0 || !valid_terms(log.base, log.terms, term) ||
-      !valid_terms(request.previous, request.terms, request.term)) {
+  if (request.term == 0 || !valid_terms(log.base, log.terms, term, NULL) ||
+      !valid_terms(request.previous, request.terms, request.term, NULL)) {
     return false;
   }
 

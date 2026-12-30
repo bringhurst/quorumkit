@@ -270,7 +270,7 @@ foreach(name batch generation journal log progress publication transfer window)
   target_include_directories(paxos_${name} PRIVATE ../api/cpp/src/paxos)
 endforeach()
 
-foreach(name vote append election snapshot threads)
+foreach(name vote append commit election snapshot threads)
   add_executable(${name}_cpp cpp/raft/${name}_smoke.cpp)
   target_link_libraries(${name}_cpp PRIVATE QuorumKit::RaftCore Threads::Threads)
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
@@ -436,6 +436,8 @@ target_include_directories(revision_simulation PRIVATE ../api/cpp/examples/recip
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 
-foreach(target vote_c paxos_c paxos_grid_c fast_paxos_c ring_paxos_c paxos_cpp vote_cpp append_cpp election_cpp snapshot_cpp threads_cpp ${driver_tests} paxos_oracle paxos_simulation revision_simulation)
+foreach(target vote_c paxos_c paxos_grid_c fast_paxos_c ring_paxos_c paxos_cpp
+               vote_cpp append_cpp commit_cpp election_cpp snapshot_cpp threads_cpp
+               ${driver_tests} paxos_oracle paxos_simulation revision_simulation)
   target_compile_options(${target} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 endforeach()

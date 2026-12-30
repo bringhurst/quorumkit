@@ -166,13 +166,14 @@ def commitMatches (peers indexes : Array UInt64) (peer : UInt64) : Nat :=
 def commitEntries (committed : UInt64) (terms : Array UInt64) : List (Nat × UInt64) :=
   (terms.toList.zipIdx (committed.toNat + 1)).map Prod.swap
 
-@[export quorumkit_lean_leader_commit]
+/-- Full scan used by the membership proofs. `History.commitWindow_eq`
+connects this result to the native search. -/
 def commit (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64) : UInt64 :=
   UInt64.ofNat (commitAsLeader state (commitMatches peers indexes) committed.toNat (commitEntries committed terms))
 
-/-- C checks that the term window fits before calling the export. The
-returned index is the core's decision without integer wraparound. It
-lies between the old commit boundary and the end of that window. -/
+/-- C checks that the term window fits in the log. The commit index
+lies between the old boundary and the end of the window. Converting it
+to a machine word preserves the decision. -/
 theorem commit_spec (state : ReplicaState) (committed : UInt64) (terms peers indexes : Array UInt64)
     (fits : committed.toNat + terms.size < UInt64.size) :
     let index := (commit state committed terms peers indexes).toNat
@@ -200,6 +201,7 @@ theorem commit_spec (state : ReplicaState) (committed : UInt64) (terms peers ind
 /-- The host checks the term order and counts the entries from earlier
 terms after `committed`. Only the remaining suffix can advance commit.
 Build the peer table once for all probes in this decision. -/
+@[export quorumkit_lean_commit_window]
 def commitWindow (state : ReplicaState) (committed older : UInt64) (peers indexes : Array UInt64) : UInt64 :=
   match activeMembership state with
   | none => committed

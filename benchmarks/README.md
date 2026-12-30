@@ -47,6 +47,41 @@ with a follower.
   Batches carry up to 128 entries. Both drivers run in memory. A virtual
   clock skips the waits.
 
+### How much of the suffix crosses into Lean?
+
+With 16,384 pending entries, the driver passes 131,072 bytes of terms
+by reference to C. The old call boxed every term and checked each
+current-term entry for a majority. In one profile of `CommitSuffix/16384`,
+506 of 590 samples in the benchmark were inside `hasQuorum`.
+
+C still checks every term. It counts older entries during that pass
+and sends Lean one eight-byte count. Lean builds the match table once
+and searches for the last current-term entry with a quorum. The search
+uses at most 15 quorum checks for 16,384 entries. [The proof](../lean/QuorumKit/Raft/History/Commit/Window.lean)
+uses the term order and log end that C checks on each call.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='(ContactArray|CommitSuffix|JointCommit|FollowerCatchUp)' \
+  --benchmark_repetitions=5 --benchmark_min_time=0.12s
+```
+
+Here are ten runs per library on one Apple M3 with macOS 27.3.1, Apple
+Clang 21, Lean 4.36.0 and a Release build (`-O3 -DNDEBUG`). We ran five
+samples with each library and repeated in reverse order. Each cell gives
+the median and range in microseconds. Use CPU time for a decision and
+elapsed time for catch-up. The drivers exchange requests in one process
+and keep their logs in memory.
+
+| Case | Full scan | Search |
+| --- | ---: | ---: |
+| `CommitSuffix/1` | 0.379 (0.371–0.393) | 0.229 (0.226–0.232) |
+| `CommitSuffix/1024` | 259 (255–280) | 1.43 (1.39–1.61) |
+| `CommitSuffix/16384` | 4,215 (4,118–5,238) | 8.14 (8.07–8.61) |
+| `JointCommit/1024/0` | 158 (147–172) | 1.31 (1.27–1.48) |
+| `JointCommit/1024/1` | 155 (148–172) | 1.35 (1.33–1.57) |
+| `FollowerCatchUp/4096` | 7,387 (7,088–7,412) | 2,179 (2,102–2,256) |
+
 ## Which group has the file?
 
 Alice has 65,536 files to check at the National Goose Registry. How much
