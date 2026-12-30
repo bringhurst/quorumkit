@@ -1,5 +1,7 @@
 // Can stock braft read the south office disk after the Node shim led a
 // correction and saved a snapshot? Keep the other two voters online.
+#include <sstream>
+
 #include "quorumkit/braft/configuration_record.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "stock_fixture.hpp"
@@ -7,19 +9,41 @@
 namespace stock_test {
 namespace {
 
-class ReopenedOffice final : public StockState {
+// The shim saves one name per line. Either stock follower can miss
+// Steve and receive the snapshot while it still has Dave on the board.
+class Office final : public StockState {
  public:
   int on_snapshot_load(braft::SnapshotReader* reader) override {
     std::ifstream file(std::filesystem::path(reader->get_path()) / "state");
+    return Restore(file);
+  }
+
+  int Restore(std::istream& file) {
     std::vector<std::string> names;
     for (std::string name; std::getline(file, name);) {
-      names.push_back(name);
-      applied.Append(name);
+      names.push_back(std::move(name));
+    }
+    if (file.bad() || !file.eof() || names != std::vector<std::string>{"Dave", "Steve"}) {
+      return -1;
     }
 
-    return file.eof() && names == std::vector<std::string>{"Dave", "Steve"} ? 0 : -1;
+    applied.Restore(std::move(names));
+    return 0;
   }
 };
+
+void RestoreOverDave() {
+  Office archive;
+  archive.applied.Append("Dave");
+  std::istringstream short_file("Dave\nSte");
+  Require(archive.Restore(short_file) != 0, "reject a partial correction");
+  archive.applied.WaitForData({"Dave"});
+
+  std::istringstream image("Dave\nSteve\n");
+  Require(archive.Restore(image) == 0, "restore both names");
+  archive.applied.Append("checked");
+  archive.applied.WaitForData({"Dave", "Steve", "checked"});
+}
 
 // Check the voter's term, vote, application entries and every voter list
 // between owners. After compaction the snapshot carries the first list.
@@ -72,12 +96,14 @@ compat::HardState CheckOffice(const std::filesystem::path& root, const std::vect
 }  // namespace
 
 void NodeHandoff(const char* shim) {
+  RestoreOverDave();
+
   TempDirectory front, archive, office;
   StockServer north, east;
   auto south = std::make_unique<StockServer>();
   const auto local = south->Peer();
   const std::vector voters{north.Peer(), east.Peer(), local};
-  StockState front_state, archive_state;
+  Office front_state, archive_state;
   StockNode leader(north.Peer(), front.Path(), voters, front_state, 1800, true);
 
   // Leave the archive down for the first election. The south office
@@ -85,7 +111,7 @@ void NodeHandoff(const char* shim) {
   uint64_t first;
   std::unique_ptr<StockNode> follower;
   {
-    StockState original;
+    Office original;
     StockNode node(local, office.Path(), voters, original, 6000);
     first = front_state.applied.WaitForLeader();
     leader.Submit(first, "Dave");
@@ -120,7 +146,7 @@ void NodeHandoff(const char* shim) {
   // from the latest disk and accept another command from the same leader.
   StockServer rollback(local.addr);
   {
-    ReopenedOffice recovered;
+    Office recovered;
     StockNode node(local, office.Path(), {}, recovered, 6000);
     recovered.applied.WaitForData(expected);
     expected.push_back("confirmed");

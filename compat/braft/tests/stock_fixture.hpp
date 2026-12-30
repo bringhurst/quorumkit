@@ -148,6 +148,12 @@ class Applied {
     ready_.notify_all();
   }
 
+  void Restore(std::vector<std::string> entries) {
+    std::scoped_lock lock(mutex_);
+    data_ = std::move(entries);
+    ready_.notify_all();
+  }
+
   void Leader(uint64_t term) {
     std::scoped_lock lock(mutex_);
     term_ = term;
