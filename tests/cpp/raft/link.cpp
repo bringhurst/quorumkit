@@ -159,6 +159,79 @@ void Resize() {
   assert(applied.data == "Shirley" && applied.position.index == alone.index);
 }
 
+// A saves the largest legal state before B has a vote. Move the whole
+// image over the live link. The suffix must add 2 exactly once on B.
+void FullImage() {
+  constexpr size_t kLimit = 64 * 1024 * 1024;
+  std::string image(kLimit, '\0');
+  image.front() = 7;
+  image.back() = 'x';
+  const auto never = [](AppliedData) { assert(false); };
+  auto a = Peer::Create({kGroup, kA, "book-a", [](AppliedData) {}, never, "large-sum/1"}, {kA}, 0);
+  a.Connect("a", 9s);
+  a.Step();
+  const auto term = a.GetStatus().term;
+  const auto cut = a.Propose(term, "7");
+  a.Snapshot(image);
+  const auto fee = a.Propose(term, "2");
+  const auto current = a.CheckMembership(a.ReadMembership(term)).value();
+
+  quorumkit_raft_peer* b;
+  const quorumkit_raft_peer_options options{kGroup, kB, "book-b", QUORUMKIT_RAFT_JOIN_AS_LEARNER, {}, "large-sum/1"};
+  assert(quorumkit_raft_peer_open(&options, Peer::Now(), &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_connect(b, "b", 9000) == QUORUMKIT_RAFT_PEER_OK);
+  const auto add = a.AddVoter(kB, current);
+  unsigned total = 0;
+  while (!a.CheckChange(add) || total != 9) {
+    a.Step(1ms);
+    assert(quorumkit_raft_peer_wait(b, Peer::Now(), 1) == QUORUMKIT_RAFT_PEER_OK);
+    assert(quorumkit_raft_peer_step(b, Peer::Now()) == QUORUMKIT_RAFT_PEER_OK);
+
+    for (;;) {
+      quorumkit_raft_effect update;
+      const auto result = quorumkit_raft_peer_next(b, &update);
+      if (result == QUORUMKIT_RAFT_PEER_EMPTY) {
+        break;
+      }
+      assert(result == QUORUMKIT_RAFT_PEER_OK);
+      const std::string_view bytes(reinterpret_cast<const char*>(update.bytes.data), update.bytes.size);
+      if (update.kind == QUORUMKIT_RAFT_RESTORE) {
+        assert(!total && bytes == image && update.position.index == cut.index && update.position.term == cut.term);
+        total = 7;
+      } else {
+        assert(update.kind == QUORUMKIT_RAFT_APPLY && total == 7 && bytes == "2");
+        assert(update.position.index == fee.index && update.position.term == fee.term);
+        total += 2;
+      }
+    }
+  }
+
+  quorumkit_raft_application_progress progress;
+  assert(quorumkit_raft_peer_progress(b, &progress) == QUORUMKIT_RAFT_PEER_OK);
+  assert(progress.last_update.index == fee.index && progress.last_update.term == fee.term);
+  quorumkit_raft_peer_close(b);
+
+  // Switch hosts on the same directory. Commit evidence for the suffix
+  // must arrive from A before the new application can read 9.
+  total = 0;
+  auto restore = [&](AppliedData saved) {
+    assert(!total && saved.data == image && saved.position.index == cut.index);
+    total = 7;
+  };
+  auto apply = [&](AppliedData entry) {
+    assert(total == 7 && entry.data == "2" && entry.position.index == fee.index);
+    total += 2;
+  };
+  auto reopened = Peer::Reopen({kGroup, kB, "book-b", apply, restore, "large-sum/1"});
+  assert(total == 7);
+  reopened.Connect("b", 9s);
+  while (!reopened.HasApplied({kGroup, fee})) {
+    a.Step(1ms);
+    reopened.Step(1ms);
+  }
+  assert(total == 9);
+}
+
 // Give A its own transport so we can see exactly which replies leave B.
 void FailedApply() {
   struct Failed {};
@@ -231,5 +304,6 @@ void FailedApply() {
 int main() {
   Correction();
   Resize();
+  FullImage();
   FailedApply();
 }
