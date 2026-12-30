@@ -9,7 +9,7 @@ SWIM checks on peers and spreads the news on the same packets. When
 the printer stops, measure two delays. How long before someone misses
 C? How much longer before everyone suspects C?
 
-Start four [detectors](./detector.md) in one Lean process. A and B
+Start four [detectors](./detector.md) on one virtual clock. A and B
 are the front and back desks. D handles the mail. Stop printer C at
 time zero. Try each starting order with room for gossip and with no room.
 Which time would you expect to change?
@@ -18,14 +18,27 @@ Which time would you expect to change?
 
 ## Replay four detectors
 
-From the [checkout root](../how-to/build-and-test.md), with Python 3.11
-or newer, run:
+Build the [C++ host][host] from the [checkout root](../how-to/build-and-test.md)
+with CMake, a C++20 compiler and Lean. Run one pause. The four numbers
+are starting offsets in each desk's list of neighbors, starting at zero.
 
 ```sh
-lake build QuorumKit.SWIM QuorumKit.SWIM.Lifeguard.Probe \
-  QuorumKit.SWIM.Lifeguard.Suspicion QuorumKit.SWIM.Lifeguard.Buddy
-python3 -B tests/simulation/swim/measure.py --record .lake/swim.replay
-python3 -B tests/simulation/swim/measure.py --replay .lake/swim.replay
+cmake -S tests -B .lake/build/smoke-cmake -DQUORUMKIT_BUILD_SWIM=ON
+cmake --build .lake/build/smoke-cmake --target swim_schedule
+.lake/build/smoke-cmake/swim_schedule pause 2 0 0 0
+```
+
+Look for `36 0 timeout 1 3`. The front desk wakes at 36 ms and runs
+the timer due at 3 ms before it reads packet 4. Omit the arguments to
+run all 1,305 schedules. The host needs no Python runtime.
+
+Use [uv](../how-to/build-and-test.md#check-the-python-code) to compare
+every packet with the predictions and check the counts. The replay
+command also reads `swim2` recordings made with the earlier Lean clock.
+
+```sh
+uv run --locked python tests/simulation/swim/measure.py --record .lake/swim.replay
+uv run --locked python tests/simulation/swim/measure.py --replay .lake/swim.replay
 ```
 
 Read the basic SWIM runs first. The `+pace` runs measure
@@ -168,13 +181,16 @@ promise. These counts cover the listed schedules. SWIM gives each host
 a local view. Only the [voting protocol](../protocols/membership.md)
 can change the voter list.
 
-[The Lean host][delays] runs due timers in desk order, delivers queued
-packets in send order and starts new probes last. It skips probes due
-during a pause. [The Python checker][check] predicts each event and
-packet with its own queue and encoder. [The measurement script][measure]
-compares the two traces before counting. Change one ACK in the replay
-file and run the last command again to find the first difference.
+[The C++ host][host] jumps to the next event. It runs due timers in desk
+order, delivers queued packets in send order and starts new probes last.
+It skips probes due during a pause. [The Lean host][delays] visits every
+millisecond. Both call [the same detector step][desk]. [The Python checker][check]
+predicts each event and packet with its own queue and encoder. [The measurement
+script][measure] compares all three traces before counting. Change one ACK
+in the replay file and run the last command again to find the first difference.
 
+[host]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/schedule.cpp
+[desk]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/SwimDesk.lean
 [delays]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/Delays.lean
 [check]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/reference.py
 [measure]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/swim/measure.py

@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 lake build QuorumKit QuorumKit.ABD.History QuorumKit.Paxos.History \
   QuorumKit.Paxos.History.Fast.Native QuorumKit.Paxos.History.Fast.Reachable \
   QuorumKit.Paxos.History.Ring QuorumKit.BPCon.History.Save \
-  QuorumKit.Raft.History QuorumKit.SWIM.History QuorumKit.Zab.History \
+  QuorumKit.Raft.History QuorumKit.SWIM.History SwimDesk QuorumKit.Zab.History \
   QuorumKit.HistoryChecks.Proofs \
   QuorumKit.Foundation.Overlap QuorumKit.Specification.Storage \
   QuorumKit.AtomicCommit.History QuorumKit.Placement.History \

@@ -1,7 +1,4 @@
-import QuorumKit.SWIM
-import QuorumKit.SWIM.Lifeguard.Buddy
-import QuorumKit.SWIM.Lifeguard.Probe
-import QuorumKit.SWIM.Lifeguard.Suspicion
+import SwimDesk
 
 /-!
 # How fast does the news get upstairs?
@@ -16,17 +13,10 @@ millisecond. The host picks the sample and breaks ties. `measure.py`
 checks each event.
 -/
 
-open QuorumKit.SWIM QuorumKit.SWIM.Lifeguard
+open QuorumKit.SWIM SwimDesk
 
 private def nodes : List Node := [0, 1, 2, 3]
 private def printer : Node := 2
-
-private inductive Policy where
-  | basic
-  | pace
-  | confirm
-  | buddy
-  deriving DecidableEq
 
 private structure Schedule where
   name : String
@@ -53,37 +43,11 @@ private def Schedule.sample (s : Schedule) (d : Detector) (now : Nat) : List Nod
 
   ((order.rotateLeft start).filter fun n => (d.target n).isSome).take 2
 
-private inductive Payload where
-  | swim (bytes : ByteArray) (claims : List Claim)
-  | nack (id : Probe)
-
 private structure Flight where
   number : Nat
   sender : Node
-  dst : Node
-  payload : Payload
+  packet : Outgoing
   due : Nat
-
-private structure Desk where
-  detector : Detector
-  pace : Pace := {}
-  book : Suspicion := {}
-
-private def Desk.step (desk : Desk) (policy : Policy) (now : Nat) (event : Event)
-    (claims : List Claim) : Option (Pace × Suspicion.Effects) := do
-  let d := desk.detector
-  if policy = .confirm then
-    return (desk.pace, ← desk.book.step d now event claims)
-
-  guard claims.isEmpty
-  let (pace, out) ← match policy with
-    | .pace => desk.pace.step d now event
-    | .buddy => (Buddy.step d now event).map (desk.pace, ·)
-    | _ => (d.step now event).map (desk.pace, ·)
-
-  return (pace, {
-    book := {}, next := out.next, result := out.result, changed := out.changed
-    send := out.send.map (·, []) })
 
 private structure Network where
   desks : Array Desk
@@ -91,139 +55,53 @@ private structure Network where
   sent : Nat := 0
   trace : Array String := #[]
 
-private def report (r : Report) : String :=
-  let state := match r.state with
-    | .alive => "alive"
-    | .suspect => "suspect"
-    | .dead => "dead"
-    | .left => "left"
-  s!"{r.subject}:{r.incarnation}:{state}"
+/-- Charge dropped packets a send number too. A later delivery must
+still identify the original send when we replay the trace. -/
+private def Network.apply (w : Network) (s : Schedule) (now node : Nat) (out : SwimDesk.Step) : Network := Id.run do
+  let mut next := { w with desks := w.desks.set! node out.next, trace := w.trace ++ out.lines }
+  for packet in out.send do
+    let drop := s.stopped packet.dst || (s.name == "cut" && node == printer && packet.dst == 0)
+    let action := if drop then "drop" else "send"
+    let line := s!"{now} {node} {action} {next.sent} {packet.dst} {packet.label}"
+    let flight : Flight := ⟨next.sent, node, packet, now + 1⟩
+    let packets := if drop then next.packets else next.packets.push flight
 
-private def probeId (id : Probe) : String :=
-  s!"{id.observer}:{id.boot}:{id.sequence}:{id.subject}"
-
-private def message (m : Message) : String :=
-  let (kind, id) := match m with
-    | .ping id => ("ping", id)
-    | .request id => ("request", id)
-    | .ack id => ("ack", id)
-    | .forwarded id => ("forwarded", id)
-
-  s!"{kind} {probeId id}"
-
-private def Network.log (w : Network) (now node : Nat) (line : String) : Network :=
-  { w with trace := w.trace.push s!"{now} {node} {line}" }
-
-private def hex (bytes : ByteArray) : String :=
-  bytes.foldl (fun s b => (s.push (b.toNat / 16).digitChar).push (b.toNat % 16).digitChar) ""
-
-/-- Helper notices take the same route and have the same delivery cost as pings. -/
-private def Network.send (w : Network) (s : Schedule) (now node dst : Nat) (payload : Payload)
-    (label : String) : Network :=
-  let drop := s.stopped dst || (s.name == "cut" && node == printer && dst == 0)
-  let action := if drop then "drop" else "send"
-  let line := s!"{action} {w.sent} {dst} {label}"
-
-  let flight := { number := w.sent, sender := node, dst, payload, due := now + 1 : Flight }
-  let packets := if drop then w.packets else w.packets.push flight
-
-  { w.log now node line with packets, sent := w.sent + 1 }
-
-private def Network.datagram (w : Network) (s : Schedule) (now node : Nat) (data : Datagram)
-    (claims : List Claim) : Except String Network := do
-  if s.policy = .confirm then
-    let some desk := w.desks[node]? | throw "Missing sender"
-    unless Suspicion.valid desk.detector data.reports claims do
-      throw s!"Missing or invalid origin on packet {w.sent}"
-
-  let some bytes := Wire.encode node data | throw s!"Cannot encode packet {w.sent}"
-  let head := message data.packet.message
-  let news := data.reports.foldl (fun acc r => acc ++ " " ++ report r) head
-  let line := claims.foldl (fun acc c => acc ++ s!" from:{c.source}") news
-
-  return w.send s now node data.packet.to (.swim bytes claims) s!"{line} {hex bytes}"
-
-private def Network.step (w : Network) (s : Schedule) (now node : Nat) (event : Event)
-    (label : String) (claims : List Claim := []) : Except String Network := do
-  let some desk := w.desks[node]? | throw "Missing desk"
-  let some (after, out) := desk.step s.policy now event claims | throw s!"Refused {now} {node} {label}"
-
-  let desks := w.desks.set! node ⟨out.next, after, out.book⟩
-  let mut next := { w.log now node label with desks }
-
-  if s.policy = .pace then
-    if let .probe .. := event then
-      let some a := out.next.peer.pending | throw "Missing attempt"
-      next := next.log now node s!"pace {desk.pace.score.val} {a.askAt} {after.nextProbe}"
-
-  if let some r := out.result then
-    let outcome := match r.outcome with
-      | .missed => "miss"
-      | .answered none => "direct"
-      | .answered (some helper) => s!"via:{helper}"
-    next := next.log r.observedAt node
-      s!"result {r.probe.sequence} {r.probe.subject} {r.started} {r.deadline} {outcome}"
-
-  if desk.detector.owner != out.next.owner then
-    next := next.log now node s!"refute {report out.next.owner.report}"
-
-  for row in out.changed do
-    if let some a := out.fired.find? (·.subject == row.report.subject) then
-      next := next.log now node s!"alarm {a.subject} {a.incarnation} {a.due}"
-    next := next.log row.observedAt row.observer s!"see {report row.report}"
-
-  if s.policy = .confirm then
-    for a in out.next.alarms do
-      if a ∉ desk.detector.alarms then
-        next := next.log now node s!"watch {a.subject} {a.incarnation} {a.due}"
-
-  out.send.foldlM (fun acc (data, origins) => acc.datagram s now node data origins) next
+    next := { next with packets, sent := next.sent + 1, trace := next.trace.push line }
+  return next
 
 /-- A wakes up with its original timer. Never start a backlog of
 probes for the periods it missed. -/
 private def timers (w : Network) (s : Schedule) (now : Nat) : Except String Network := do
   let mut next := w
   for desk in w.desks do
-    let d := desk.detector
-    let node := d.peer.localId
+    let node := desk.detector.peer.localId
     unless s.awake node now do continue
 
-    if let some t := d.peer.timer then
+    if let some t := desk.detector.peer.timer then
       if t.due ≤ now then
-        next ← next.step s now node (.timeout t) s!"timeout {t.probe.sequence} {t.due}"
+        next := next.apply s now node (← desk.timeout now t)
 
     -- A local miss can shorten an alarm and fire it on this tick.
     let some current := next.desks[node]? | throw "Missing desk"
     for a in current.detector.alarms do
       if a.due ≤ now then
-        next ← next.step s now node (.expire a) s!"alarm {a.subject} {a.incarnation} {a.due}"
+        let some active := next.desks[node]? | throw "Missing alarm owner"
+        next := next.apply s now node (← active.expire now a)
 
     if s.policy = .pace then
       let some current := next.desks[node]? | throw "Missing helper"
-      let (pace, due) := current.pace.tick now
-      next := { next with desks := next.desks.set! node { current with pace } }
-
-      for id in due do
-        next := next.send s now node id.observer (.nack id) s!"nack {probeId id}"
+      next := next.apply s now node (current.remind now)
   return next
 
 private def deliver (w : Network) (s : Schedule) (now : Nat) : Except String Network := do
   -- Keep packets queued during a pause ahead of replies sent this tick.
-  let (ready, waiting) := w.packets.partition fun p => p.due ≤ now && s.awake p.dst now
+  let (ready, waiting) := w.packets.partition fun p => p.due ≤ now && s.awake p.packet.dst now
   let mut next := { w with packets := waiting }
 
   for p in ready do
-    let label := s!"receive {p.number}"
-
-    match p.payload with
-    | .swim bytes claims =>
-      let some data := Wire.decode p.sender bytes | throw s!"Cannot decode packet {p.number}"
-      next ← next.step s now p.dst (.receive p.sender data) label claims
-    | .nack id =>
-      let some desk := next.desks[p.dst]? | throw "Missing observer"
-      let pace := desk.pace.nack desk.detector now p.sender id
-      let desks := next.desks.set! p.dst { desk with pace }
-      next := { next.log now p.dst label with desks }
+    let some desk := next.desks[p.packet.dst]? | throw "Missing observer"
+    let out ← desk.receive now p.number p.sender p.packet.payload
+    next := next.apply s now p.packet.dst out
   return next
 
 private def probes (w : Network) (s : Schedule) (now : Nat) : Except String Network := do
@@ -231,12 +109,9 @@ private def probes (w : Network) (s : Schedule) (now : Nat) : Except String Netw
   for desk in w.desks do
     let d := desk.detector
     let node := d.peer.localId
-
     unless s.awake node now && now % d.settings.period == 0 && desk.pace.nextProbe ≤ now do continue
-    let subject :: helpers := s.sample d now | continue
 
-    let label := String.intercalate " " ((subject :: helpers).map toString)
-    next ← next.step s now node (.probe subject helpers) s!"probe {label}"
+    next := next.apply s now node (← desk.probe now (s.sample d now))
   return next
 
 private def run (s : Schedule) : Except String (Array String) := do
@@ -245,21 +120,14 @@ private def run (s : Schedule) : Except String (Array String) := do
     | "crowded" => 1
     | _ => 2
 
-  let settings : Settings := { wait := 3, period := 10, grace := 20, copies := 3, room }
-
-  let desks ← nodes.mapM fun node => do
-    let reports := (nodes.erase node).map fun n => (Owner.join n).report
-    let some d := Detector.start settings node 1 0 reports | throw "Bad starting reports"
-    pure ({ detector := d } : Desk)
-
+  let desks ← nodes.mapM fun node => start node room s.policy
   let mut w : Network := { desks := desks.toArray }
   for now in [:121] do
     w ← timers w s now
     w ← deliver w s now
     if now < 120 then w ← probes w s now
 
-  unless w.packets.isEmpty && w.desks.all (fun desk => desk.detector.peer.timer.isNone &&
-      desk.detector.alarms.isEmpty && desk.pace.reminders.isEmpty && desk.pace.waiting.isEmpty) do
+  unless w.packets.isEmpty && w.desks.all Desk.idle do
     throw "Packets or timers left at 120 ms"
   return w.trace
 

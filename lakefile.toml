@@ -61,6 +61,23 @@ globs = [
 ]
 defaultFacets = ["static"]
 
+# These archives only link into the four-desk delay experiment. A user
+# of the SWIM detector pays for none of the extra policies or tracing.
+[[lean_lib]]
+name = "SwimPolicies"
+srcDir = "lean"
+roots = ["QuorumKit.SWIM.Lifeguard"]
+globs = [
+  "QuorumKit.SWIM.Lifeguard.Probe",
+  "QuorumKit.SWIM.Lifeguard.Suspicion",
+  "QuorumKit.SWIM.Lifeguard.Buddy",
+]
+
+[[lean_lib]]
+name = "SwimDesk"
+srcDir = "tests/simulation/swim"
+globs = ["SwimDesk", "SwimDesk.Native"]
+
 [[lean_lib]]
 name = "HistoryTests"
 srcDir = "tests/lean"
