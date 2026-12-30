@@ -3,7 +3,10 @@
 
 #![cfg(feature = "raft-peer")]
 
-use quorumkit::raft::{CommitPosition, Entry, LogPosition, Peer, PeerError, Request, StateMachine};
+use quorumkit::raft::{
+    CommitPosition, Entry, LogPosition, Peer, PeerError, Request, StateMachine, WriteOutcome,
+};
+use std::collections::HashMap;
 use std::os::unix::fs::DirBuilderExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -296,6 +299,99 @@ fn send_one(
     from.complete(now, target, call.ticket, &reply)
 }
 
+#[derive(Default)]
+struct Book {
+    total: u32,
+    saved: HashMap<u8, u32>,
+    replies: HashMap<u64, u32>,
+}
+
+impl StateMachine for Book {
+    fn apply(&mut self, command: Entry<'_>) -> io::Result<()> {
+        // Every request buys one $3 appointment. Replaying the same ID
+        // returns the total saved by the first payment.
+        let [request] = command.data else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        let result = self.saved.entry(*request).or_insert_with(|| {
+            self.total += 3;
+            self.total
+        });
+
+        self.replies.insert(command.position.index, *result);
+        Ok(())
+    }
+}
+
+#[test]
+fn one_deadline_from_queue_to_application() -> Result<(), PeerError> {
+    let registry = Registry::new();
+    let start = Instant::now();
+    let mut a = Peer::create(
+        "fees",
+        "a",
+        registry.0.join("a"),
+        &["a"],
+        Book::default(),
+        start,
+    )?;
+    let now = a.status()?.deadline;
+    a.tick(now)?;
+    let term = a.status()?.term;
+    let deadline = now + Duration::from_millis(10);
+
+    assert!(matches!(
+        a.queue_write(term, &[41], now),
+        Err(PeerError::Cancelled)
+    ));
+    let early = a.queue_write(term, &[41], deadline)?;
+    std::thread::scope(|scope| {
+        scope.spawn(|| assert_eq!(early.cancel(), WriteOutcome::Cancelled));
+    });
+    assert!(matches!(
+        a.start_write(now, &early),
+        Err(PeerError::Cancelled)
+    ));
+
+    let lost = a.queue_write(term, &[41], deadline)?;
+    assert_eq!(a.start_write(now, &lost)?.index, 2);
+    assert_eq!(lost.cancel(), WriteOutcome::Unknown);
+    assert!(matches!(
+        a.check_write(now, &lost, |_, _| panic!()),
+        Err(PeerError::OutcomeUnknown)
+    ));
+
+    let late = a.queue_write(term, &[42], deadline)?;
+    assert_eq!(a.start_write(now, &late)?.index, 3);
+    assert!(matches!(
+        a.check_write(deadline, &late, |_, _| panic!()),
+        Err(PeerError::OutcomeUnknown)
+    ));
+    assert_eq!(a.state()?.total, 6);
+    drop(a);
+
+    // Rebuild the table from the log and borrow Alice's saved result.
+    let mut a = Peer::reopen("fees", "a", registry.0.join("a"), Book::default(), deadline)?;
+    let now = a.status()?.deadline;
+    a.tick(now)?;
+    assert!(matches!(
+        a.start_write(now, &early),
+        Err(PeerError::Invalid)
+    ));
+    let retry = a.queue_write(a.status()?.term, &[41], now + Duration::from_millis(10))?;
+    let position = a.start_write(now, &retry)?;
+    let reply = a
+        .check_write(now, &retry, |book, entry| &book.replies[&entry.index])?
+        .unwrap();
+    assert_eq!(reply.commit.group, "fees");
+    assert_eq!(reply.commit.position, position);
+    assert_eq!(position.index, 5);
+    assert_eq!(*reply.result, 3);
+    assert_eq!(a.state()?.total, 6);
+    assert_eq!(retry.cancel(), WriteOutcome::Applied);
+    Ok(())
+}
+
 #[test]
 fn a_transfer_back_does_not_revive_the_first_term() -> Result<(), PeerError> {
     let registry = Registry::new();
@@ -312,6 +408,7 @@ fn a_transfer_back_does_not_revive_the_first_term() -> Result<(), PeerError> {
 
     let first = a.status()?;
     assert_eq!(first.known_leader.as_deref(), Some("a"));
+    let queued = a.queue_write(first.term, b"Steve", now + Duration::from_secs(1))?;
     assert!(matches!(
         a.transfer_to(now, first.term - 1, "b"),
         Err(PeerError::NotLeader)
@@ -346,6 +443,11 @@ fn a_transfer_back_does_not_revive_the_first_term() -> Result<(), PeerError> {
 
     let current = a.status()?;
     assert!(current.leader_ready && current.term > second.term);
+    assert!(matches!(
+        a.start_write(now, &queued),
+        Err(PeerError::NotLeader)
+    ));
+    assert_eq!(queued.cancel(), WriteOutcome::Cancelled);
     assert!(matches!(
         a.propose(now, first.term, b"Steve"),
         Err(PeerError::NotLeader)

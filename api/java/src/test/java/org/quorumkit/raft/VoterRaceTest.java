@@ -8,6 +8,8 @@ import static org.quorumkit.raft.ReplicaTest.SUMS;
 import static org.quorumkit.raft.ReplicaTest.WAIT;
 
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
@@ -15,6 +17,9 @@ import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.quorumkit.machine.Codec;
+import org.quorumkit.machine.StateMachine;
+import org.quorumkit.machine.Transition;
 
 /// Alice asks A to add D. Run Bob's request after A admits Alice's and before any replies arrive.
 @NullMarked
@@ -95,6 +100,49 @@ class VoterRaceTest {
     a.engine.driver.close();
     d.engine.driver.close();
     routes.leave();
+  }
+
+  @Test
+  void applicationFinishesAtTheDeadlineBeforeTheCallerWakes() throws InterruptedException {
+    StateMachine<Map<Long, Integer>, Long, Integer> payments =
+        StateMachine.returningCustomResult(
+            Map.of(),
+            Codec.int64(),
+            (saved, request) -> {
+              var previous = saved.get(request);
+              if (previous != null) {
+                return new Transition<>(saved, previous);
+              }
+
+              // Each appointment costs $3. Hold the first callback until Alice's deadline.
+              if (saved.isEmpty()) {
+                owner.pause += 10;
+              }
+
+              var next = new HashMap<>(saved);
+              int total = 3 * (saved.size() + 1);
+              next.put(request, total);
+              return new Transition<>(Map.copyOf(next), total);
+            });
+
+    var packets = network.join("appointments", 42);
+    var config = Raft.group("appointments").transport(packets).localPeer("a").bootstrap("a");
+    var desk = Engine.open(config, payments, owner, 42, Optional.empty());
+    try (desk) {
+      var leader = desk.awaitLeadership(WAIT);
+      assertThrows(
+          OutcomeUnknownException.class,
+          () -> leader.submitWithPosition(41L, Duration.ofMillis(10)));
+      assertEquals(6, leader.submit(42L, WAIT));
+
+      var retry = leader.submitWithPosition(41L, WAIT);
+      assertEquals(new CommitPosition("appointments", leader.term(), 4), retry.position());
+      assertEquals(3, retry.result());
+      assertEquals(Map.of(41L, 3, 42L, 6), desk.readLocal());
+    } finally {
+      desk.engine.driver.close();
+      packets.leave();
+    }
   }
 
   @Test

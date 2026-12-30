@@ -314,14 +314,29 @@ static void Three(void) {
   View leader = Inspect(a);
   assert(leader.leader_ready);
 
+  quorumkit_raft_write* write;
+  assert(quorumkit_raft_peer_queue_write(a, leader.term, now + 10, command, &write) == QUORUMKIT_RAFT_PEER_OK);
   Position position;
-  assert(quorumkit_raft_peer_submit(a, now, leader.term, command, &position) == QUORUMKIT_RAFT_PEER_OK);
-  Exchange(a, b, now);
+  assert(quorumkit_raft_peer_start_write(a, now, write, &position) == QUORUMKIT_RAFT_PEER_OK);
+
+  // The proposal is on A's disk. Only a reply from B can commit it.
+  Commit result = {0};
+  Call payment = ToB(a, now);
+  assert(quorumkit_raft_peer_check_write(a, now, write, &result) == QUORUMKIT_RAFT_PEER_PENDING);
+  assert(quorumkit_raft_peer_check_write(b, now, write, &result) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(!result.group);
+  Bytes ack = Deliver(b, now, payment);
+  Drained(b);
+  assert(quorumkit_raft_peer_complete(a, now, "b", payment.ticket, ack) == QUORUMKIT_RAFT_PEER_OK);
   Effect applied = Take(a, QUORUMKIT_RAFT_APPLY);
   Drained(a);
   assert(applied.position.index == position.index && applied.position.term == position.term);
   assert(applied.bytes.size == sizeof(payload) && memcmp(applied.bytes.data, payload, sizeof(payload)) == 0);
   assert(Inspect(b).applied < position.index);
+  assert(quorumkit_raft_peer_check_write(a, now, write, &result) == QUORUMKIT_RAFT_PEER_OK);
+  assert(strcmp(result.group, "registry") == 0 && result.position.term == position.term);
+  assert(result.position.index == position.index);
+  quorumkit_raft_write_close(write);
 
   const Commit edit = {"registry", applied.position};
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_OK);
@@ -616,6 +631,9 @@ static void Handoff(void) {
   assert(quorumkit_raft_peer_transfer(a, now, term, "c") == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_transfer(a, now, term, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
 
+  quorumkit_raft_write *queued, *busy;
+  assert(quorumkit_raft_peer_queue_write(a, term, now + 1, command, &queued) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_queue_write(a, term, now + 1, command, &busy) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_transfer(a, now, term, "b") == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_leadership(a, &leader, &transferring) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   const Effect handoff = Take(a, QUORUMKIT_RAFT_SEND);
@@ -629,6 +647,9 @@ static void Handoff(void) {
   assert(quorumkit_raft_peer_receive(b, now, "a", handoff.bytes, &reply) == QUORUMKIT_RAFT_PEER_OK);
   Position charge;
   assert(quorumkit_raft_peer_submit(a, now, term, command, &charge) == QUORUMKIT_RAFT_PEER_BUSY);
+  assert(quorumkit_raft_peer_start_write(a, now, busy, &charge) == QUORUMKIT_RAFT_PEER_BUSY);
+  assert(quorumkit_raft_write_cancel(busy) == QUORUMKIT_RAFT_PEER_CANCELLED);
+  quorumkit_raft_write_close(busy);
   assert(quorumkit_raft_peer_complete(a, now, "b", handoff.ticket, reply) == QUORUMKIT_RAFT_PEER_OK);
   Pass(b, "b", a, now);  // Vote in the next term.
   Pass(b, "b", a, now);  // B's first entry tells A who won.
@@ -637,6 +658,9 @@ static void Handoff(void) {
   assert(quorumkit_raft_peer_leadership(a, &leader, &transferring) == QUORUMKIT_RAFT_PEER_OK);
   assert(!transferring && strcmp(leader, "b") == 0);
   assert(quorumkit_raft_peer_submit(a, now, term, command, &charge) == QUORUMKIT_RAFT_PEER_NOT_LEADER);
+  assert(quorumkit_raft_peer_start_write(a, now, queued, &charge) == QUORUMKIT_RAFT_PEER_NOT_LEADER);
+  assert(quorumkit_raft_write_cancel(queued) == QUORUMKIT_RAFT_PEER_CANCELLED);
+  quorumkit_raft_write_close(queued);
 
   quorumkit_raft_peer_close(b);
   quorumkit_raft_peer_close(a);

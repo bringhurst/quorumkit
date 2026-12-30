@@ -87,6 +87,11 @@ To [read through a committed position](../website/docs/reference/reads.md#has-th
 pass the group, term and index to `quorumkit_raft_peer_check_applied`.
 Keep driving the voter while the call returns `PENDING`.
 
+For a [queued write](../website/docs/raft/processes.md#did-alice-pay-twice),
+pass one deadline to `quorumkit_raft_peer_queue_write`. A caller can stop
+waiting from another thread. Keep applying commands after cancellation.
+Look up the saved result by request ID if the outcome is unknown.
+
 For a [fresh read](../website/docs/reference/reads.md#check-a-read-in-the-owner-loop),
 start a quorum round and drive the voter until it can answer. After a
 [leadership transfer](../website/docs/raft/processes.md#who-won-the-election),

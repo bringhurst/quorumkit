@@ -260,10 +260,11 @@ build directory as the first argument. Lake and installed dependencies
 build separately. The script lets Lean manage its alternate signal stack
 and suppresses LeakSanitizer reports from Lean's GMP allocator.
 
-For a suspected race, use a Clang with TSan. On Linux, build the pinned
-Lean release with `-DUSE_MIMALLOC=OFF` as CI does. TSan can then see
-memory reuse through the system allocator. Run the native C and C++ code
-in a separate build:
+For a suspected race, use Clang with TSan and the same protobuf packages.
+On Linux, build the pinned Lean release with `-DUSE_MIMALLOC=OFF` as CI
+does. TSan can then see memory reuse through the system allocator. The
+live voter tests race cancellation on the caller's thread against a
+write on the voter thread. Run them with the rest of the native tests:
 
 ```sh
 ./test-thread-sanitizer.sh

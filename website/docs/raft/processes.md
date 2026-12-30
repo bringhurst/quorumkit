@@ -75,6 +75,51 @@ route or dropped connection ends that call. Raft can try again. Keep
 stepping while other voters catch up. Run the [two-voter test][tls] to
 see B restart after A commits a change with C offline.
 
+## Did Alice pay twice?
+
+Alice books a $3 inspection for Steve. She sends request 41 to A and
+hangs up. Can she try again?
+
+Give the call one deadline. Start the clock before queueing. Include
+the disk write, the wait for a majority and the application callback.
+The voter keeps running when Alice stops waiting.
+
+* If Alice cancels before A takes the command, A leaves the log alone.
+  She can try again.
+* After admission, A may already have charged her. A lost reply, a
+  deadline or a change of term can leave the outcome unknown. Keep
+  the same request ID and command on a retry.
+
+Save the result under the caller and request ID when applying the
+charge. Keep it across restart and include it in snapshots. Keep IDs
+unique for the life of that table. Reject a different command under
+an old ID. The [fee book][writes] has one caller and one price. Alice
+pays $3 for each of requests 41 and 42. She repeats 41 after a restart.
+The reply gives her the original total of $3. The book still shows $6.
+
+| SDK | Queue and start | Get the reply |
+| --- | --- | --- |
+| C | `quorumkit_raft_peer_queue_write`, then `quorumkit_raft_peer_start_write` | Drain through `EMPTY`. On `quorumkit_raft_peer_check_write` success, pair the saved result with the returned group, term and index. |
+| C++ | `QueueWrite`, then `StartWrite` | `CheckWrite` looks up the saved result at that entry. |
+| Java | `leader.submitWithPosition` takes a `Duration` | The call waits for application and returns `Applied`. [Interrupt the caller](../java/lost-leader.md#move-the-crash-one-line-up) to stop waiting. |
+| Python | Enter `with peer.queue_write(...) as write`, then call `peer.start_write(write)` | `peer.check_write(write, saved)` passes the position to `saved`. |
+| Rust | `queue_write`, then `start_write` | `check_write` passes the state and position to the lookup. The result can borrow from the state. |
+
+On an embedded peer, the host owns the queue. Limit its size and run
+these steps on the peer's thread. Use an absolute deadline in monotonic
+milliseconds in C, C++ and Python. Rust uses `Instant`.
+
+Keep driving the voter while the check says `PENDING` or gives no answer.
+Match the proposal's term, index and bytes at application. The [next
+leader][handoffs] can replace a proposal with its own opening entry at
+the same index.
+
+To stop waiting from another thread, call `quorumkit_raft_write_cancel`
+in C, `Write::Cancel` in C++ or `write.cancel()` in Python and Rust.
+A confirmed answer stays final. In C, close the write with
+`quorumkit_raft_write_close` after all calls on it return. In Python,
+keep the block open until then.
+
 ## Which command did B finish?
 
 B has two appointments to replay. It puts Steve on the board. The
@@ -257,6 +302,7 @@ For a repeatable power cut and restart,
 [lose the leader on a virtual clock](../java/lost-leader.md). To keep
 a directory between runs, [reopen a voter](../java/restart.md).
 
+[writes]: https://github.com/bringhurst/quorumkit/blob/master/tests/c/raft/writes.c
 [handoffs]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/peer.cpp
 [grow]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/grow.py
 [records]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/records.py

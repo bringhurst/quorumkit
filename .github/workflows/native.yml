@@ -133,7 +133,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y clang libgmp-dev libssl-dev libuv1-dev
+          sudo apt-get install -y clang libgmp-dev libprotobuf-dev libssl-dev libuv1-dev protobuf-compiler
       - name: Build Lean with the system allocator
         if: steps.lean-cache.outputs.cache-hit != 'true'
         run: |

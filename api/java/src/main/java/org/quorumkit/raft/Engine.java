@@ -169,7 +169,7 @@ final class Engine<S, C, R> {
         voterChange++;
       }
 
-      waiting.removeIf(Pending::check);
+      waiting.removeIf(pending -> pending.check(loop));
       return response;
     } catch (Throwable failure) {
       stop(failure);
@@ -248,10 +248,18 @@ final class Engine<S, C, R> {
       this.deadline = deadline;
     }
 
-    boolean check() {
+    boolean check(EventLoop loop) {
       if (!result.isDone()) {
         try {
-          observe.get().ifPresent(result::complete);
+          var answer = observe.get();
+
+          // The owner can finish a slow application before the caller wakes to time out.
+          // Use the same deadline here as at admission, even for a single-voter commit.
+          if (loop.now() >= deadline) {
+            fail(new RequestTimeoutException());
+          } else {
+            answer.ifPresent(result::complete);
+          }
         } catch (RuntimeException failure) {
           fail(failure);
         }
@@ -306,7 +314,7 @@ final class Engine<S, C, R> {
 
           try {
             pending.observe = start.apply(pending);
-            if (!pending.check()) {
+            if (!pending.check(loop)) {
               waiting.add(pending);
             }
           } catch (Throwable failure) {

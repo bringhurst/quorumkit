@@ -2,10 +2,12 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -20,6 +22,7 @@
 namespace {
 
 using quorumkit::raft::AppliedData;
+using quorumkit::raft::LogPosition;
 using quorumkit::raft::Peer;
 
 static_assert(!std::is_copy_constructible_v<Peer>);
@@ -192,6 +195,112 @@ void Exchange(Peer& from, Peer& to, uint64_t now, const std::string& sender = "a
   from.Complete(call.ticket, target, to.Receive(sender, call.data, now), now);
 }
 
+void Payments(const std::filesystem::path& path) {
+  using Outcome = Peer::Write::Outcome;
+  unsigned total = 0;
+  std::map<std::string, unsigned> saved;
+  std::map<uint64_t, unsigned> replies;
+  auto apply = [&](AppliedData entry) {
+    // A request ID buys one appointment for $3. A second log entry for
+    // that ID returns the original total even after another payment.
+    if (!saved.contains(entry.data)) {
+      total += 3;
+      saved.emplace(entry.data, total);
+    }
+
+    replies.emplace(entry.position.index, saved.at(entry.data));
+  };
+
+  auto a = Peer::Create({"fees", "a", path / "a", apply}, {"a", "b"}, 0);
+  auto b = Peer::Create({"fees", "b", path / "b", [](AppliedData) {}}, {"a", "b"}, 0);
+  const auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  for (int i = 0; i < 3; ++i) {
+    Exchange(a, b, now);
+  }
+
+  const auto term = a.GetStatus().term;
+  const auto deadline = now + 10;
+  auto lookup = [&](LogPosition position) { return replies.at(position.index); };
+  const auto early = a.QueueWrite(term, "41", deadline);
+  std::thread caller([early] { assert(early.Cancel() == Outcome::kCancelled); });
+  caller.join();
+  Refuses<Peer::Cancelled>([&] { (void)a.StartWrite(early, now); });
+
+  const auto lost = a.QueueWrite(term, "41", deadline);
+  assert(a.StartWrite(lost, now).index == 2);
+  assert(!a.CheckWrite(lost, lookup, now));
+  assert(lost.Cancel() == Outcome::kUnknown);
+  Exchange(a, b, now);
+  assert(total == 3);
+  Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckWrite(lost, lookup, now); });
+
+  const auto next = a.QueueWrite(term, "42", deadline);
+  assert(a.StartWrite(next, now).index == 3);
+  Exchange(a, b, now);
+  assert(total == 6);
+  Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckWrite(next, lookup, deadline); });
+
+  const auto retry = a.QueueWrite(term, "41", deadline + 10);
+  const auto proposal = a.StartWrite(retry, deadline);
+  Refuses<std::invalid_argument>([&] { (void)b.CheckWrite(retry, lookup, deadline); });
+  Exchange(a, b, deadline);
+  const auto reply = a.CheckWrite(retry, lookup, deadline).value();
+  assert(reply.commit.group == "fees" && reply.commit.position.term == term);
+  assert(reply.commit.position.index == proposal.index && proposal.index == 4);
+  assert(reply.result == 3 && total == 6);
+  assert(retry.Cancel() == Outcome::kApplied);
+}
+
+// A loses contact with B and C after saving Alice's proposal. B's
+// opening entry replaces it. The applied index alone would let A
+// report success for an appointment that never reached the book.
+void ReplacedWrite(const std::filesystem::path& path) {
+  const std::vector<std::string> voters{"a", "b", "c"};
+  auto unexpected = [](AppliedData) { assert(false); };
+  auto a = Peer::Create({"fees", "a", path / "a", unexpected}, voters, 0);
+  auto b = Peer::Create({"fees", "b", path / "b", unexpected}, voters, 0);
+  auto c = Peer::Create({"fees", "c", path / "c", unexpected}, voters, 0);
+
+  auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  for (int round = 0; round < 3; ++round) {
+    for (const auto& call : a.TakeRequests()) {
+      auto& target = call.destination == "b" ? b : c;
+      a.Complete(call.ticket, call.destination, target.Receive("a", call.data, now), now);
+    }
+  }
+
+  const auto payment = a.QueueWrite(a.GetStatus().term, "41", now + 10000);
+  const auto proposal = a.StartWrite(payment, now);
+  assert(proposal.index == 2 && a.GetStatus().applied == 1);
+  const auto lost = a.TakeRequests();
+  assert(lost.size() == 2);
+
+  // Keep A offline through B's election. Drop its share of the calls
+  // so B can try again after the next heartbeat.
+  now = std::max(b.GetStatus().deadline_ms, c.GetStatus().deadline_ms);
+  b.Tick(now);
+  for (int round = 0; round < 3; ++round) {
+    for (const auto& call : b.TakeRequests()) {
+      const auto reply = call.destination == "c" ? c.Receive("b", call.data, now) : std::string{};
+      b.Complete(call.ticket, call.destination, reply, now);
+    }
+  }
+  assert(b.GetStatus().leader_ready && b.GetStatus().term > proposal.term);
+
+  now = b.GetStatus().deadline_ms;
+  b.Tick(now);
+  for (const auto& call : b.TakeRequests()) {
+    auto& target = call.destination == "a" ? a : c;
+    b.Complete(call.ticket, call.destination, target.Receive("b", call.data, now), now);
+  }
+  assert(a.GetStatus().applied == proposal.index && a.GetStatus().term > proposal.term);
+  auto lookup = [](LogPosition) { return 3; };
+  Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckWrite(payment, lookup, now); });
+  assert(payment.Cancel() == Peer::Write::Outcome::kUnknown);
+}
+
 void Handoff(const std::filesystem::path& path) {
   auto ignore = [](AppliedData) {};
   auto a = Peer::Create({"fees", "a", path / "a", ignore}, {"a", "b"}, 0);
@@ -232,9 +341,15 @@ void Handoff(const std::filesystem::path& path) {
   // and then sends its opening entry back in the other direction.
   auto handoff = [&](Peer& from, Peer& to, const std::string& sender, const std::string& target) {
     const auto term = from.GetStatus().term;
+    const auto waiting = from.QueueWrite(term, kEdit, now + 1000);
     from.TransferTo(term, target, now);
     assert(from.GetStatus().transferring);
     Refuses<Peer::Busy>([&] { (void)from.Propose(term, kEdit, now); });
+
+    // A transfer can start while a write waits in the host queue. The
+    // driver refuses the proposal before assigning it a position.
+    Refuses<Peer::Busy>([&] { (void)from.StartWrite(waiting, now); });
+    assert(waiting.Cancel() == Peer::Write::Outcome::kCancelled);
 
     Exchange(from, to, now, sender);
     Exchange(to, from, now, target);
@@ -245,8 +360,13 @@ void Handoff(const std::filesystem::path& path) {
     assert(status.term > term && to.GetStatus().leader_ready);
   };
 
+  // A comes back as leader. A command queued in its first term has
+  // lost its authority. Neither refusal may consume a log index.
+  const auto old = a.QueueWrite(first.term, kEdit, now + 1000);
   handoff(a, b, "a", "b");
   handoff(b, a, "b", "a");
+  Refuses<Peer::NotLeader>([&] { (void)a.StartWrite(old, now); });
+  assert(old.Cancel() == Peer::Write::Outcome::kCancelled);
   Refuses<Peer::NotLeader>([&] { (void)a.Propose(first.term, kEdit, now); });
   assert(a.Propose(a.GetStatus().term, kEdit, now).index == 4);
 }
@@ -414,8 +534,12 @@ void FailedSave(const std::filesystem::path& path) {
   const auto edit = a.Propose(a.GetStatus().term, kEdit, now);
   assert(edit.index == 2);
 
+  const auto queued = a.QueueWrite(edit.term, "Shirley", now + 1000);
   assert(std::filesystem::create_directory(path / "quorumkit" / "image"));
   Refuses<Peer::Stopped>([&] { a.Snapshot(kEdit, now); });
+  Refuses<Peer::Stopped>([&] { (void)a.StartWrite(queued, now); });
+  assert(queued.Cancel() == Peer::Write::Outcome::kCancelled);
+
   const auto progress = a.Progress();
   assert(progress.group == "registry" && progress.last_update);
   assert(progress.last_update->term == edit.term && progress.last_update->index == edit.index);
@@ -445,7 +569,10 @@ void Reentry(const std::filesystem::path& path) {
   struct BrokenSign {};
   nested = [] { throw BrokenSign{}; };
   const auto term = a.GetStatus().term;
-  Refuses<BrokenSign>([&] { (void)a.Propose(term, "Shirley", now); });
+  const auto admitted = a.QueueWrite(term, "Shirley", now + 1000);
+  Refuses<BrokenSign>([&] { (void)a.StartWrite(admitted, now); });
+  assert(admitted.Cancel() == Peer::Write::Outcome::kUnknown);
+
   const auto progress = a.Progress();
   assert(progress.group == "registry" && progress.last_update);
   assert(progress.last_update->index == 2 && progress.last_update->term == term);
@@ -460,6 +587,8 @@ int main() {
 
   One(root / "one");
   Three(root / "three");
+  Payments(root / "payments");
+  ReplacedWrite(root / "replaced");
   Handoff(root / "handoff");
   Retire(root / "resize");
   RemoveLeader(root / "remove", false);
