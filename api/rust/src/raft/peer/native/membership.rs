@@ -3,9 +3,10 @@
 //! only for the call that reserves the change.
 
 use super::super::{CommitPosition, LogPosition, Membership, MembershipRead, VoterChange};
-use super::{Edit, Handle, PENDING, PeerError, check, name, voter_names};
+use super::{Edit, Handle, PENDING, PeerError, check, name, path, voter_names};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
+use std::path::Path;
 
 #[repr(C)]
 struct Names {
@@ -55,7 +56,48 @@ unsafe fn copy_names(list: &Names) -> Result<Vec<String>, PeerError> {
     Ok(names)
 }
 
+// Keep the strings and pointer array alive for one native call. A joint
+// list or a pending promotion cannot authorize another change or retirement.
+fn with_guard<T>(
+    expected: &Membership,
+    call: impl FnOnce(&View) -> Result<T, PeerError>,
+) -> Result<T, PeerError> {
+    if !expected.is_stable() {
+        return Err(PeerError::StaleMembership);
+    }
+
+    let group = name(&expected.group)?;
+    let names = voter_names(&expected.voters)?;
+    let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
+    call(&View {
+        group: group.as_ptr(),
+        term: expected.term,
+        applied: expected.applied,
+        configuration_index: expected.configuration_index,
+        voters: Names {
+            names: pointers.as_ptr(),
+            count: pointers.len(),
+        },
+        old_voters: NO_NAMES,
+        target: NO_NAMES,
+    })
+}
+
 impl Handle {
+    pub fn retire(local: &str, directory: &Path, current: &Membership) -> Result<(), PeerError> {
+        let local = name(local)?;
+        let directory = path(directory)?;
+        with_guard(current, |guard| {
+            // SAFETY: Both strings and the guard live through the call.
+            let status =
+                unsafe { quorumkit_raft_peer_retire(local.as_ptr(), directory.as_ptr(), guard) };
+            match check(status) {
+                Err(PeerError::Stopped) => Err(PeerError::Retire),
+                result => result,
+            }
+        })
+    }
+
     pub fn read_membership(&mut self, now: u64, term: u64) -> Result<MembershipRead, PeerError> {
         let mut read = MaybeUninit::uninit();
 
@@ -113,45 +155,27 @@ impl Handle {
         peer: &str,
         expected: &Membership,
     ) -> Result<VoterChange, PeerError> {
-        if !expected.is_stable() {
-            return Err(PeerError::StaleMembership);
-        }
-
-        let group = name(&expected.group)?;
-        let peer = name(peer)?;
-        let names = voter_names(&expected.voters)?;
-        let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
-        let guard = View {
-            group: group.as_ptr(),
-            term: expected.term,
-            applied: expected.applied,
-            configuration_index: expected.configuration_index,
-            voters: Names {
-                names: pointers.as_ptr(),
-                count: pointers.len(),
-            },
-            old_voters: NO_NAMES,
-            target: NO_NAMES,
-        };
-
         let apply = match edit {
             Edit::Add => quorumkit_raft_peer_add_voter,
             Edit::Remove => quorumkit_raft_peer_remove_voter,
         };
-        let mut change = MaybeUninit::uninit();
+        with_guard(expected, |guard| {
+            let peer = name(peer)?;
+            let mut change = MaybeUninit::uninit();
 
-        // SAFETY: The view, pointer array and C strings live through this
-        // call. A successful admission initializes the ticket.
-        unsafe {
-            check(apply(
-                self.0.as_ptr(),
-                now,
-                &guard,
-                peer.as_ptr(),
-                change.as_mut_ptr(),
-            ))?;
-            Ok(change.assume_init())
-        }
+            // SAFETY: The guard and peer name live through the call.
+            // A successful admission initializes the ticket.
+            unsafe {
+                check(apply(
+                    self.0.as_ptr(),
+                    now,
+                    guard,
+                    peer.as_ptr(),
+                    change.as_mut_ptr(),
+                ))?;
+                Ok(change.assume_init())
+            }
+        })
     }
 
     pub fn check_applied(&self, commit: &CommitPosition) -> Result<bool, PeerError> {
@@ -198,6 +222,11 @@ impl Handle {
 }
 
 unsafe extern "C" {
+    fn quorumkit_raft_peer_retire(
+        local: *const c_char,
+        directory: *const c_char,
+        current: *const View,
+    ) -> c_int;
     fn quorumkit_raft_peer_read_membership(
         handle: *mut c_void,
         now: u64,
