@@ -15,6 +15,7 @@
 #include "merged_hard_state.hpp"
 #include "peer_lists.hpp"
 #include "quorumkit/braft/hard_state.hpp"
+#include "segment_records.hpp"
 
 namespace quorumkit::braft::detail {
 namespace {
@@ -475,6 +476,32 @@ std::error_code PrepareStorage(const FollowerOptions& options, const StorageDire
 
   // The log and merged metadata acquire their locks when opened.
   return LockDirectory(paths.snapshot, locks);
+}
+
+std::error_code InspectPeer(const FollowerOptions& options, std::vector<File>& locks, uint64_t& term, uint64_t& last) {
+  const auto paths = StoragePaths(options);
+  if (auto ec = CheckFlatMetadata(paths.raft_meta)) {
+    return ec;
+  }
+
+  // A missing vote file must not turn an old voter into a new one.
+  std::optional<HardState> saved;
+  if (auto ec = ReadHardStateFile(paths.raft_meta, saved)) {
+    return ec;
+  }
+  if (!saved) {
+    return Corruption();
+  }
+
+  if (auto ec = LockDirectory(paths.log, locks)) {
+    return ec;
+  }
+  if (auto ec = InspectLog(paths.log, locks.back().Get(), options.log_options.max_entry_bytes, last)) {
+    return ec;
+  }
+
+  term = static_cast<uint64_t>(saved->term);
+  return {};
 }
 
 std::unique_ptr<raft::Storage> OpenStorage(const StorageDirectories& paths, const FollowerOptions& options,
