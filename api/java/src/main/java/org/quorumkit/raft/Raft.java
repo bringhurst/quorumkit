@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ThreadLocalRandom;
 import org.jspecify.annotations.NullMarked;
+import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.StateMachine;
 
 /// Start with one voter. Each addition returns the sum at its own log entry.
@@ -182,6 +184,42 @@ public final class Raft {
         group, peer, Optional.of(List.of()), directory, transport, timeout, /* memory= */ false);
   }
 
+  /// Permanently retire a closed voter after its removal. Use the same [#localPeer] and
+  /// [#directory] as for a restart. Read membership on the leader after removal. Exclude other
+  /// voter changes from that read through retirement. A disconnected voter can miss a later change.
+  ///
+  /// Keep the store for inspection and never reuse the peer name. A retry is safe.
+  ///
+  /// @param current a fresh, stable [Leadership#readMembership] result
+  /// @throws IllegalStateException for a missing setting, an open store or a disk failure
+  /// @throws IllegalArgumentException if the group names differ
+  /// @throws StaleMembershipException if the view still needs this voter or trails its disk
+  public void retire(Membership current) {
+    durable();
+    if (peer.isEmpty() || directory.isEmpty() || initial.isPresent()) {
+      throw new IllegalStateException("Choose a local peer and directory as for a restart");
+    }
+    if (!group.equals(current.group())) {
+      throw new IllegalArgumentException("Choose a membership read from this group");
+    }
+    if (!current.stable()) {
+      throw new StaleMembershipException();
+    }
+
+    var request =
+        new NativeDriver.Request()
+            .text(directory)
+            .text(peer)
+            .text(group)
+            .number(current.term())
+            .number(current.appliedIndex())
+            .number(current.configurationIndex())
+            .peers(current.voters());
+    if (!NativeHandle.raftRetire(request.toByteArray())) {
+      throw new StaleMembershipException();
+    }
+  }
+
   /// Start the configured replica. Without [#bootstrap] or [#joinAsLearner], reopen its store. A
   /// durable voter can open while the rest of its group is offline.
   ///
@@ -190,7 +228,9 @@ public final class Raft {
   /// @param <R> result of applying one command
   /// @param stateMachine application to restore and run on the peer's event thread
   /// @return an open peer owned by the caller. Close it to release its route and store.
-  /// @throws IllegalStateException if required settings are missing or the store cannot open
+  /// @throws IllegalStateException if required settings are missing
+  /// @throws CompletionException if the replica thread fails to open the store or register its
+  ///   route. Check the cause before retrying. A retired store cannot reopen.
   /// @throws IllegalArgumentException if the initial voters omit the local peer
   /// @throws RequestTimeoutException if the in-memory voter misses its election deadline
   /// @throws InterruptedException if interrupted while waiting for the in-memory election
