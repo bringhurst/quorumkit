@@ -2,7 +2,9 @@
 
 #include <zlib.h>
 
+#include <algorithm>
 #include <cassert>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -326,6 +328,65 @@ void OversizedState(const fs::path& path) {
   }
 }
 
+// Several empty learners ask for the same prefix. Measure actual packet
+// bytes before the transport has any opportunity to refuse a send.
+void PendingOffers(size_t learners) {
+  const raft::DriverOptions timing{.heartbeat_ms = 10, .voter_catchup_timeout_ms = 120000};
+  Endpoint a({"fees", "a", {{"a"}, {}}}, timing, "", true, "book/1", 0);
+  auto now = Tick(a);
+  const auto term = View(a).term;
+  raft::LogPosition fee;
+  assert(!a.driver().Submit(now, term, "7", fee));
+  const auto applied = a.TakeUpdates();
+  assert(applied.size() == 1 && applied.front().data == "7");
+  constexpr size_t bytes = 1024 * 1024;
+  assert(!a.SaveSnapshot(now, std::string(bytes, '7')));
+
+  raft::MembershipRead read;
+  raft::MembershipView current;
+  assert(!a.driver().BeginMembershipRead(now, term, read));
+  assert(!a.driver().CheckMembershipRead(read, current));
+  std::vector<std::string> names{"a"};
+  for (size_t i = 0; i < learners; ++i) {
+    names.push_back("b" + std::to_string(i));
+  }
+  std::ranges::sort(names);
+  assert(!a.driver().ChangeVoters(now, current, names));
+  const auto probes = a.TakeRequests();
+  assert(probes.size() == learners);
+  for (const auto& probe : probes) {
+    assert(probe.kind == raft::RequestKind::kAppend);
+    Endpoint empty({"fees", probe.peer, {}}, timing, "", true, "book/1", now);
+    const auto response = empty.Receive(now, "a", probe.packet);
+    assert(!a.Complete(now, probe.peer, probe.id, response));
+  }
+
+  // Leave each offer in flight through another heartbeat. Lose its reply
+  // and check that the next learner gets a turn before the first retry.
+  for (size_t turn = 0; turn <= learners; ++turn) {
+    now = Tick(a);
+    const auto calls = a.TakeRequests();
+    size_t total = 0;
+    for (const auto& call : calls) {
+      assert(call.kind == raft::RequestKind::kSnapshot);
+      total += call.packet.size();
+    }
+    if (turn == 0) {
+      std::fprintf(stderr, "learners=%zu offers=%zu bytes=%zu\n", learners, calls.size(), total);
+    }
+    assert(calls.size() == 1);
+    const auto& call = calls.front();
+    // Route and term take 26 bytes plus the destination. The checked
+    // image adds 60 bytes to this one-voter book, including its checksum.
+    assert(total == bytes + 86 + call.peer.size());
+    assert(call.peer == names[1 + turn % learners]);
+
+    now = Tick(a);
+    assert(a.TakeRequests().empty());
+    assert(!a.Complete(now, call.peer, call.id, {}));
+  }
+}
+
 void Reopen(const fs::path& path) {
   Endpoint b({"registry", "b", {}}, {}, path, false, "sign/1", 0);
   assert(b.Pending() && b.Pending()->State() == "paid");
@@ -343,6 +404,9 @@ int main() {
   auto path = (fs::temp_directory_path() / "qk-peer.XXXXXX").string();
   assert(mkdtemp(path.data()));
 
+  for (size_t learners : {1, 4, 16, 100}) {
+    PendingOffers(learners);
+  }
   Corrections(path);
   Reopen(fs::path(path) / "b");
   SnapshotVoters(fs::path(path) / "roster");
