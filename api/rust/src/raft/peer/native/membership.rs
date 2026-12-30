@@ -3,11 +3,9 @@
 //! only for the call that reserves the change.
 
 use super::super::{LogPosition, Membership, MembershipRead, VoterChange, VoterReceipt};
-use super::{Edit, Handle, PeerError, check, name, voter_names};
+use super::{Edit, Handle, PENDING, PeerError, check, name, voter_names};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
-
-const PENDING: c_int = 11;
 
 #[repr(C)]
 struct Names {

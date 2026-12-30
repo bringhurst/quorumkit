@@ -301,6 +301,7 @@ fn a_learner_needs_both_voter_entries() -> Result<(), PeerError> {
         a.add_voter(now, "c", &first),
         Err(PeerError::Busy)
     ));
+    assert!(matches!(a.begin_read(now, term), Err(PeerError::Busy)));
     assert!(matches!(b.check_change(add), Err(PeerError::Invalid)));
     assert_eq!(a.check_membership(read)?.as_ref(), Some(&first));
 
@@ -343,6 +344,15 @@ fn a_learner_needs_both_voter_entries() -> Result<(), PeerError> {
     assert_eq!(pair.configuration_index, 4);
     assert_eq!(pair.applied, 5);
 
+    // B confirmed the voter list before Bob asked. Wait for its next reply.
+    let query = a.begin_read(now, term)?;
+    assert!(a.check_read(query)?.is_none());
+    assert!(matches!(b.check_read(query), Err(PeerError::Invalid)));
+    round(&mut a, &mut b, now)?;
+    assert!(a.check_read(query)?.unwrap().edits.is_empty());
+    assert_eq!(a.status()?.applied, pair.applied);
+    assert!(matches!(a.check_read(query), Err(PeerError::Invalid)));
+
     a.snapshot(now)?;
     let added = a.check_change(add)?.unwrap();
     assert_eq!(added.group, "registry");
@@ -368,7 +378,10 @@ fn a_learner_needs_both_voter_entries() -> Result<(), PeerError> {
     ));
 
     let edit = a.propose(now, term, b"Steve")?;
-    assert_eq!(a.state()?.edits, [edit]);
+    let query = a.begin_read(now, term)?;
+    let state = a.check_read(query)?.unwrap();
+    assert_eq!(state.edits, [edit]);
+    assert_eq!(state.name, b"Steve");
     drop(a);
     drop(b);
 

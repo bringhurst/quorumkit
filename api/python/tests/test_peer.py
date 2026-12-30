@@ -368,6 +368,9 @@ class TestPeer:
             assert a.check_change(first) is None
             rejects("add_voter or remove_voter", a.check_change, read)
             rejects("result of read_membership", a.check_membership, first)
+            rejects("result of begin_read", a.check_read, read)
+            with pytest.raises(raft.BusyError):
+                a.begin_read(term)
             with pytest.raises(ValueError):
                 b.check_change(first)
             with pytest.raises(raft.BusyError):
@@ -427,6 +430,41 @@ class TestPeer:
             a.complete(call, "c", reply)
         a.complete(call, "b", reply)
         a.complete(call, "b", reply)
+
+    def test_a_read_needs_a_new_reply(self) -> None:
+        voters = ["a", "b", "c"]
+        with self.peer("a", voters) as a, self.peer("b", voters) as b:
+            self.advance(a)
+            for _ in range(3):
+                self.exchange(a, b)
+
+            term = a.status.term
+            position = a.propose(term, b"Steve")
+            self.exchange(a, b)
+            with pytest.raises(raft.NotLeaderError):
+                b.begin_read(term)
+
+            # The reply that committed Steve came before Bob asked.
+            query = a.begin_read(term)
+            assert not a.check_read(query)
+            rejects("result of read_membership", a.check_membership, query)
+            with pytest.raises(ValueError):
+                b.check_read(query)
+
+            self.exchange(a, b)
+            assert a.check_read(query)
+            assert self.entries["a"] == [raft.Entry(position, b"Steve")]
+            assert a.status.applied == position.index
+            with pytest.raises(ValueError):
+                a.check_read(query)
+
+            # A new query cannot count the reply for the previous one.
+            later = a.begin_read(term)
+            assert not a.check_read(later)
+            self.now += 10000
+            a.tick()
+            with pytest.raises(raft.NotLeaderError):
+                a.check_read(later)
 
     def test_late_reply_and_follower_recovery(self) -> None:
         voters = ["a", "b", "c"]

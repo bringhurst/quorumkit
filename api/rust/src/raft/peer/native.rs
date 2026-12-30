@@ -4,7 +4,7 @@
 
 mod membership;
 
-use super::{Entry, LogPosition, PeerError, Request, Ticket};
+use super::{Entry, LogPosition, PeerError, QuorumRead, Request, Ticket};
 use crate::bytes::Bytes;
 use crate::raft::{NAME_BYTES, VOTER_COUNT};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -12,6 +12,7 @@ use std::path::Path;
 use std::ptr::{self, NonNull};
 
 const EMPTY: c_int = 1;
+const PENDING: c_int = 11;
 
 fn check(status: c_int) -> Result<(), PeerError> {
     match status {
@@ -248,6 +249,32 @@ impl Handle {
         Ok(position)
     }
 
+    pub fn begin_read(&mut self, now: u64, term: u64) -> Result<QuorumRead, PeerError> {
+        let mut read = std::mem::MaybeUninit::uninit();
+
+        // SAFETY: The open voter writes a complete ticket on success.
+        unsafe {
+            check(quorumkit_raft_peer_begin_read(
+                self.0.as_ptr(),
+                now,
+                term,
+                read.as_mut_ptr(),
+            ))?;
+            Ok(read.assume_init())
+        }
+    }
+
+    pub fn check_read(&mut self, read: QuorumRead) -> Result<bool, PeerError> {
+        // SAFETY: The open voter checks the ticket passed by value.
+        let status = unsafe { quorumkit_raft_peer_check_read(self.0.as_ptr(), read) };
+        if status == PENDING {
+            return Ok(false);
+        }
+
+        check(status)?;
+        Ok(true)
+    }
+
     pub fn snapshot(&mut self, now: u64, state: &[u8]) -> Result<(), PeerError> {
         // SAFETY: The exclusive voter borrows the state only for this call.
         check(unsafe { quorumkit_raft_peer_snapshot(self.0.as_ptr(), now, Bytes::borrow(state)) })
@@ -339,6 +366,13 @@ unsafe extern "C" {
         command: Bytes,
         out: *mut LogPosition,
     ) -> c_int;
+    fn quorumkit_raft_peer_begin_read(
+        handle: *mut c_void,
+        now: u64,
+        term: u64,
+        read: *mut QuorumRead,
+    ) -> c_int;
+    fn quorumkit_raft_peer_check_read(handle: *mut c_void, read: QuorumRead) -> c_int;
     fn quorumkit_raft_peer_snapshot(handle: *mut c_void, now: u64, state: Bytes) -> c_int;
     fn quorumkit_raft_peer_receive(
         handle: *mut c_void,
