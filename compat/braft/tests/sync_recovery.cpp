@@ -1018,7 +1018,7 @@ void FailPayloadClose() {
 
 // The same EIO can leave the complete snapshot under either name.
 // Only a fresh owner can decide whether to load it or replay the fee.
-void UncertainSnapshotRename(bool moved) {
+void UncertainSnapshotRename(bool moved, bool background) {
   const auto root = TempDirectory();
   const auto snapshots = root / "snapshot";
   for (const auto& path : {root / "raft_meta", root / "log", snapshots}) {
@@ -1054,7 +1054,15 @@ void UncertainSnapshotRename(bool moved) {
   assert(!driver->Submit(41, 2, "7", fee) && fee.index == 2 && total == 7);
   assert(setenv("QUORUMKIT_RENAME_IO_ERROR", snapshots.c_str(), 1) == 0);
   if (moved) assert(setenv("QUORUMKIT_ERROR_AFTER_RENAME", "1", 1) == 0);
-  assert(driver->SaveSnapshot(42, save) == std::errc::io_error);
+  if (background) {
+    compat::SnapshotWrite write;
+    assert(!driver->PrepareSnapshot(42, write) && !write.Run(save));
+    assert(driver->PublishSnapshot(42, write) == std::errc::io_error);
+    assert(driver->PublishSnapshot(42, write) == std::errc::invalid_argument);
+  } else {
+    assert(driver->SaveSnapshot(42, save) == std::errc::io_error);
+  }
+
   assert(unsetenv("QUORUMKIT_RENAME_IO_ERROR") == 0);
   assert(unsetenv("QUORUMKIT_ERROR_AFTER_RENAME") == 0);
   assert(std::filesystem::exists(snapshots / "snapshot_00000000000000000002") == moved);
@@ -1343,8 +1351,10 @@ int main(int argc, char** argv) {
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
   FailPayloadClose();
-  UncertainSnapshotRename(true);
-  UncertainSnapshotRename(false);
+  for (bool background : {false, true}) {
+    UncertainSnapshotRename(true, background);
+    UncertainSnapshotRename(false, background);
+  }
   SyncSnapshotBeforeRecovery();
   RecoverAfterInterruptedSnapshotCut(2);
   RecoverAfterInterruptedSnapshotCut(3);
