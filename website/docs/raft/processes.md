@@ -153,7 +153,7 @@ before retrying.
 Start with A as the only voter. Enroll A and B in both TLS directories
 before opening the listeners. Each listener reads its roster at open.
 Start B with `Peer::JoinAsLearner` in C++ or
-`quorumkit_raft_peer_join_as_learner` in C. Give B its own directory
+`quorumkit_raft_peer_open` with `QUORUMKIT_RAFT_JOIN_AS_LEARNER` in C. Give B its own directory
 and the same application as A. Reopen that directory after a restart.
 
 On A, use the term from `GetStatus()` once `leader_ready` is true:
@@ -258,6 +258,49 @@ restores the snapshot, elects A and waits for index 21 to apply.
 It must see `SteveShirleyGus`. The [disk reader][records] checks the
 snapshot bytes, the first log index and both entries in the new file:
 Gus and the opening entry from the next election.
+
+## Can B use A's image?
+
+The Registry encodes the names in order as one UTF-8 string. Every voter
+uses `names/1` for this format. A service that also saves results for
+retries needs to encode the request IDs, commands and results. Give that
+format its own name. Change the name whenever the encoding or retry rules
+change. Plan the upgrade across the whole group before any peer starts
+writing new images.
+
+| Host | Select the format when opening the voter |
+| --- | --- |
+| C | Set `quorumkit_raft_peer_options.snapshot_format` to `"names/1"`. Handle `RESTORE` before using any reply. |
+| C++ | Set `Peer::Options::snapshot_format` and `restore`. |
+| Java | Call `snapshotsWith("names/1", Codec.utf8())` on the state machine. |
+| Python | Pass `snapshot_format="names/1"` and `restore` to `raft.Peer`. |
+| Rust | Set `StateMachine::SNAPSHOT_FORMAT` to `Some("names/1")` and implement `snapshot` and `restore`. |
+
+A voter with no reader cannot save or install an image. Use one to 256
+UTF-8 bytes without NUL for each group, voter and format name. A new
+learner can start with no voters. Each image names 1 to 512 current
+voters and up to 512 previous voters. A voter can appear once on each
+list during a change.
+
+The native file `quorumkit/image` starts with a four-byte record length.
+The same record travels in a snapshot request. Integers use network byte
+order. Each string and the application state start with a four-byte byte
+count. Empty state is legal. Each list starts with a four-byte voter count.
+
+1. Four bytes `QKRI`, then one version byte `1`.
+2. Group and application format strings.
+3. Term and last included index, eight bytes each.
+4. Current and previous voter lists, then application state.
+5. Four bytes of CRC-32 from zlib over the record from `QKRI` through
+   the state. No bytes may follow.
+
+Keep `identity.v1` on the local voter. A bad checksum, unknown version,
+missing required image or mismatched group or format stops reopen. Keep
+the original files for diagnosis. An old image may need a log prefix
+that has already gone. The checksum detects accidental damage. The host
+must authenticate the sender and prevent rollback. Older unversioned
+images need a coordinated upgrade from a trusted copy. Stock braft uses
+its own snapshot files.
 
 ## Can B restart after removal?
 

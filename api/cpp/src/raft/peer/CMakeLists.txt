@@ -55,7 +55,7 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
 
   add_executable(raft_endpoint "${PROJECT_SOURCE_DIR}/tests/cpp/raft/endpoint.cpp")
   target_compile_options(raft_endpoint PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-  target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host)
+  target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host ZLIB::ZLIB)
 
   find_package(Threads REQUIRED)
   add_executable(raft_peer_c "${PROJECT_SOURCE_DIR}/tests/c/raft/peer.c")

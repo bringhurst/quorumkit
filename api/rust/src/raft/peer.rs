@@ -33,6 +33,10 @@ pub struct Entry<'a> {
 /// Replay can run these calls again. Keep external effects out of them.
 /// A failed apply or restore stops the voter.
 pub trait StateMachine {
+    /// Stable name for the snapshot bytes and retry rules. Set this together
+    /// with `snapshot` and `restore`. None disables snapshot exchanges.
+    const SNAPSHOT_FORMAT: Option<&'static str> = None;
+
     /// Apply one committed command in log order.
     fn apply(&mut self, command: Entry<'_>) -> io::Result<()>;
 
@@ -293,7 +297,13 @@ impl<M: StateMachine> Peer<M> {
         state: M,
         now: Instant,
     ) -> Result<Self, PeerError> {
-        let handle = Handle::open(group, local, directory.as_ref(), Start::Bootstrap(voters))?;
+        let handle = Handle::open(
+            group,
+            local,
+            directory.as_ref(),
+            Start::Bootstrap(voters),
+            M::SNAPSHOT_FORMAT,
+        )?;
         Self::start(group, handle, state, now)
     }
 
@@ -306,7 +316,13 @@ impl<M: StateMachine> Peer<M> {
         state: M,
         now: Instant,
     ) -> Result<Self, PeerError> {
-        let handle = Handle::open(group, local, directory.as_ref(), Start::Learner)?;
+        let handle = Handle::open(
+            group,
+            local,
+            directory.as_ref(),
+            Start::Learner,
+            M::SNAPSHOT_FORMAT,
+        )?;
         Self::start(group, handle, state, now)
     }
 
@@ -320,7 +336,13 @@ impl<M: StateMachine> Peer<M> {
         state: M,
         now: Instant,
     ) -> Result<Self, PeerError> {
-        let handle = Handle::open(group, local, directory.as_ref(), Start::Reopen)?;
+        let handle = Handle::open(
+            group,
+            local,
+            directory.as_ref(),
+            Start::Reopen,
+            M::SNAPSHOT_FORMAT,
+        )?;
         Self::start(group, handle, state, now)
     }
 

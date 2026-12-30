@@ -62,6 +62,7 @@ def main(
         log,
         apply=edits.append,
         restore=restore,
+        snapshot_format="names/1",
         bootstrap=[local] if leader and not reopen else None,
         join_as_learner=not leader,
     ) as peer:

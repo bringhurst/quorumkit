@@ -49,6 +49,22 @@ class Names(ctypes.Structure):
         return tuple(str(self.names[i], "utf-8") for i in range(self.count))
 
 
+BOOTSTRAP = 1
+JOIN_AS_LEARNER = 2
+REOPEN = 3
+
+
+class Options(ctypes.Structure):
+    _fields_ = [
+        ("group", _name),
+        ("local", _name),
+        ("directory", _name),
+        ("start", ctypes.c_int),
+        ("voters", Names),
+        ("snapshot_format", _name),
+    ]
+
+
 class Membership(ctypes.Structure):
     _fields_ = [
         ("group", _name),
@@ -94,26 +110,11 @@ def library() -> ctypes.CDLL:
             "Install the SDK with QUORUMKIT_BUILD_RAFT_PEER=ON"
         ) from error
 
-    lib.quorumkit_raft_peer_create.argtypes = [
-        _name,
-        _name,
-        _name,
-        ctypes.POINTER(_name),
-        ctypes.c_size_t,
+    lib.quorumkit_raft_peer_open.argtypes = [
+        ctypes.POINTER(Options),
         _word,
         ctypes.POINTER(_handle),
     ]
-
-    lib.quorumkit_raft_peer_reopen.argtypes = [
-        _name,
-        _name,
-        _name,
-        _word,
-        ctypes.POINTER(_handle),
-    ]
-    lib.quorumkit_raft_peer_join_as_learner.argtypes = (
-        lib.quorumkit_raft_peer_reopen.argtypes
-    )
 
     lib.quorumkit_raft_peer_retire.argtypes = [
         _name,
