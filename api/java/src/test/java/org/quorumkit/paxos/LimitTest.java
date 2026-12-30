@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.zip.Adler32;
 import org.jspecify.annotations.NullMarked;
@@ -31,7 +32,7 @@ class LimitTest {
     record.putInt(format.length).put(format).putLong(1).putLong(promise).putLong(cut);
     record.putInt(state.length).put(state).putInt(lastVote ? 1 : 0);
     if (lastVote) {
-      record.putLong(65536).putLong(1).put((byte) 1).putInt(0);
+      record.putLong(cut + 65536).putLong(1).put((byte) 1).putInt(0);
     }
 
     record.putInt(record.position());
@@ -58,6 +59,35 @@ class LimitTest {
         assertEquals(limit, assertThrows(LimitException.class, () -> peer.submit("Steve")).limit());
         assertEquals(limit, assertThrows(LimitException.class, peer::readWithQuorum).limit());
       }
+    }
+  }
+
+  @Test
+  void aManagedCheckpointFreesTheNextSlot() throws Exception {
+    var network = new RegistryNetwork();
+    var disk = base(1, 1, /* lastVote= */ true);
+    var group = Paxos.majority("file", 1).withCheckpoints("name/1");
+    var names = NAMES.snapshotsWith("name/1", Codec.utf8());
+    var wait = Duration.ofSeconds(10);
+
+    try (var client = group.reopenClient(0, disk, names, network)) {
+      // The last saved vote fills the new ballot with holes. Even a read
+      // would need one more slot. A local save can still run.
+      assertEquals(
+          Limit.SLOTS,
+          assertThrows(LimitException.class, () -> client.submit("Bob", wait)).limit());
+      assertEquals(0, client.progress().status().headroom().orElseThrow());
+      assertEquals(new Client.Checkpoint(65537, /* advanced= */ true), client.saveCheckpoint(wait));
+      assertEquals(
+          new Client.Checkpoint(65537, /* advanced= */ false), client.saveCheckpoint(wait));
+      assertEquals(65536, client.progress().status().headroom().orElseThrow());
+      assertEquals("Bob", client.submit("Bob"));
+      assertEquals(65538, client.progress().status().delivered());
+    }
+
+    try (var back = group.reopenClient(0, disk, names, network)) {
+      assertEquals(65537, back.progress().status().cut());
+      assertEquals("Bob", back.readWithQuorum());
     }
   }
 

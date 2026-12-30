@@ -11,7 +11,7 @@ import org.quorumkit.machine.Codec;
 /// local peer applies Alice's command there. Include her identity and request number so another
 /// desk can recognize a retry. See [PaxosGroup#createClient].
 ///
-/// Each peer serves one local call at a time. A second caller gets a
+/// Each peer serves one local read or write at a time. A second caller gets a
 /// [java.util.concurrent.RejectedExecutionException]. Use one proposer at a time for progress.
 /// Calling another peer can start a competing ballot. The codec must support concurrent use by the
 /// caller encoding commands and the peer applying them. A caller can use a virtual thread.
@@ -39,6 +39,40 @@ public final class Client<S, C, R> implements AutoCloseable {
   /// {@return local queue sizes, refusals and time to resume draining after congestion}
   public InboxStatus inbox() {
     return service.inbox();
+  }
+
+  /// The cut includes the last delivered slot at the time the owner took the checkpoint.
+  ///
+  /// @param cut last saved slot, zero on an empty log
+  /// @param advanced true if this save moved the cut forward
+  public record Checkpoint(long cut, boolean advanced) {}
+
+  /// Local state at the last completed event. A follower can lag behind the leader.
+  ///
+  /// @param status the vote, local window and checkpoint on this peer
+  /// @param saving true while the owner encodes or publishes a checkpoint
+  /// @param waiting callers waiting for the current save
+  /// @param failure last save error on this open, cleared by a successful save
+  public record Progress(Status status, boolean saving, int waiting, Optional<String> failure) {}
+
+  /// {@return the last local observation, available even after a failed save}
+  public Progress progress() {
+    return service.progress();
+  }
+
+  /// Save the local application through the last consecutive decision. A save consumes no slot. The
+  /// owner finishes a pending read before dropping its marker. Callers that overlap one save share
+  /// its result. Stopping the wait cannot undo a publication.
+  ///
+  /// @param timeout time to wait for the owner, encoding and publication
+  /// @return the saved cut and whether it advanced
+  /// @throws IllegalStateException if checkpoints are disabled or the client is closed
+  /// @throws IOException if the store fails
+  /// @throws TimeoutException if time ran out
+  /// @throws InterruptedException if interrupted while waiting
+  public Checkpoint saveCheckpoint(Duration timeout)
+      throws IOException, TimeoutException, InterruptedException {
+    return service.saveCheckpoint(deadline(timeout));
   }
 
   /// Submit one command with a five-second timeout.

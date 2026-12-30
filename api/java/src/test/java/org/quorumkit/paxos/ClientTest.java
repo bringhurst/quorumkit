@@ -121,6 +121,56 @@ class ClientTest {
   }
 
   @Test
+  void saveBetweenPaymentsAndRecoverTheFirstReply() throws Exception {
+    var fees = Paxos.majority("fees", 1).withCheckpoints("till/1");
+    var disk = Journal.memory();
+    var wait = Duration.ofSeconds(5);
+    try (var a = fees.createClient(0, disk, Till.machine(), new Network())) {
+      assertEquals(new Client.Checkpoint(0, /* advanced= */ false), a.saveCheckpoint(wait));
+      assertEquals(new Receipt(ALICE, 99), a.submit(ALICE));
+      assertEquals(new Client.Checkpoint(1, /* advanced= */ true), a.saveCheckpoint(wait));
+      assertTrue(a.progress().status().checkpointBytes() > 0);
+      assertEquals(new Receipt(BOB, 98), a.submit(BOB));
+    }
+
+    try (var back = fees.reopenClient(0, disk, Till.machine(), new Network())) {
+      assertEquals(new Receipt(ALICE, 99), back.submit(ALICE));
+      assertEquals(98, back.readWithQuorum().balance());
+      assertEquals(new Client.Checkpoint(4, /* advanced= */ true), back.saveCheckpoint(wait));
+    }
+
+    var full = Paxos.majority("fees", 1);
+    try (var a = full.createClient(0, Journal.memory(), Till.machine(), new Network())) {
+      assertThrows(IllegalStateException.class, () -> a.saveCheckpoint(wait));
+      assertEquals(new Receipt(ALICE, 99), a.submit(ALICE));
+    }
+  }
+
+  @Test
+  void saveWaitsForTheReadMarker() throws Exception {
+    var group = Paxos.majority("fees", 2).withCheckpoints("till/1");
+    var network = new Network();
+    var wait = Duration.ofSeconds(5);
+    try (var a = group.createClient(0, Journal.memory(), Till.machine(), network);
+        var b = group.createClient(1, Journal.memory(), Till.machine(), network);
+        var calls = Executors.newVirtualThreadPerTaskExecutor()) {
+      assertEquals(new Receipt(ALICE, 99), a.submit(ALICE));
+      network.mute = 0;
+      var reading = calls.submit(() -> a.readWithQuorum(wait));
+      assertTrue(network.dropped.await(2, TimeUnit.SECONDS));
+      assertEquals(2, a.progress().status().issued().orElseThrow());
+      assertThrows(TimeoutException.class, () -> a.saveCheckpoint(SHORT));
+      assertEquals(0, a.progress().status().cut());
+      assertEquals(0, a.progress().waiting());
+
+      network.mute = -1;
+      assertEquals(99, reading.get().balance());
+      assertEquals(new Client.Checkpoint(2, /* advanced= */ true), a.saveCheckpoint(wait));
+      assertEquals(99, b.readWithQuorum(wait).balance());
+    }
+  }
+
+  @Test
   void losingTheAssignedSlotNeverGivesAliceBobsReceipt() throws Exception {
     var groupSpec = Paxos.majority("fees", 3);
     var network = new Network();
@@ -189,6 +239,7 @@ class ClientTest {
     final CountDownLatch saving = new CountDownLatch(1);
     final CountDownLatch resume = new CountDownLatch(1);
     int saves;
+    int pauseAt = 3;
 
     @Override
     public Optional<Journal.Contents> load() throws IOException {
@@ -197,8 +248,8 @@ class ClientTest {
 
     @Override
     public void save(Journal.Cursor next, byte[] data) throws IOException {
-      // Creation and the first promise precede the vote for Alice.
-      if (++saves == 3) {
+      // Creation and the first promise precede the vote for Alice. Her checkpoint is fourth.
+      if (++saves == pauseAt) {
         saving.countDown();
         try {
           if (!resume.await(5, TimeUnit.SECONDS)) {
@@ -210,6 +261,68 @@ class ClientTest {
         }
       }
       disk.save(next, data);
+    }
+  }
+
+  @Test
+  void aSecondWaiterCanLeaveWhileTheCheckpointIsOnDisk() throws Exception {
+    var group = Paxos.majority("fees", 1).withCheckpoints("till/1");
+    var disk = new SlowDisk();
+    disk.pauseAt = 4;
+    var wait = Duration.ofSeconds(5);
+    try (var a = group.createClient(0, disk, Till.machine(), new Network());
+        var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      assertEquals(new Receipt(ALICE, 99), a.submit(ALICE));
+      var first = callers.submit(() -> a.saveCheckpoint(wait));
+      try {
+        assertTrue(disk.saving.await(2, TimeUnit.SECONDS));
+        assertTrue(a.progress().saving());
+        assertEquals(0, a.progress().status().cut());
+        assertThrows(TimeoutException.class, () -> a.saveCheckpoint(SHORT));
+        assertEquals(1, a.progress().waiting());
+      } finally {
+        disk.resume.countDown();
+      }
+
+      assertEquals(new Client.Checkpoint(1, /* advanced= */ true), first.get());
+      assertEquals(4, disk.saves);
+      assertFalse(a.progress().saving());
+      assertEquals(1, a.progress().status().cut());
+    }
+  }
+
+  @Test
+  void failureAfterPublicationLeavesTheOldViewUntilReopen() throws Exception {
+    var group = Paxos.majority("fees", 1).withCheckpoints("till/1");
+    var disk = Journal.memory();
+    var broken =
+        new Journal.Storage() {
+          @Override
+          public Optional<Journal.Contents> load() throws IOException {
+            return disk.load();
+          }
+
+          @Override
+          public void save(Journal.Cursor next, byte[] data) throws IOException {
+            disk.save(next, data);
+            if (next.base() > 1) {
+              throw new IOException("Lost contact with the disk");
+            }
+          }
+        };
+
+    try (var a = group.createClient(0, broken, Till.machine(), new Network())) {
+      assertEquals(new Receipt(ALICE, 99), a.submit(ALICE));
+      var failure = assertThrows(IOException.class, () -> a.saveCheckpoint(SHORT));
+      assertEquals("Lost contact with the disk", failure.getMessage());
+      assertEquals(0, a.progress().status().cut());
+      assertEquals(failure.toString(), a.progress().failure().orElseThrow());
+    }
+
+    try (var back = group.reopenClient(0, disk, Till.machine(), new Network())) {
+      assertEquals(1, back.progress().status().cut());
+      assertEquals(new Receipt(ALICE, 99), back.submit(ALICE));
+      assertEquals(99, back.readWithQuorum().balance());
     }
   }
 

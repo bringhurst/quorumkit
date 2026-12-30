@@ -50,7 +50,15 @@ final class Service<S, R> {
     }
   }
 
-  private record Turn<S, R>(@Nullable Call<S, R> call, Inbox.@Nullable Packet packet) {}
+  // A save can enter a full window where even a fresh read would need another slot.
+  private static final class Save {
+    final CompletableFuture<Client.Checkpoint> result = new CompletableFuture<>();
+    int waiting;
+    boolean started;
+  }
+
+  private record Turn<S, R>(
+      @Nullable Call<S, R> call, Inbox.@Nullable Packet packet, @Nullable Save save) {}
 
   private final PaxosGroup group;
   private final int peer;
@@ -61,6 +69,9 @@ final class Service<S, R> {
 
   private final Inbox inbox;
   private @Nullable Call<S, R> pending;
+  private @Nullable Save save;
+  private volatile Optional<Status> status = Optional.empty();
+  private Optional<String> saveFailure = Optional.empty();
   private boolean closed;
 
   // The owner sends one window per tick. Let the other peers drain their inboxes between windows.
@@ -115,6 +126,7 @@ final class Service<S, R> {
     try {
       var route = transport.bind(group.group(), peer, this::receive);
       try (var replica = open.open(rule)) {
+        status = Optional.of(replica.status());
         started.complete(true);
         pump(replica);
       } finally {
@@ -135,6 +147,52 @@ final class Service<S, R> {
     return inbox.status();
   }
 
+  synchronized Client.Progress progress() {
+    var request = save;
+    return new Client.Progress(
+        status.orElseThrow(),
+        request != null && request.started,
+        request == null ? 0 : request.waiting,
+        saveFailure);
+  }
+
+  Client.Checkpoint saveCheckpoint(long deadline)
+      throws IOException, TimeoutException, InterruptedException {
+    checkBlocking();
+    if (Thread.currentThread().isInterrupted()) {
+      throw new InterruptedException("Interrupted before checkpoint");
+    }
+    if (group.checkpointFormat().isEmpty()) {
+      throw new IllegalStateException("Choose checkpoint storage when creating the group");
+    }
+
+    Save request;
+    synchronized (this) {
+      if (closed) {
+        throw new IllegalStateException("Paxos client closed");
+      }
+      if (save == null) {
+        save = new Save();
+      }
+      request = save;
+      request.waiting++;
+      notifyAll();
+    }
+
+    try {
+      return request.result.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+    } catch (ExecutionException failure) {
+      throw problem(failure.getCause());
+    } finally {
+      synchronized (this) {
+        // Withdrawing the last caller can only stop a save still in the queue.
+        if (--request.waiting == 0 && !request.started && save == request) {
+          save = null;
+        }
+      }
+    }
+  }
+
   private synchronized boolean receive(int sender, byte[] bytes) {
     if (closed
         || sender < 0
@@ -153,20 +211,27 @@ final class Service<S, R> {
   private synchronized @Nullable Turn<S, R> next() throws InterruptedException {
     while (!closed) {
       var call = pending;
+      var request = save;
+      // A checkpoint through a live marker would erase the evidence for the read.
+      // Keep pumping its retries and replies until it finishes or the caller leaves.
+      if (request != null && (call == null || call.ticket.isEmpty())) {
+        request.started = true;
+        return new Turn<>(null, null, request);
+      }
       if (call != null && !call.started) {
         call.started = true;
-        return new Turn<>(call, null);
+        return new Turn<>(call, null, null);
       }
 
       boolean retry = more || call != null;
       long remaining = retryAt - System.nanoTime();
       if (retry && remaining <= 0) {
-        return new Turn<>(call, null);
+        return new Turn<>(call, null, null);
       }
 
       var packet = inbox.poll();
       if (packet != null) {
-        return new Turn<>(call, packet);
+        return new Turn<>(call, packet, null);
       }
 
       if (retry) {
@@ -185,6 +250,12 @@ final class Service<S, R> {
         return;
       }
 
+      var request = turn.save();
+      if (request != null) {
+        checkpoint(replica, request);
+        continue;
+      }
+
       var call = turn.call();
       var packet = turn.packet();
       if (packet != null) {
@@ -199,6 +270,28 @@ final class Service<S, R> {
           && admit(call)) {
         issue(replica, call);
       }
+    }
+  }
+
+  // Keep the monitor free while a codec or disk blocks. The owner alone
+  // can change the application between reading the old cut and saving it.
+  private void checkpoint(Replica<S, byte[], R> replica, Save request) throws IOException {
+    long previous = replica.status().cut();
+    try {
+      long cut = replica.saveCheckpoint();
+      synchronized (this) {
+        status = Optional.of(replica.status());
+        save = null;
+        saveFailure = Optional.empty();
+        request.result.complete(new Client.Checkpoint(cut, cut > previous));
+      }
+    } catch (IOException | RuntimeException | Error failure) {
+      synchronized (this) {
+        save = null;
+        saveFailure = Optional.of(failure.toString());
+        request.result.completeExceptionally(failure);
+      }
+      throw failure;
     }
   }
 
@@ -291,6 +384,7 @@ final class Service<S, R> {
 
   private void publish(
       Replica<S, byte[], R> replica, @Nullable Call<S, R> call, Step<byte[], R> step) {
+    status = Optional.of(replica.status());
     for (var packet : step.outgoing()) {
       transport.send(group.group(), peer, packet.to(), packet.bytes());
     }
@@ -396,6 +490,7 @@ final class Service<S, R> {
   private synchronized boolean withdraw(Call<S, R> call) {
     if (pending == call) {
       pending = null;
+      notifyAll(); // A save may be waiting for this read ticket.
     }
     return call.admitted && call.command.isPresent();
   }
@@ -440,6 +535,10 @@ final class Service<S, R> {
     inbox.clear();
     if (pending != null) {
       fail(pending, failure);
+    }
+    if (save != null) {
+      save.result.completeExceptionally(failure);
+      save = null;
     }
     notifyAll();
   }
