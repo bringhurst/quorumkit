@@ -13,6 +13,7 @@ quorumkit_raft_peer_inspect
 quorumkit_raft_peer_leadership
 quorumkit_raft_peer_next
 quorumkit_raft_peer_open
+quorumkit_raft_peer_prepared
 quorumkit_raft_peer_progress
 quorumkit_raft_peer_queue_write
 quorumkit_raft_peer_read_membership

@@ -1,6 +1,7 @@
 """Can A post the next inspection after the other four voters go home?"""
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from quorumkit import raft
@@ -52,16 +53,17 @@ def main(
     term = None
     reopen = phase in ("reopen", "snapshot", "restore")
 
-    def restore(image: raft.Entry) -> None:
+    def prepare(image: raft.Entry) -> Callable[[], None]:
         assert not edits and image.position.index == 20
-        edits.append(image)
+        assert image.data == b"SteveShirley"
+        return lambda: edits.append(image)
 
     with raft.Peer(
         "registry",
         local,
         log,
         apply=edits.append,
-        restore=restore,
+        prepare_restore=prepare,
         snapshot_format="names/1",
         bootstrap=[local] if leader and not reopen else None,
         join_as_learner=not leader,

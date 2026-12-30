@@ -215,14 +215,18 @@ static void One(void) {
   assert(!other);
 
   assert(Reopen("registry", "a", "one", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  Effect candidate = Take(a, QUORUMKIT_RAFT_PREPARE_IMAGE);
+  assert(candidate.bytes.size == sizeof(payload) && memcmp(candidate.bytes.data, payload, sizeof(payload)) == 0);
+  Progress(a, "registry", (Position){0});
+  assert(quorumkit_raft_peer_prepared(a, candidate.ticket) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_prepared(a, candidate.ticket) == QUORUMKIT_RAFT_PEER_INVALID);
   Effect loaded = Take(a, QUORUMKIT_RAFT_RESTORE);
   Progress(a, "registry", (Position){0});
   assert(quorumkit_raft_peer_connect(a, "missing", 1000) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(a);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_OK);
-  assert(loaded.position.index == 2 && loaded.bytes.size == sizeof(payload));
-  assert(memcmp(loaded.bytes.data, payload, sizeof(payload)) == 0);
+  assert(loaded.position.index == 2 && !loaded.bytes.size);
   assert(Inspect(a).applied == 2);
   Progress(a, "registry", loaded.position);
 
@@ -471,6 +475,12 @@ static void StopDuringRestore(void) {
   assert(quorumkit_raft_peer_deliver(b, now, "a", send.bytes) == QUORUMKIT_RAFT_PEER_OK);
   Bytes reply = {0};
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  const Effect candidate = Take(b, QUORUMKIT_RAFT_PREPARE_IMAGE);
+  assert(candidate.position.index == edit.index && candidate.bytes.size == command.size);
+  assert(memcmp(candidate.bytes.data, command.data, command.size) == 0);
+  assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(quorumkit_raft_peer_prepared(b, send.ticket) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_prepared(b, candidate.ticket) == QUORUMKIT_RAFT_PEER_OK);
   assert(Take(b, QUORUMKIT_RAFT_RESTORE).position.index == edit.index);
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(!reply.data && !reply.size);
@@ -478,6 +488,9 @@ static void StopDuringRestore(void) {
   quorumkit_raft_peer_close(b);
 
   assert(Reopen("snapshot", "b", "target", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  const Effect reopened = Take(b, QUORUMKIT_RAFT_PREPARE_IMAGE);
+  assert(quorumkit_raft_peer_prepared(b, candidate.ticket) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_prepared(b, reopened.ticket) == QUORUMKIT_RAFT_PEER_OK);
   assert(Take(b, QUORUMKIT_RAFT_RESTORE).position.index == edit.index);
   Drained(b);
   Progress(b, "snapshot", edit);

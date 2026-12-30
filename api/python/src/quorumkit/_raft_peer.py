@@ -25,6 +25,7 @@ CANCELLED = 13
 APPLY = 0
 RESTORE = 1
 SEND = 2
+PREPARE_IMAGE = 3
 
 MAX_COMMAND = 64 * 1024 * 1024
 MAX_PACKET = 68 * 1024 * 1024
@@ -126,6 +127,7 @@ def library() -> ctypes.CDLL:
 
     # All other calls return a status with the default C int width.
     lib.quorumkit_raft_peer_next.argtypes = [_handle, ctypes.POINTER(Effect)]
+    lib.quorumkit_raft_peer_prepared.argtypes = [_handle, Ticket]
     lib.quorumkit_raft_peer_inspect.argtypes = [_handle, ctypes.POINTER(View)]
     lib.quorumkit_raft_peer_leadership.argtypes = [
         _handle,

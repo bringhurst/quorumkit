@@ -29,17 +29,31 @@ static uint64_t Now(void) {
 static void Effects(struct Registry* registry) {
   quorumkit_raft_effect effect;
   quorumkit_raft_peer_result result;
+  char candidate[sizeof(registry->edits)];
+  size_t prepared = 0;
   while ((result = quorumkit_raft_peer_next(registry->peer, &effect)) == QUORUMKIT_RAFT_PEER_OK) {
-    if (effect.kind == QUORUMKIT_RAFT_RESTORE) {
+    if (effect.kind == QUORUMKIT_RAFT_PREPARE_IMAGE) {
       assert(!registry->used && effect.position.index == 20);
-    } else {
-      assert(effect.kind == QUORUMKIT_RAFT_APPLY);
+      assert(effect.bytes.size == strlen("SteveShirley"));
+      assert(memcmp(effect.bytes.data, "SteveShirley", effect.bytes.size) == 0);
+      prepared = effect.bytes.size;
+      memcpy(candidate, effect.bytes.data, prepared);
+      assert(quorumkit_raft_peer_prepared(registry->peer, effect.ticket) == QUORUMKIT_RAFT_PEER_OK);
+      continue;
     }
 
-    assert(effect.bytes.size && effect.bytes.size < sizeof(registry->edits) - registry->used);
+    if (effect.kind == QUORUMKIT_RAFT_RESTORE) {
+      assert(prepared && !registry->used && effect.position.index == 20);
+      memcpy(registry->edits, candidate, prepared);
+      registry->used = prepared;
+      prepared = 0;
+    } else {
+      assert(effect.kind == QUORUMKIT_RAFT_APPLY);
+      assert(effect.bytes.size && effect.bytes.size < sizeof(registry->edits) - registry->used);
+      memcpy(registry->edits + registry->used, effect.bytes.data, effect.bytes.size);
+      registry->used += effect.bytes.size;
+    }
 
-    memcpy(registry->edits + registry->used, effect.bytes.data, effect.bytes.size);
-    registry->used += effect.bytes.size;
     ++registry->count;
   }
 

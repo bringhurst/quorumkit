@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "../../instance.hpp"
 #include "image.hpp"
 #include "profile.hpp"
 #include "transport.hpp"
@@ -19,25 +20,56 @@ Endpoint::Endpoint(ReplicaConfig config, DriverOptions options, const std::strin
   Restart(now);
 }
 
+Driver& Endpoint::driver() {
+  if (!driver_ || candidate_) {
+    throw std::logic_error("Finish preparing the Raft image before another event");
+  }
+  return *driver_;
+}
+
 void Endpoint::Restart(TimeMs now) {
+  candidate_.reset();
   driver_.reset();
   calls_.clear();
   updates_.clear();
 
   // Check the file before opening the log. Even ordinary log recovery
   // can repair a torn tail or remove an obsolete segment.
-  std::optional<SnapshotMetadata> saved;
-  const auto bytes = store_.Image();
+  auto bytes = store_.Image();
   if (!bytes.empty()) {
     auto image = ReadImage(bytes);
     if (image.group != config_.group_id || image.format != store_.Format()) {
       throw InvalidPacket();
     }
 
-    saved = std::move(image.snapshot);
-    updates_.push_back({Update::Kind::kSnapshot, saved->position, std::string(image.state)});
+    const auto offset = static_cast<size_t>(image.state.data() - bytes.data());
+    candidate_.emplace(Candidate{NewInstance(), std::nullopt, std::move(image.snapshot), std::move(bytes), offset,
+                                 image.state.size()});
+    return;
   }
 
+  Open(now, std::nullopt);
+}
+
+std::string Endpoint::Prepared(TimeMs now, uint64_t ticket) {
+  // Consume exactly one ticket before touching the log. A restart can
+  // load this same cut, so the position cannot identify a completion.
+  if (!candidate_ || candidate_->ticket != ticket) {
+    throw InvalidPacket();
+  }
+  auto candidate = std::move(*candidate_);
+  candidate_.reset();
+  if (candidate.download) {
+    return Install(driver(), now, store_, candidate, updates_);
+  }
+
+  // RESTORE activates the private state. No second decode can fail after repair.
+  updates_.push_back({Update::Kind::kSnapshot, candidate.snapshot.position, {}});
+  Open(now, std::move(candidate.snapshot));
+  return {};
+}
+
+void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
   Startup startup;
   startup.find_snapshot = [&](std::optional<SnapshotMetadata>& snapshot) {
     snapshot = std::move(saved);
@@ -74,7 +106,7 @@ std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
     return std::make_error_code(std::errc::message_size);
   }
 
-  return driver_->SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
+  return driver().SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
     const auto image = WriteImage(config_.group_id, store_.Format(), metadata, data);
     return SnapshotPublication{.error = store_.Publish(image), .published = true};
   });
@@ -84,7 +116,7 @@ std::vector<Update> Endpoint::TakeUpdates() { return std::exchange(updates_, {})
 
 std::vector<Call> Endpoint::TakeRequests() {
   std::vector<Call> outgoing;
-  for (auto& request : driver_->TakeRequests()) {
+  for (auto& request : driver().TakeRequests()) {
     if (sequence_ == UINT64_MAX) {
       throw std::overflow_error("Raft call numbers exhausted");
     }
@@ -102,7 +134,7 @@ std::string Endpoint::Receive(TimeMs now, std::string_view sender, std::string_v
   }
 
   const protocol::Route route{config_.group_id, std::string(sender), config_.local_peer};
-  return peer::Receive(*driver_, now, route, Reader{packet}, store_, updates_);
+  return peer::Receive(driver(), now, route, Reader{packet}, store_, candidate_);
 }
 
 std::error_code Endpoint::Complete(TimeMs now, std::string_view sender, uint64_t id, std::string_view reply) {
@@ -126,7 +158,7 @@ std::error_code Endpoint::Complete(TimeMs now, std::string_view sender, uint64_t
     }
   }
 
-  return driver_->Complete(now, token, response ? &*response : nullptr);
+  return driver().Complete(now, token, response ? &*response : nullptr);
 }
 
 }  // namespace quorumkit::raft::peer
