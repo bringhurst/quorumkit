@@ -2,8 +2,10 @@
 //! while the peer owns the answer. Lend the approved names back to Raft
 //! only for the call that reserves the change.
 
-use super::super::{CommitPosition, LogPosition, Membership, MembershipRead, VoterChange};
-use super::{Edit, Handle, PENDING, PeerError, check, name, path, voter_names};
+use super::super::{CommitPosition, Membership, MembershipRead, VoterChange};
+use super::{
+    Commit, Edit, Handle, PENDING, PeerError, check, check_commit, name, path, voter_names,
+};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
 use std::path::Path;
@@ -28,12 +30,6 @@ struct View {
     voters: Names,
     old_voters: Names,
     target: Names,
-}
-
-#[repr(C)]
-struct Commit {
-    group: *const c_char,
-    position: LogPosition,
 }
 
 // The caller must hold the peer's borrow of this C string through the copy.
@@ -201,22 +197,12 @@ impl Handle {
     ) -> Result<Option<CommitPosition>, PeerError> {
         let mut commit = MaybeUninit::uninit();
 
-        // SAFETY: The peer checks the ticket and writes a position on success.
-        let status = unsafe {
-            quorumkit_raft_peer_check_change(self.0.as_ptr(), change, commit.as_mut_ptr())
-        };
-        if status == PENDING {
-            return Ok(None);
-        }
-        check(status)?;
-
-        // SAFETY: Success initialized both fields. The open peer owns the name.
+        // SAFETY: The peer fills both fields on success and owns the group
+        // name through the copy. The ticket passes by value.
         unsafe {
-            let commit = commit.assume_init();
-            Ok(Some(CommitPosition {
-                group: copy_name(commit.group)?,
-                position: commit.position,
-            }))
+            let status =
+                quorumkit_raft_peer_check_change(self.0.as_ptr(), change, commit.as_mut_ptr());
+            check_commit(status, commit)
         }
     }
 }
