@@ -201,6 +201,12 @@ if(QUORUMKIT_BUILD_BRAFT_CPP_SHIM OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   endif()
 
   find_package(gflags CONFIG REQUIRED)
+  if(TARGET unofficial::brpc::brpc AND TARGET gflags::gflags)
+    # vcpkg's brpc target links this name. The static variant names the
+    # same archive a second time on the final application's link line.
+    set(GFLAGS_TARGET gflags::gflags)
+  endif()
+
   add_library(quorumkit_braft_state_machine STATIC legacy/state_machine.cpp)
   target_include_directories(quorumkit_braft_state_machine SYSTEM PUBLIC $<BUILD_INTERFACE:${QUORUMKIT_STOCK_BRAFT_INCLUDE}>)
   target_link_libraries(quorumkit_braft_state_machine PUBLIC QuorumKit::RaftCore protobuf::libprotobuf
