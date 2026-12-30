@@ -181,6 +181,7 @@ fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
 
     let mut reopened = registry.reopen("a", now)?;
     assert_eq!(reopened.state()?.restored, Some(edit));
+    assert_eq!(reopened.progress().last_update, Some(edit));
     assert!(reopened.state()?.edits.is_empty());
 
     // Restoring the last edit covers the earlier empty command too.
@@ -213,10 +214,12 @@ fn failed_snapshot_publication_stops_the_voter() -> Result<(), PeerError> {
     let mut a = registry.create("a", &["a"], Instant::now())?;
     let now = a.status()?.deadline;
     a.tick(now)?;
-    a.propose(now, a.status()?.term, b"Steve")?;
+    let edit = a.propose(now, a.status()?.term, b"Steve")?;
 
     fs::create_dir(registry.0.join("a/quorumkit/image")).unwrap();
     assert!(matches!(a.snapshot(now), Err(PeerError::Stopped)));
+    assert_eq!(a.progress().group, "registry");
+    assert_eq!(a.progress().last_update, Some(edit));
     assert!(matches!(a.tick(now), Err(PeerError::Stopped)));
     assert!(matches!(a.take_requests(), Err(PeerError::Stopped)));
     Ok(())
@@ -226,6 +229,10 @@ struct Broken;
 
 impl StateMachine for Broken {
     fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
+        if entry.data == b"Steve" {
+            return Ok(());
+        }
+
         assert_ne!(entry.data, b"panic");
         Err(io::Error::other("bad fee"))
     }
@@ -242,6 +249,8 @@ fn an_error_or_panic_closes_only_the_failed_voter() -> Result<(), PeerError> {
         a.tick(now)?;
         let term = a.status()?.term;
 
+        assert_eq!(a.progress().last_update, None);
+        let first = a.propose(now, term, b"Steve")?;
         let result = catch_unwind(AssertUnwindSafe(|| a.propose(now, term, command)));
         if command == b"panic" {
             assert!(result.is_err());
@@ -252,6 +261,8 @@ fn an_error_or_panic_closes_only_the_failed_voter() -> Result<(), PeerError> {
         }
         assert!(matches!(a.state(), Err(PeerError::Stopped)));
         assert!(matches!(a.status(), Err(PeerError::Stopped)));
+        assert_eq!(a.progress().group, "registry");
+        assert_eq!(a.progress().last_update, Some(first));
 
         let mut recovered = registry.reopen("a", now)?;
         recovered.tick(recovered.status()?.deadline)?;

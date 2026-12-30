@@ -161,6 +161,16 @@ pub struct CommitPosition {
     pub position: LogPosition,
 }
 
+/// Local diagnostics for one open of a voter, including after failure.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApplicationProgress {
+    /// Group this voter belongs to.
+    pub group: String,
+    /// Last command or snapshot the application finished on this open.
+    /// A voter change or no-op skips the application.
+    pub last_update: Option<LogPosition>,
+}
+
 /// Why did a live voter call fail?
 #[derive(Debug)]
 pub enum PeerError {
@@ -233,6 +243,7 @@ pub struct Peer<M> {
     handle: Option<Handle>,
     start: Instant,
     state: M,
+    progress: ApplicationProgress,
     requests: Vec<Request>,
 }
 
@@ -248,7 +259,7 @@ impl<M: StateMachine> Peer<M> {
         now: Instant,
     ) -> Result<Self, PeerError> {
         let handle = Handle::open(group, local, directory.as_ref(), Start::Bootstrap(voters))?;
-        Self::start(handle, state, now)
+        Self::start(group, handle, state, now)
     }
 
     /// Open a new learner without a vote. Start serving before promotion.
@@ -261,7 +272,7 @@ impl<M: StateMachine> Peer<M> {
         now: Instant,
     ) -> Result<Self, PeerError> {
         let handle = Handle::open(group, local, directory.as_ref(), Start::Learner)?;
-        Self::start(handle, state, now)
+        Self::start(group, handle, state, now)
     }
 
     /// Open the saved roster and log. Restore any snapshot and apply
@@ -275,33 +286,43 @@ impl<M: StateMachine> Peer<M> {
         now: Instant,
     ) -> Result<Self, PeerError> {
         let handle = Handle::open(group, local, directory.as_ref(), Start::Reopen)?;
-        Self::start(handle, state, now)
+        Self::start(group, handle, state, now)
     }
 
-    fn start(mut handle: Handle, mut state: M, start: Instant) -> Result<Self, PeerError> {
-        let mut requests = Vec::new();
-        Self::drain(&mut handle, &mut state, &mut requests)?;
-
-        Ok(Self {
-            handle: Some(handle),
+    fn start(group: &str, mut handle: Handle, state: M, start: Instant) -> Result<Self, PeerError> {
+        let mut peer = Self {
+            handle: None,
             start,
             state,
-            requests,
-        })
+            progress: ApplicationProgress {
+                group: group.to_owned(),
+                last_update: None,
+            },
+            requests: Vec::new(),
+        };
+
+        peer.drain(&mut handle)?;
+        peer.handle = Some(handle);
+        Ok(peer)
     }
 
-    fn drain(
-        handle: &mut Handle,
-        state: &mut M,
-        requests: &mut Vec<Request>,
-    ) -> Result<(), PeerError> {
+    fn drain(&mut self, handle: &mut Handle) -> Result<(), PeerError> {
+        // Record each successful callback before asking for the next
+        // update. An error or panic can stop replay in the same batch.
         while let Some(effect) = handle.next()? {
             match effect {
-                Effect::Apply(entry) => state.apply(entry).map_err(PeerError::Application)?,
-                Effect::Restore(image) => state.restore(image).map_err(PeerError::Application)?,
-                Effect::Send(request) => requests.push(request),
+                Effect::Apply(entry) => {
+                    self.state.apply(entry).map_err(PeerError::Application)?;
+                    self.progress.last_update = Some(entry.position);
+                }
+                Effect::Restore(image) => {
+                    self.state.restore(image).map_err(PeerError::Application)?;
+                    self.progress.last_update = Some(image.position);
+                }
+                Effect::Send(request) => self.requests.push(request),
             }
         }
+
         Ok(())
     }
 
@@ -323,13 +344,20 @@ impl<M: StateMachine> Peer<M> {
             return result;
         }
 
-        Self::drain(&mut handle, &mut self.state, &mut self.requests)?;
+        self.drain(&mut handle)?;
         self.handle = Some(handle);
         result
     }
 
     fn handle(&self) -> Result<&Handle, PeerError> {
         self.handle.as_ref().ok_or(PeerError::Stopped)
+    }
+
+    /// Report the group and last successful update even after a disk or
+    /// application failure. Later commands may have committed. Reopen with
+    /// a fresh application before reading state again.
+    pub fn progress(&self) -> &ApplicationProgress {
+        &self.progress
     }
 
     /// Read the local application without a freshness check.
