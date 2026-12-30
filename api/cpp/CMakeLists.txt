@@ -152,6 +152,7 @@ quorumkit_exports(quorumkit_abd_simulation "${CMAKE_CURRENT_SOURCE_DIR}/../c/abd
 add_library(QuorumKit::AbdSimulation ALIAS quorumkit_abd_simulation)
 
 add_library(quorumkit_raft_simulation SHARED
+  src/raft/simulation/install.cpp
   src/raft/simulation/schedule.cpp
   src/raft/simulation/simulation.cpp
   src/raft/simulation/timeline.cpp

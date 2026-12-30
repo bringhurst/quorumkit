@@ -24,6 +24,7 @@ struct Restore {
     uint64_t group;
     size_t peer;
     uint64_t generation;
+    uint64_t operation;
     Phase phase;
     bool operator==(const Ticket&) const = default;
   };
@@ -70,25 +71,36 @@ class Schedule {
   const std::optional<Restore>& Pending() const { return restore_; }
   bool Finish(Restore::Ticket ticket);
 
+  enum class Progress { kReady, kTimedOut, kNeedsHost };
+
+  // The caller keeps one deadline across every suspension. Polling a
+  // suspended call cannot advance time or send the suspended reply.
+  template <typename Predicate>
+  Progress Until(TimeMs deadline, Predicate ready) {
+    while (!restore_) {
+      if (ready()) {
+        return Progress::kReady;
+      }
+      if (Now() >= deadline) {
+        return Progress::kTimedOut;
+      }
+
+      Advance(deadline);
+    }
+    return Progress::kNeedsHost;
+  }
+
   template <typename Predicate>
   bool Wait(TimeMs timeout, Predicate ready) {
-    if (restore_) {
-      throw std::logic_error("Finish the pending restore before advancing the clock");
-    }
     if (Now() > UINT64_MAX - UINT32_MAX) {
       throw std::overflow_error("Raft simulation clock exhausted");
     }
 
-    const auto end = Now() + timeout;
-    while (!ready()) {
-      if (Now() == end) {
-        return false;
-      }
-
-      Advance(end);
+    const auto progress = Until(Now() + timeout, ready);
+    if (progress == Progress::kNeedsHost) {
+      throw std::logic_error("Finish the pending restore before advancing the clock");
     }
-
-    return true;
+    return progress == Progress::kReady;
   }
 
   // A simulated transport failure also occupies a queue slot. It has no packet.
@@ -107,15 +119,26 @@ class Schedule {
     RequestToken token;
     std::optional<Request> request;
     std::optional<Reply> reply;
+    std::shared_ptr<const Image> image{};
+  };
+
+  struct Install {
+    uint64_t download;
+    Flight call;
   };
 
   void Open(size_t peer);
+  void Validate(size_t peer, std::shared_ptr<const Image> image);
+  void ReceiveImage(size_t target, Flight flight);
+  void Publish(size_t peer);
+  void Return(Flight flight);
   void Advance(TimeMs end);
   void Deliver(Flight flight);
   Reply Receive(Driver& driver, const Request& request, RequestKind kind) const;
 
   const uint64_t group_ = NewInstance();
   std::optional<Restore> restore_;
+  std::optional<Install> install_;
   std::vector<std::string> names_;
   std::mt19937_64 elections_;
   quorumkit::simulation::Network<Flight> network_;

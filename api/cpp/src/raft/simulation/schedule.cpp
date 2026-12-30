@@ -76,6 +76,12 @@ void Schedule::Crash(size_t peer) {
   voters.at(peer).driver.reset();
   if (restore_ && restore_->ticket.peer == peer) {
     restore_.reset();
+    if (auto install = std::exchange(install_, {})) {
+      // A crash can leave an image on disk. It never delivers the
+      // success waiting for this owner's activation callback.
+      install->call.reply.reset();
+      Return(std::move(install->call));
+    }
   }
 }
 
@@ -90,25 +96,10 @@ void Schedule::Start(size_t peer) {
 
   ++voter.generation;
   if (voter.published) {
-    restore_ = Restore{{group_, peer, voter.generation, Restore::Phase::kValidate}, voter.published};
+    Validate(peer, voter.published);
     return;
   }
   Open(peer);
-}
-
-bool Schedule::Finish(Restore::Ticket ticket) {
-  if (!restore_ || restore_->ticket != ticket) {
-    return false;
-  }
-
-  // The same cut can be loaded again after a crash. Both the opening
-  // generation and the phase distinguish the two completions.
-  if (ticket.phase == Restore::Phase::kValidate) {
-    Open(ticket.peer);
-  } else {
-    restore_.reset();
-  }
-  return true;
 }
 
 void Schedule::Open(size_t peer) {
@@ -149,8 +140,7 @@ void Schedule::Open(size_t peer) {
 
   std::error_code error;
   voter.driver = Driver::Open({.group_id = "simulation", .local_peer = names_[peer], .initial_voters = {names_, {}}},
-                              {.seed = elections_(), .send_snapshots = false}, std::move(storage), startup, Now(),
-                              std::move(apply), error);
+                              {.seed = elections_()}, std::move(storage), startup, Now(), std::move(apply), error);
   Check(error);
 }
 
@@ -160,8 +150,19 @@ void Schedule::Send(size_t peer) {
   }
 
   for (auto& outbound : voters[peer].driver->TakeRequests()) {
-    network_.Send({peer, std::move(outbound.token), std::move(outbound.request), std::nullopt});
+    // Freeze the sender's generation with the packet. A later save or
+    // crash at the sender cannot change the image already in flight.
+    auto image = outbound.token.kind == RequestKind::kSnapshot ? voters[peer].published : nullptr;
+    network_.Send({peer, std::move(outbound.token), std::move(outbound.request), std::nullopt, std::move(image)});
   }
+}
+
+void Schedule::Return(Flight flight) {
+  // A transport failure has no reply. Its delivery still frees the
+  // outstanding request on the sender's driver.
+  flight.request.reset();
+  flight.image.reset();
+  network_.Send(std::move(flight));
 }
 
 Reply Schedule::Receive(Driver& driver, const Request& request, RequestKind kind) const {
@@ -188,14 +189,16 @@ void Schedule::Deliver(Flight flight) {
     const auto peer = std::ranges::find(names_, flight.token.peer);
     const auto target = static_cast<size_t>(peer - names_.begin());
     if (auto& driver = voters.at(target).driver) {
+      if (flight.token.kind == RequestKind::kSnapshot) {
+        ReceiveImage(target, std::move(flight));
+        return;
+      }
+
       flight.reply = Receive(*driver, *flight.request, flight.token.kind);
       Send(target);
     }
 
-    // Give the reply its own delay. An offline voter causes a transport
-    // failure at the sender, which frees the outstanding request.
-    flight.request.reset();
-    network_.Send(std::move(flight));
+    Return(std::move(flight));
     return;
   }
 
@@ -223,7 +226,7 @@ void Schedule::Advance(TimeMs end) {
     }
   }
 
-  while (network_.Ready()) {
+  while (!restore_ && network_.Ready()) {
     Deliver(network_.Take());
   }
 }
