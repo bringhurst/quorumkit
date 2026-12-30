@@ -17,6 +17,7 @@ globs = [
   "QuorumKit.HistoryChecks.AppendTrace",
   "QuorumKit.HistoryChecks.Ownership",
   "QuorumKit.HistoryChecks.Recording",
+  "QuorumKit.HistoryChecks.Repair",
   "QuorumKit.HistoryChecks.ReplicatedLog",
   "QuorumKit.HistoryChecks.Native",
 ]

@@ -59,7 +59,7 @@ typedef enum {
   QUORUMKIT_HISTORY_UNAVAILABLE
 } quorumkit_history_status;
 
-// Check a numbered append or ownership recording. Borrow size UTF-8 bytes
+// Check a numbered append, ownership or repair recording. Borrow size UTF-8 bytes
 // from data for the call. A null pointer requires a zero size. The optional
 // message buffer gets at most capacity - 1 bytes followed by a zero byte.
 // Pass capacity zero to omit the message. The status never depends on how

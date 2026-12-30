@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
   if (argc != 1) {
     const bool help = argc == 2 && std::string_view(argv[1]) == "--help";
     (help ? std::cout : std::cerr) << "Usage: quorumkit-check-history < recording\n"
-                                      "Start at event 1 with open or owners. Finish with a numbered end.\n";
+                                      "Start at event 1 with open, owners or copies. Finish with a numbered end.\n";
     return help ? 0 : 3;
   }
 

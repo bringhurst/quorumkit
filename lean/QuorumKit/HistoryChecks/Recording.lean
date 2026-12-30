@@ -1,5 +1,6 @@
 import QuorumKit.HistoryChecks.AppendTrace
 import QuorumKit.HistoryChecks.Ownership
+import QuorumKit.HistoryChecks.Repair
 
 /-!
 # Which observation first disagrees with the recording?
@@ -109,6 +110,33 @@ private def owners (rows : List Row) : Verdict := Id.run do
   | .wrongMove => return .conflict line "handoff out of order"
   | .overlap => return .conflict (line - 1) "two writers"
 
+private def repairEvent (row : Row) : Except Verdict Repair.Event :=
+  match row.kind, row.args with
+  | "member", [id, host] => .ok (.member ⟨id, host⟩)
+  | "inventory", rev :: id :: host :: bytes =>
+    if bytes.all (· < 256) then .ok (.inventory ⟨rev, ⟨id, host⟩, bytes⟩) else .error (.malformed row.line)
+  | "down", [host] => .ok (.down host)
+  | "up", [host] => .ok (.up host)
+  | "publish", [rev, id, host] => .ok (.publish rev ⟨id, host⟩)
+  | "retire", [rev, id, host] => .ok (.retire rev ⟨id, host⟩)
+  | "delete", [rev, id, host, readers, repairs] => .ok (.delete rev ⟨id, host⟩ readers repairs)
+  | _, _ => .error (.malformed row.line)
+
+/-- One recording covers the replacement of one copy. Each decision
+names the directory revision it read before changing the directory. -/
+private def copies (header : Row) (rows : List Row) : Verdict := Id.run do
+  let log :: segment :: revision :: required :: bytes := header.args | return .malformed 1
+  if required == 0 || !bytes.all (· < 256) then return .malformed 1
+
+  match rows.mapM repairEvent with
+  | .error verdict => return verdict
+  | .ok events =>
+    match Repair.replay { log, segment, revision, required, bytes } 2 events with
+    | .error (line, reason) => return .conflict line reason
+    | .ok state =>
+      if state.phase == .done then return .pass
+      return .conflict (rows.length + 2) "unfinished replacement"
+
 def check (input : String) : Verdict := Id.run do
   if input.isEmpty then return .missing 1
   match rows input with
@@ -117,6 +145,7 @@ def check (input : String) : Verdict := Id.run do
   | .ok (header :: events) =>
     match header.kind with
     | "open" => return appends header events
+    | "copies" => return copies header events
     | "owners" => if header.args.isEmpty then return owners events else return .malformed 1
     | _ => return .malformed 1
 
