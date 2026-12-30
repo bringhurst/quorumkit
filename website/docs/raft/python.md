@@ -166,8 +166,9 @@ connect it and keep calling `step`.
    Call `view = peer.check_membership(read)` after each step. Wait for
    a view and check `view.stable` and `view.voters` before approval.
 2. Start `change = peer.add_voter("d", view)`. Keep stepping until
-   `peer.check_change(change)` returns a `VoterReceipt`. Save its
-   `group` and `position`. The index names the final voter entry.
+   `peer.check_change(change)` returns a `CommitPosition`. Save it as
+   `added`. The index names the final voter entry. Keep driving D until
+   `d.has_applied(added)` tells you D has applied the new list.
 3. To remove D, get a new view and pass it to `peer.remove_voter("d", view)`.
    Keep D running until the leader confirms the removal.
 
