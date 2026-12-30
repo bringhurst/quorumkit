@@ -11,6 +11,7 @@ extern "C" {
 // command when the driver reports the commit. Saving the entry and
 // learning the commit can take separate calls (Raft, section 5.3).
 typedef struct quorumkit_raft_peer quorumkit_raft_peer;
+typedef struct quorumkit_raft_write quorumkit_raft_write;
 
 typedef enum {
   QUORUMKIT_RAFT_PEER_OK,
@@ -25,7 +26,8 @@ typedef enum {
   QUORUMKIT_RAFT_PEER_BUSY,         // Finish earlier work before trying again.
   QUORUMKIT_RAFT_PEER_STALE,        // Read the membership again.
   QUORUMKIT_RAFT_PEER_PENDING,      // Keep driving the voter and check again.
-  QUORUMKIT_RAFT_PEER_UNKNOWN,      // An admitted change may have committed.
+  QUORUMKIT_RAFT_PEER_UNKNOWN,      // An admitted write or change may have committed.
+  QUORUMKIT_RAFT_PEER_CANCELLED,    // The queued write will never be proposed.
 } quorumkit_raft_peer_result;
 
 typedef struct {
@@ -175,6 +177,37 @@ quorumkit_raft_peer_result quorumkit_raft_peer_transfer(quorumkit_raft_peer* pee
 quorumkit_raft_peer_result quorumkit_raft_peer_tick(quorumkit_raft_peer* peer, uint64_t now_ms);
 quorumkit_raft_peer_result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
                                                       quorumkit_raft_bytes command, quorumkit_raft_log_position* out);
+
+// Copy up to 64 MiB for the host's queue. Pass the current leader term
+// and one absolute deadline in monotonic milliseconds for the whole call.
+// The host controls queue size and order. Keep the write on this open
+// peer. OK gives the caller one write to close, even if the peer stops.
+quorumkit_raft_peer_result quorumkit_raft_peer_queue_write(quorumkit_raft_peer* peer, uint64_t term,
+                                                           uint64_t deadline_ms, quorumkit_raft_bytes command,
+                                                           quorumkit_raft_write** out);
+
+// Start once on the owner thread. OK gives the proposed position, even
+// if the caller stopped waiting during the save. Drain even on refusal.
+// Match term, index and command at APPLY and keep the application result
+// for this request. A timeout before admission returns CANCELLED.
+quorumkit_raft_peer_result quorumkit_raft_peer_start_write(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                           quorumkit_raft_write* write,
+                                                           quorumkit_raft_log_position* out);
+
+// Check on the owner thread after draining. On OK return the saved result
+// with this position. Copy group before closing the peer. Drive on PENDING.
+// A term change or deadline after admission leaves the outcome UNKNOWN.
+// On STOPPED or a failed callback, cancel the wait before closing.
+quorumkit_raft_peer_result quorumkit_raft_peer_check_write(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                           quorumkit_raft_write* write,
+                                                           quorumkit_raft_commit_position* out);
+
+// Cancel from any thread. CANCELLED is safe to retry. On UNKNOWN look up
+// the request ID before retrying. OK means check_write already confirmed
+// application. The first answer stands. Close on any thread once all calls
+// on this write have returned. Closing the write leaves the peer running.
+quorumkit_raft_peer_result quorumkit_raft_write_cancel(quorumkit_raft_write* write);
+void quorumkit_raft_write_close(quorumkit_raft_write* write);
 
 // Read through a known commit on any voter in the group. Use a position
 // from application or check_change. Never pass a proposal alone. A snapshot
