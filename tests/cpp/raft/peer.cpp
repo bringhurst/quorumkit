@@ -341,9 +341,15 @@ void Handoff(const std::filesystem::path& path) {
   // and then sends its opening entry back in the other direction.
   auto handoff = [&](Peer& from, Peer& to, const std::string& sender, const std::string& target) {
     const auto term = from.GetStatus().term;
+    const auto waiting = from.QueueWrite(term, kEdit, now + 1000);
     from.TransferTo(term, target, now);
     assert(from.GetStatus().transferring);
     Refuses<Peer::Busy>([&] { (void)from.Propose(term, kEdit, now); });
+
+    // A transfer can start while a write waits in the host queue. The
+    // driver refuses the proposal before assigning it a position.
+    Refuses<Peer::Busy>([&] { (void)from.StartWrite(waiting, now); });
+    assert(waiting.Cancel() == Peer::Write::Outcome::kCancelled);
 
     Exchange(from, to, now, sender);
     Exchange(to, from, now, target);
@@ -354,8 +360,13 @@ void Handoff(const std::filesystem::path& path) {
     assert(status.term > term && to.GetStatus().leader_ready);
   };
 
+  // A comes back as leader. A command queued in its first term has
+  // lost its authority. Neither refusal may consume a log index.
+  const auto old = a.QueueWrite(first.term, kEdit, now + 1000);
   handoff(a, b, "a", "b");
   handoff(b, a, "b", "a");
+  Refuses<Peer::NotLeader>([&] { (void)a.StartWrite(old, now); });
+  assert(old.Cancel() == Peer::Write::Outcome::kCancelled);
   Refuses<Peer::NotLeader>([&] { (void)a.Propose(first.term, kEdit, now); });
   assert(a.Propose(a.GetStatus().term, kEdit, now).index == 4);
 }
@@ -523,8 +534,12 @@ void FailedSave(const std::filesystem::path& path) {
   const auto edit = a.Propose(a.GetStatus().term, kEdit, now);
   assert(edit.index == 2);
 
+  const auto queued = a.QueueWrite(edit.term, "Shirley", now + 1000);
   assert(std::filesystem::create_directory(path / "quorumkit" / "image"));
   Refuses<Peer::Stopped>([&] { a.Snapshot(kEdit, now); });
+  Refuses<Peer::Stopped>([&] { (void)a.StartWrite(queued, now); });
+  assert(queued.Cancel() == Peer::Write::Outcome::kCancelled);
+
   const auto progress = a.Progress();
   assert(progress.group == "registry" && progress.last_update);
   assert(progress.last_update->term == edit.term && progress.last_update->index == edit.index);
@@ -554,7 +569,10 @@ void Reentry(const std::filesystem::path& path) {
   struct BrokenSign {};
   nested = [] { throw BrokenSign{}; };
   const auto term = a.GetStatus().term;
-  Refuses<BrokenSign>([&] { (void)a.Propose(term, "Shirley", now); });
+  const auto admitted = a.QueueWrite(term, "Shirley", now + 1000);
+  Refuses<BrokenSign>([&] { (void)a.StartWrite(admitted, now); });
+  assert(admitted.Cancel() == Peer::Write::Outcome::kUnknown);
+
   const auto progress = a.Progress();
   assert(progress.group == "registry" && progress.last_update);
   assert(progress.last_update->index == 2 && progress.last_update->term == term);
