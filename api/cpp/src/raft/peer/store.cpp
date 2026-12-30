@@ -121,10 +121,10 @@ bool Store::Retire(const std::string& path, const std::string& local, const Memb
   if (!retired) {
     // A later election or entry on this disk can expose a stale approval.
     // A disconnected peer cannot detect a change it never heard about.
-    auto log = store.OpenLog();
-    TermVote saved;
-    CheckDriver(log->LoadTermVote(saved));
-    if (current.term < saved.term || current.configuration_index < log->LastIndex()) {
+    // Normal recovery would trim a torn record before checking the view.
+    uint64_t term, last;
+    CheckDriver(files::InspectPeer(store.options_, store.locks_, term, last));
+    if (current.term < term || current.configuration_index < last) {
       return false;
     }
 

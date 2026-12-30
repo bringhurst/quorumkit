@@ -26,6 +26,12 @@ struct ExternalStorage {
 [[nodiscard]] std::error_code CheckFlatMetadata(const std::filesystem::path& directory);
 [[nodiscard]] std::error_code PrepareStorage(const FollowerOptions& options, const StorageDirectories& paths,
                                              std::vector<File>& locks, bool create_snapshot = false);
+
+// Inspect a closed peer with a flat vote file. PrepareStorage already
+// holds the root and metadata locks. Keep the log lock until retirement.
+[[nodiscard]] std::error_code InspectPeer(const FollowerOptions& options, std::vector<File>& locks, uint64_t& term,
+                                          uint64_t& last);
+
 enum class SharedMetadataStart { kRecover, kBootstrap };
 
 [[nodiscard]] std::unique_ptr<raft::Storage> OpenStorage(const StorageDirectories& paths,
