@@ -27,6 +27,14 @@ example : oldSnapshotLog.recoverSuffix 5 1 true = some [{ term := 1, command := 
   exact SnapshotRecovery.Published.recover_native_install (keep := true) (state := state)
     (disk := oldSnapshotLog) (index := 5) (committed := 4) (term := 1) rfl rfl (by decide) .unchanged
 
+/-- With the marker still at 4, a matching image through 5 leaves entry
+6 visible. Reopen twice. The second pass cannot drop that entry. -/
+example :
+    let tail : List Entry := [⟨1, 61⟩]
+    SnapshotRecovery.Published oldSnapshotLog 5 1 ⟨5, tail⟩ ∧
+      (⟨5, tail⟩ : SnapshotRecovery.Disk).recoverSuffix 5 1 true = some tail := by
+  exact SnapshotRecovery.Published.finish_cut (after := oldSnapshotLog) .unchanged (by decide) rfl
+
 /-- The first append after reopen can replace the unmatched suffix.
 Its keep count in the expanded log includes the image entries. -/
 example {after : SnapshotRecovery.Disk} (crashed : SnapshotRecovery.Published oldSnapshotLog 5 1 after) :

@@ -120,6 +120,20 @@ theorem Published.recover {disk after : Disk} {index : Nat} {term : UInt64}
       simp [Disk.recoverSuffix, Disk.installedSuffix, Nat.not_lt_of_ge (Nat.le_of_lt advances), before, after]
   | compacted => simp [Disk.recoverSuffix, Disk.suffix]
 
+/-- The native peer advances its first index after checking the image and
+recovering the suffix. A crash on either side of that save must expose
+exactly the same entries on the next open. -/
+theorem Published.finish_cut {disk after : Disk} {index : Nat} {term : UInt64}
+    (crashed : Published disk index term after) (advances : disk.base < index)
+    {suffix : List Entry} (checked : after.recoverSuffix index term true = some suffix) :
+    Published disk index term ⟨index, suffix⟩ ∧
+    (⟨index, suffix⟩ : Disk).recoverSuffix index term true = some suffix := by
+  -- Publication fixes which entries survive even if the marker still
+  -- names the old first index. Moving it drops zero entries on a retry.
+  have same := Option.some.inj (checked.symm.trans (crashed.recover advances))
+  subst suffix
+  exact ⟨.compacted, by simp [Disk.recoverSuffix, Disk.suffix]⟩
+
 /-- The native edit selects the same suffix that any cut after
 publication recovers. The caller reads the term and tip from the same
 log view before it calls the planner. -/

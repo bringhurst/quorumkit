@@ -323,6 +323,26 @@ must authenticate the sender and prevent rollback. Older unversioned
 images need a coordinated upgrade from a trusted copy. Stock braft uses
 its own snapshot files.
 
+## What if power fails before the log shrinks?
+
+A saves the fee book through index 7. Entry 8 adds 2. Power fails after
+publication and before A records first index 8. On reopen, the native
+peer decodes the book and checks the log. If entry 7 has the same term
+as the cut, A can keep the suffix. It advances the first index to 8.
+A file that spans the cut stays in place. Another reopen leaves the
+marker alone. The application still needs commit evidence before it can
+apply entry 8.
+
+A conflicting term at 7 means the suffix belongs to a different history.
+A verified image lets the driver discard it. A gap before the first live
+entry, an unreadable term inside the log or a failed decoder stops the
+open. Keep the files for diagnosis.
+
+[Published.finish_cut](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/SnapshotRecovery.lean)
+checks the model's suffix on both sides of the marker save. The [peer
+example](https://github.com/bringhurst/quorumkit/blob/master/api/python/tests/test_peer.py)
+reopens the same file twice and checks the surviving bytes.
+
 ## Can B restart after removal?
 
 B can miss the last entry. Its disk can still say that A needs both
