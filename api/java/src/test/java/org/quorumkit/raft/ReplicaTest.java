@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashSet;
@@ -67,8 +69,9 @@ class ReplicaTest {
   void recoverImageAndLogTail(@TempDir Path data) throws InterruptedException {
     var local = Raft.group("sums").localPeer("a").directory(data);
     CommitPosition position;
+    CommitPosition cut;
     try (var replica = local.bootstrap("a").open(SUMS)) {
-      replica.awaitLeadership(WAIT).submit(7L);
+      cut = replica.awaitLeadership(WAIT).submitWithPosition(7L).position();
       replica.saveSnapshot();
       assertEquals(replica.status().appliedIndex(), replica.status().snapshotIndex());
 
@@ -80,7 +83,9 @@ class ReplicaTest {
     assertThrows(CompletionException.class, () -> local.localPeer("b").open(SUMS));
     try (var recovered = local.open(SUMS)) {
       assertEquals(7L, recovered.readLocal());
+      assertEquals(cut, recovered.lastUpdate().orElseThrow());
       assertEquals(12L, recovered.readAtLeast(position, WAIT));
+      assertEquals(position, recovered.lastUpdate().orElseThrow());
       assertEquals(13L, recovered.submit(1L));
     }
   }
@@ -152,17 +157,38 @@ class ReplicaTest {
   }
 
   @Test
+  void reportLastUpdateAfterFailedSnapshot(@TempDir Path data)
+      throws IOException, InterruptedException {
+    var group = Raft.group("fees").localPeer("a").directory(data);
+    try (var replica = group.bootstrap("a").open(SUMS)) {
+      var first = replica.awaitLeadership(WAIT).submitWithPosition(3L);
+      Files.createDirectory(data.resolve("quorumkit/image"));
+      assertThrows(IllegalStateException.class, replica::saveSnapshot);
+      assertThrows(IllegalStateException.class, replica::readLocal);
+      assertEquals(first.position(), replica.lastUpdate().orElseThrow());
+    }
+  }
+
+  @Test
   void stopOnApplicationFailure() throws InterruptedException {
     var broken =
         StateMachine.returningNewState(
             0L,
             Codec.int64(),
             (state, delta) -> {
-              throw new IllegalArgumentException("bad command");
+              if (delta < 0) {
+                throw new IllegalArgumentException("bad command");
+              }
+              return state + delta;
             });
-    try (var replica = Raft.inMemory("bad").open(broken)) {
-      assertThrows(OutcomeUnknownException.class, () -> replica.submit(1L));
+
+    try (var replica = Raft.inMemory("fees").open(broken)) {
+      assertTrue(replica.lastUpdate().isEmpty());
+      var first = replica.submitWithPosition(3L);
+      assertThrows(OutcomeUnknownException.class, () -> replica.submit(-1L));
       assertThrows(IllegalStateException.class, replica::readLocal);
+      assertEquals("fees", replica.group());
+      assertEquals(first.position(), replica.lastUpdate().orElseThrow());
     }
   }
 }
