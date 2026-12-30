@@ -2,6 +2,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
@@ -249,6 +250,55 @@ void Payments(const std::filesystem::path& path) {
   assert(reply.commit.position.index == proposal.index && proposal.index == 4);
   assert(reply.result == 3 && total == 6);
   assert(retry.Cancel() == Outcome::kApplied);
+}
+
+// A loses contact with B and C after saving Alice's proposal. B's
+// opening entry replaces it. The applied index alone would let A
+// report success for an appointment that never reached the book.
+void ReplacedWrite(const std::filesystem::path& path) {
+  const std::vector<std::string> voters{"a", "b", "c"};
+  auto unexpected = [](AppliedData) { assert(false); };
+  auto a = Peer::Create({"fees", "a", path / "a", unexpected}, voters, 0);
+  auto b = Peer::Create({"fees", "b", path / "b", unexpected}, voters, 0);
+  auto c = Peer::Create({"fees", "c", path / "c", unexpected}, voters, 0);
+
+  auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  for (int round = 0; round < 3; ++round) {
+    for (const auto& call : a.TakeRequests()) {
+      auto& target = call.destination == "b" ? b : c;
+      a.Complete(call.ticket, call.destination, target.Receive("a", call.data, now), now);
+    }
+  }
+
+  const auto payment = a.QueueWrite(a.GetStatus().term, "41", now + 10000);
+  const auto proposal = a.StartWrite(payment, now);
+  assert(proposal.index == 2 && a.GetStatus().applied == 1);
+  const auto lost = a.TakeRequests();
+  assert(lost.size() == 2);
+
+  // Keep A offline through B's election. Drop its share of the calls
+  // so B can try again after the next heartbeat.
+  now = std::max(b.GetStatus().deadline_ms, c.GetStatus().deadline_ms);
+  b.Tick(now);
+  for (int round = 0; round < 3; ++round) {
+    for (const auto& call : b.TakeRequests()) {
+      const auto reply = call.destination == "c" ? c.Receive("b", call.data, now) : std::string{};
+      b.Complete(call.ticket, call.destination, reply, now);
+    }
+  }
+  assert(b.GetStatus().leader_ready && b.GetStatus().term > proposal.term);
+
+  now = b.GetStatus().deadline_ms;
+  b.Tick(now);
+  for (const auto& call : b.TakeRequests()) {
+    auto& target = call.destination == "a" ? a : c;
+    b.Complete(call.ticket, call.destination, target.Receive("b", call.data, now), now);
+  }
+  assert(a.GetStatus().applied == proposal.index && a.GetStatus().term > proposal.term);
+  auto lookup = [](LogPosition) { return 3; };
+  Refuses<Peer::OutcomeUnknown>([&] { (void)a.CheckWrite(payment, lookup, now); });
+  assert(payment.Cancel() == Peer::Write::Outcome::kUnknown);
 }
 
 void Handoff(const std::filesystem::path& path) {
@@ -520,6 +570,7 @@ int main() {
   One(root / "one");
   Three(root / "three");
   Payments(root / "payments");
+  ReplacedWrite(root / "replaced");
   Handoff(root / "handoff");
   Retire(root / "resize");
   RemoveLeader(root / "remove", false);
