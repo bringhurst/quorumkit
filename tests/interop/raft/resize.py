@@ -44,7 +44,9 @@ def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
                 raise AssertionError("Added E with the old voter list")
 
 
-def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
+def main(
+    phase: str, local: str, log: str, keys: str, running: str, *last: str
+) -> None:
     edits: list[raft.Entry] = []
     leader = local == "a"
     term = None
@@ -59,6 +61,15 @@ def main(phase: str, local: str, log: str, keys: str, running: str) -> None:
         join_as_learner=not leader,
     ) as peer:
         peer.connect(keys, timeout_ms=500)
+        if reopen:
+            group, old_term, index = last
+            position = raft.LogPosition(int(old_term), int(index))
+            removed = raft.CommitPosition(group, position)
+            while not peer.has_applied(removed):
+                peer.step()
+
+            print("".join(edit.data.decode() for edit in edits), flush=True)
+
         if leader:
             while not peer.status.leader_ready:
                 peer.step()

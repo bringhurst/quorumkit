@@ -157,10 +157,14 @@ Once all five boards show Shirley, A removes E, D, C and B in that order.
 The joint entry at index 18 still needs B's vote. A can commit the final
 entry at 19 on its own. Which index should `CheckChange` return?
 
-Look for 19. To check that A can work alone, the test stops all five
-voters and reopens A's log in a different language. The [log check][records]
-looks for both voter lists on disk, the new leader's opening entry at 20
-and the next appointment, Gus, at 21.
+Look for 19. Stop all five voters. Hand A's log and the reply to a
+process written in another language. It reopens the log and [waits for
+application](../reference/reads.md#has-the-south-office-applied-alices-correction)
+through the group, term and index in the reply. The appointment book
+must still say `SteveShirley` before A adds Gus.
+
+The [log check][records] looks for both voter lists on disk, the new
+leader's opening entry at 20 and Gus at 21.
 
 ## Why keep the leader running?
 

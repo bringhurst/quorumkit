@@ -85,6 +85,33 @@ The Java replica runs this loop for `readWithQuorum`. Give it the time
 left on the request. If the north office is still cut off, it cannot
 answer before the deadline.
 
+## Has the south office applied Alice's correction?
+
+Alice has a reply from A with the group, term and index of her change
+from Dave to Steve. She walks over to B. She wants to know that B has
+processed her correction. B may already have applied Bob's next edit.
+It can answer this question without asking for votes.
+
+| Language | Wait for Alice's position on B |
+| --- | --- |
+| C | Drain each event. Call `quorumkit_raft_peer_check_applied` until it returns `QUORUMKIT_RAFT_PEER_OK`. Keep driving on `QUORUMKIT_RAFT_PEER_PENDING`. |
+| C++ | Step B while `b.HasApplied(commit)` is false. |
+| Java | Call `b.readAtLeast(commit, remaining)` with the time left on the request. |
+| Python | Step B while `b.has_applied(commit)` is false. |
+| Rust | Step B on `None`. `b.read_at_least(&commit)?` returns `Some(state)` when B catches up. |
+
+Read the state before the next event. Stop on error or at the caller's
+deadline. The index starts at one in each group. It counts every entry,
+including no-ops and voter changes. B checks the group and waits for
+local application through that index. It checks the term at the index
+while the entry is available. A snapshot keeps the term of its last
+entry and covers all earlier commits in the group.
+
+Use a position from a trusted reply after application. A proposal can
+still be overwritten. Give a replacement group a fresh name. See how a
+[new process reads through a voter change](../raft/processes.md#which-entry-removed-b)
+using the position from the previous process.
+
 ## Who can vote now?
 
 Start again with one voter, A. B joins as a learner. Can the operator

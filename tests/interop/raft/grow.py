@@ -21,9 +21,10 @@ async def view(leader: asyncio.subprocess.Process, expected: str) -> int:
 
 async def position(
     leader: asyncio.subprocess.Process, term: int, index: int
-) -> None:
+) -> str:
     line = await report("a", leader)
     assert line == f"registry {term} {index}", line
+    return line
 
 
 async def resize(root: Path, programs: dict[str, list[str]]) -> None:
@@ -53,10 +54,10 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
         growing.unlink()
 
         assert await view(a, "10 11 abcde") == term
-        await position(a, term, 13)
+        removed = await position(a, term, 13)
         for index, names in [(13, "abcd"), (15, "abc"), (17, "ab")]:
             assert await view(a, f"{index} {index} {names}") == term
-            await position(a, term, index + 2)
+            removed = await position(a, term, index + 2)
 
         assert await view(a, "19 19 a") == term
 
@@ -64,9 +65,12 @@ async def resize(root: Path, programs: dict[str, list[str]]) -> None:
     saved = {peer: check_store(root, peer, entries) for peer in PEERS}
     check_removals(saved)
 
-    # Hand A's log and key to the language that ran B. Only A can vote.
-    async with launch({"a": [*programs["b"], "reopen"]}, root) as voters:
+    # The language that ran B gets A's log, key and last reply. It must
+    # read through the removal before it can post the next appointment.
+    reopen = {"a": [*programs["b"], "reopen"]}
+    async with launch(reopen, root, *removed.split()) as voters:
         a = voters["a"]
+        assert await report("a", a) == "SteveShirley"
         later = await view(a, "19 20 a")
         assert later > term
         recovered = await report("a", a)
