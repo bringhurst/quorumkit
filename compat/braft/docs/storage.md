@@ -60,6 +60,23 @@ nest one store inside another. `FollowerOptions::storage_directories`
 selects the live paths. It locks them and `data_directory` if set. An
 empty snapshot path or shim `snapshot_uri` disables snapshots.
 
+## Why are the old segments still here?
+
+A has five entries in five files. It saves first index 4 in `log_meta`
+and loses power before removing files 1 through 3. The marker makes
+4 the first readable entry. The old files still take up disk space.
+
+On reopen the segment store takes the writer lock, checks the live log
+and syncs the open file and directory. It then removes each closed
+segment that ends before 4 and syncs the directory after each removal.
+A file holding entries 3 and 4 stays in place. Inspection during voter
+retirement leaves all the files alone.
+
+If cleanup fails, close the store and check the error. Keep `log_meta`
+and the remaining files together. A new open checks the live log again
+and finishes the cleanup. Never move the first index back to recover
+space.
+
 ## Bring your own store
 
 If you already have a store that can make these promises, the live
