@@ -116,6 +116,11 @@ void LiveReplica::Impl::Receive(RpcMethod method, const RpcPacket& packet, RpcRe
     return;
   }
 
+  if (appends && method == RpcMethod::kAppendEntries) {
+    ReceiveAppend(packet, std::move(reply));
+    return;
+  }
+
   RpcPacket response;
   if (method != RpcMethod::kInstallSnapshot) {
     const auto ec = driver->Receive(detail::LiveNow(), method, packet, response);

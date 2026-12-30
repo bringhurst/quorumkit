@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <future>
 #include <map>
 #include <mutex>
@@ -48,6 +49,7 @@ struct LiveRuntime::Impl {
   bool cli_enabled = false;
   std::vector<std::unique_ptr<detail::LiveWorker>> replicas;
   std::vector<std::unique_ptr<detail::LiveWorker>> downloads;
+  std::vector<std::unique_ptr<detail::LiveWorker>> appends;
   std::atomic<std::size_t> next{0};
 };
 
@@ -60,11 +62,11 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
     Completion done;
   };
 
-  Impl(LiveRuntime::Impl& runtime, detail::LiveWorker& worker, detail::LiveWorker& downloads, Options options,
-       Callbacks callbacks)
+  Impl(LiveRuntime::Impl& runtime, std::size_t slot, Options options, Callbacks callbacks)
       : endpoint(*runtime.endpoint),
-        worker(worker),
-        downloads(downloads),
+        worker(*runtime.replicas[slot % runtime.replicas.size()]),
+        downloads(*runtime.downloads[slot % runtime.downloads.size()]),
+        appends(runtime.appends.empty() ? nullptr : runtime.appends[slot % runtime.appends.size()].get()),
         authenticator(runtime.authenticator),
         resolve_peer(runtime.resolve_peer),
         outbound_family(runtime.outbound_family),
@@ -88,6 +90,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   };
 
   void Receive(RpcMethod method, const RpcPacket& packet, RpcReply reply);
+  void ReceiveAppend(const RpcPacket& packet, RpcReply reply);
+  void FinishAppend(const raft::AppendWrite::Completion& completion, RpcReply reply);
   void FinishDownload(Download result);
   void QueueReply(RequestToken token, std::error_code ec, RpcPacket reply, TimeMs sent = 0);
   void SendSnapshot(std::shared_ptr<brpc::Channel> channel, OutboundRequest request, std::shared_ptr<const void> slot);
@@ -114,6 +118,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   RpcEndpoint& endpoint;
   detail::LiveWorker& worker;
   detail::LiveWorker& downloads;
+  detail::LiveWorker* const appends;
   const std::shared_ptr<const brpc::Authenticator> authenticator;
   const LiveRuntime::ResolvePeer resolve_peer;
   const LiveRuntime::OutboundFamily outbound_family;
@@ -134,6 +139,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   std::vector<detail::File> directory_locks;
   std::unique_ptr<Driver> driver;
+  bool appending = false;
+  std::deque<Event> deferred;
   bool stop_pending = false;
   std::optional<VoterChange> voter_change;
   RpcEndpoint::Lease route;

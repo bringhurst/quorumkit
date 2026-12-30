@@ -62,6 +62,27 @@ voter's term and pre-vote round to see whether it started an election.
 A required write or apply failure stops the replica.
 [Reopen from disk](/docs/reference/storage) before serving again.
 
+## What happens when a follower waits for disk?
+
+`LiveRuntime::Options::append_workers` sets the number of storage
+threads for incoming `AppendEntries` calls. Zero runs saves on the
+replica worker. For example, set `replica_workers` to one and
+`append_workers` to two. The first two groups share a replica worker
+and each gets its own storage thread. Later groups use those threads
+in turn.
+
+A follower saves a new term before writing the suffix. It waits for
+both saves before applying entries or replying. A heartbeat in the same
+term can finish on the replica worker. During a save, that worker can
+serve another group. Requests for the busy voter still count toward
+its queue limits. Its timers, snapshots and shutdown wait in order.
+A failed save stops the voter. Reopen the log to see which bytes made
+it to disk.
+
+Custom stores must allow calls from either worker. The driver serializes
+those calls. Leader proposals and election votes still run on the
+replica worker.
+
 ## Can a voter keep applying during a save?
 
 File 1042 says Dave at index 1. The north office starts saving a

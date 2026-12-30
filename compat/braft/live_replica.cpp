@@ -22,8 +22,15 @@ std::error_code Canceled() { return std::make_error_code(std::errc::operation_ca
 // them. A new replica can take its route and worker after Join.
 void LiveReplica::Impl::Schedule(Event event, TimeMs due) {
   worker.Post(
-      [weak = weak_from_this(), event = std::move(event)] {
+      [weak = weak_from_this(), event = std::move(event)]() mutable {
         if (auto self = weak.lock()) {
+          // The disk has exclusive use of this replica's store. Leave
+          // each request charged to its queue until it actually starts.
+          if (self->appending) {
+            self->deferred.push_back(std::move(event));
+            return;
+          }
+
           event(*self);
         }
       },
@@ -48,7 +55,9 @@ bool LiveReplica::Impl::Enqueue(Event event, bool completion, std::size_t rpc_by
     }
 
     event(self);
-    self.AfterEvent();
+    if (!self.appending) {
+      self.AfterEvent();
+    }
   });
 
   ++queued;
@@ -394,12 +403,10 @@ std::unique_ptr<LiveReplica> LiveReplica::Open(std::shared_ptr<LiveRuntime> runt
 
   auto& shared = *runtime->impl_;
   const auto slot = shared.next.fetch_add(1, std::memory_order_relaxed);
-  auto& worker = *shared.replicas[slot % shared.replicas.size()];
-  auto& downloads = *shared.downloads[slot % shared.downloads.size()];
-  auto state = std::make_shared<Impl>(shared, worker, downloads, std::move(options), std::move(callbacks));
+  auto state = std::make_shared<Impl>(shared, slot, std::move(options), std::move(callbacks));
   auto result = std::make_shared<std::promise<std::error_code>>();
   auto opened = result->get_future();
-  worker.Post([state, result] { result->set_value(state->Open()); });
+  state->worker.Post([state, result] { result->set_value(state->Open()); });
   ec = opened.get();
   if (ec) {
     return {};

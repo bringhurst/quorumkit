@@ -101,6 +101,10 @@ std::shared_ptr<LiveRuntime> LiveRuntime::Start(Options options, std::error_code
     for (std::size_t i = 0; i < options.snapshot_workers; ++i) {
       impl->downloads.push_back(std::make_unique<detail::LiveWorker>());
     }
+
+    for (std::size_t i = 0; i < options.append_workers; ++i) {
+      impl->appends.push_back(std::make_unique<detail::LiveWorker>());
+    }
   } catch (const std::system_error& error) {
     ec = error.code();
     return {};
