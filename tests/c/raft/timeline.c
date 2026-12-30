@@ -100,6 +100,28 @@ static void NewHistory(void) {
   quorumkit_raft_timeline_close(clock);
 }
 
+static void CancelPacket(void) {
+  Clock* clock;
+  assert(quorumkit_raft_timeline_open(0, &clock) == QUORUMKIT_RAFT_SIM_OK);
+  const uint64_t fees = Join(clock, "fees");
+  const uint64_t copies = Join(clock, "copies");
+
+  // The first sends in both groups tie. Cancel only the payment. The
+  // next payment still uses the second delay in its own stream.
+  const uint64_t canceled = Send(clock, fees, "north", "south");
+  const uint64_t print = Send(clock, copies, "north", "south");
+  assert(quorumkit_raft_timeline_cancel(clock, canceled) == QUORUMKIT_RAFT_SIM_OK);
+  uint64_t count;
+  assert(quorumkit_raft_timeline_in_flight(clock, fees, &count) == QUORUMKIT_RAFT_SIM_OK && count == 0);
+  assert(quorumkit_raft_timeline_in_flight(clock, copies, &count) == QUORUMKIT_RAFT_SIM_OK && count == 1);
+
+  const uint64_t retry = Send(clock, fees, "north", "south");
+  Expect(clock, 1, retry, false);
+  Expect(clock, 10, print, false);
+  assert(quorumkit_raft_timeline_cancel(clock, print) == QUORUMKIT_RAFT_SIM_EMPTY);
+  quorumkit_raft_timeline_close(clock);
+}
+
 static void Replay(void) {
   // Replay the original Java packet clock with one packet in flight.
   // The next send starts at the previous packet's delivery time.
@@ -144,6 +166,7 @@ static void Limits(void) {
 int main(void) {
   SameNames();
   NewHistory();
+  CancelPacket();
   Replay();
   Limits();
   return 0;
