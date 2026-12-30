@@ -19,7 +19,7 @@ class Store {
   // quorum read and retirement. Return false if the view is too old.
   static bool Retire(const std::string& path, const std::string& local, const MembershipView& current);
 
-  std::unique_ptr<Storage> OpenLog();
+  std::unique_ptr<Storage> OpenLog(LogPosition cut);
   std::error_code Publish(std::string_view image);
   std::string Image() const;
 
@@ -29,6 +29,7 @@ class Store {
 
   braft::FollowerOptions options_;
   std::vector<braft::detail::File> locks_;
+  bool creating_ = false;
   MemoryDisk memory_;
   std::string format_;
   std::string image_;

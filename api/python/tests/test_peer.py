@@ -153,6 +153,14 @@ class TestPeer:
             assert image.read_bytes() == damaged
             assert tail.read_bytes() == saved + b"x"
 
+        # A missing image leaves a gap below the log's first entry.
+        # No amount of tail repair could recover the earlier fee.
+        image.unlink()
+        with pytest.raises(OSError, match="Cannot open"):
+            self.peer(restore=images.append).__enter__()
+        assert not images and not image.exists()
+        assert tail.read_bytes() == saved + b"x"
+
         image.write_bytes(original)
         with self.peer(restore=images.append) as recovered:
             assert images == [raft.Entry(cut, b"7")]
