@@ -162,26 +162,37 @@ std::error_code ReplicaState::InstallSnapshot(uint64_t id, const StagedInstall* 
   return reply(true);
 }
 
-std::error_code ReplicaState::CaptureAt(uint64_t applied, const CaptureSnapshot& capture) {
-  Status status;
-  if (auto ec = GetStatus(status)) {
-    return ec;
-  }
-
-  if (!ValidSnapshotIndex(applied) || applied <= options_.snapshot.index || applied > committed_ || !capture) {
+// A learner may have a newer configuration waiting in the log. Use the
+// voters at the last entry the application has seen.
+std::error_code ReplicaState::SnapshotAt(uint64_t applied, SnapshotMetadata& metadata) {
+  if (!ValidSnapshotIndex(applied) || applied <= options_.snapshot.index || applied > committed_) {
     return Invalid();
   }
 
   const auto offset = static_cast<std::size_t>(applied - options_.snapshot.index);
-  SnapshotMetadata metadata{.position = {.term = terms_.at(offset - 1), .index = applied}, .voters = {}};
+  metadata.position = {.term = terms_.at(offset - 1), .index = applied};
   uint64_t index;
   if (auto ec = ReadVotersThrough(applied, metadata.voters, index)) {
     failed_ = true;
     return ec;
   }
 
-  if (metadata.voters.peers.empty()) {
+  return metadata.voters.peers.empty() ? Invalid() : std::error_code{};
+}
+
+std::error_code ReplicaState::CaptureAt(uint64_t applied, const CaptureSnapshot& capture) {
+  Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  if (!capture) {
     return Invalid();
+  }
+
+  SnapshotMetadata metadata;
+  if (auto ec = SnapshotAt(applied, metadata)) {
+    return ec;
   }
 
   const auto publication = capture(metadata);
@@ -199,6 +210,7 @@ std::error_code ReplicaState::CaptureAt(uint64_t applied, const CaptureSnapshot&
     return error;
   }
 
+  const auto offset = static_cast<std::size_t>(applied - options_.snapshot.index);
   terms_.erase(terms_.begin(), terms_.begin() + offset);
   options_.snapshot = metadata.position;
   options_.snapshot_voters = std::move(metadata.voters);
