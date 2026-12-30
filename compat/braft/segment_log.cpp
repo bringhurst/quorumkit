@@ -209,7 +209,7 @@ std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t>
 namespace {
 
 std::error_code ScanSegment(int dir, std::size_t max_entry_bytes, Segment& segment) {
-  File file{openat(dir, segment.name.c_str(), kOpenFlags | (segment.closed_last ? O_RDONLY : O_RDWR))};
+  File file{openat(dir, segment.name.c_str(), kOpenFlags | O_RDONLY)};
   if (file.Get() < 0) {
     return SysError();
   }
@@ -295,6 +295,24 @@ std::error_code ScanLog(const std::filesystem::path& path, int directory, std::s
 }
 
 }  // namespace
+
+std::error_code detail::InspectLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
+                                   uint64_t& last) {
+  std::optional<int64_t> first;
+  std::vector<Segment> segments;
+  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments)) {
+    return ec;
+  }
+  if (!first) {
+    return Corruption();
+  }
+
+  // A crash can leave the old open segment in place after a snapshot
+  // moved the start of the log. Recovery would unlink that segment.
+  const auto cut = *first - 1;
+  last = static_cast<uint64_t>(segments.empty() ? cut : std::max(cut, segments.back().Last()));
+  return {};
+}
 
 struct SegmentLog::Impl {
   Impl(const std::filesystem::path& log_path, Options opts)

@@ -31,6 +31,11 @@ std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_byt
 std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t> closed_last,
                                    std::size_t max_entry_bytes, std::vector<RecordLocation>& records, off_t& bytes);
 
+// Read the last complete index without repairing a torn tail. The caller
+// holds the lock on directory, the open descriptor for path.
+[[nodiscard]] std::error_code InspectLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
+                                         uint64_t& last);
+
 }  // namespace quorumkit::braft::detail
 
 #endif
