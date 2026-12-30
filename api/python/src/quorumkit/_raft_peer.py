@@ -60,7 +60,7 @@ class Membership(ctypes.Structure):
     ]
 
 
-class Receipt(ctypes.Structure):
+class CommitPosition(ctypes.Structure):
     _fields_ = [("group", _name), ("position", Position)]
 
 
@@ -147,6 +147,7 @@ def library() -> ctypes.CDLL:
         ctypes.POINTER(Ticket),
     ]
     lib.quorumkit_raft_peer_check_read.argtypes = [_handle, Ticket]
+    lib.quorumkit_raft_peer_check_applied.argtypes = [_handle, CommitPosition]
     lib.quorumkit_raft_peer_read_membership.argtypes = (
         lib.quorumkit_raft_peer_begin_read.argtypes
     )
@@ -170,7 +171,7 @@ def library() -> ctypes.CDLL:
     lib.quorumkit_raft_peer_check_change.argtypes = [
         _handle,
         Ticket,
-        ctypes.POINTER(Receipt),
+        ctypes.POINTER(CommitPosition),
     ]
 
     lib.quorumkit_raft_peer_receive.argtypes = [

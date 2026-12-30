@@ -95,8 +95,12 @@ class VoterChange:
 
 
 @dataclass(frozen=True, slots=True)
-class VoterReceipt:
-    """The final voter entry applied by the leader."""
+class CommitPosition:
+    """Pair an applied command, snapshot or voter entry with its group.
+
+    The index starts at one and counts every log entry. Give each new
+    history a fresh group name so old positions cannot cross histories.
+    """
 
     group: str
     position: LogPosition
@@ -383,6 +387,31 @@ class Peer(Session):
                 _name(target),
             )
 
+    def has_applied(self, commit: CommitPosition) -> bool:
+        """Can this voter read through a known commit in its group?
+
+        Use a position from application or check_change. A proposal can
+        still be lost. Keep driving the voter on False. True includes the
+        entry and possibly later ones. This makes no quorum request.
+        """
+        with self._call():
+            if not isinstance(commit, CommitPosition) or not isinstance(
+                commit.position, LogPosition
+            ):
+                raise TypeError("Pass a CommitPosition")
+
+            position = native.Position(
+                uint64(commit.position.term), uint64(commit.position.index)
+            )
+            result = self._lib.quorumkit_raft_peer_check_applied(
+                self._handle,
+                native.CommitPosition(_name(commit.group), position),
+            )
+            if result == native.INVALID:
+                raise ValueError("Pass a committed position from this group")
+
+            return self._ready(result)
+
     def begin_read(self, term: int) -> QuorumRead:
         """Start a fresh round after the caller asks to read.
 
@@ -472,7 +501,7 @@ class Peer(Session):
         )
 
     def remove_voter(self, voter: str, expected: Membership) -> VoterChange:
-        """Keep the voter running until check_change returns a receipt."""
+        """Keep driving until check_change returns the final position."""
         return self._change(
             self._lib.quorumkit_raft_peer_remove_voter, voter, expected
         )
@@ -502,8 +531,8 @@ class Peer(Session):
             self._event(edit, guard, _name(peer), change)
             return VoterChange(change.instance, change.number)
 
-    def check_change(self, change: VoterChange) -> VoterReceipt | None:
-        """Save the receipt before starting another change.
+    def check_change(self, change: VoterChange) -> CommitPosition | None:
+        """Save the position before starting another change.
 
         Keep driving the peer on None. After a timeout or OutcomeUnknownError,
         read membership on the current leader before acting.
@@ -515,16 +544,16 @@ class Peer(Session):
             ticket = native.Ticket(
                 uint64(change._instance), uint64(change._number)
             )
-            receipt = native.Receipt()
+            commit = native.CommitPosition()
             result = self._lib.quorumkit_raft_peer_check_change(
-                self._handle, ticket, receipt
+                self._handle, ticket, commit
             )
             if not self._ready(result):
                 return None
 
-            position = receipt.position
-            return VoterReceipt(
-                receipt.group.decode(),
+            position = commit.position
+            return CommitPosition(
+                commit.group.decode(),
                 LogPosition(position.term, position.index),
             )
 
