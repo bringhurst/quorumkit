@@ -283,10 +283,17 @@ quorumkit_raft_peer_result quorumkit_raft_peer_step(quorumkit_raft_peer* peer, u
 // For a host transport, leave the voter disconnected and handle SEND.
 // Authenticate each sender against the roster before delivery. Take its
 // name from the connection. Borrow packets up to 68 MiB for this call.
+// On OK drain next and take the reply once before starting another event.
+quorumkit_raft_peer_result quorumkit_raft_peer_deliver(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
+                                                       quorumkit_raft_bytes request);
+
+// NEEDS_DRAIN until the last APPLY or RESTORE succeeds and the caller
+// asks for the next effect. Close on application failure. EMPTY means
+// no reply is waiting. On OK borrow the bytes until the next event or close.
+quorumkit_raft_peer_result quorumkit_raft_peer_take_reply(quorumkit_raft_peer* peer, quorumkit_raft_bytes* reply);
+
 // Complete each SEND once with the destination's reply or zero bytes on
 // failure or timeout. A late reply to a finished call has no effect.
-quorumkit_raft_peer_result quorumkit_raft_peer_receive(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
-                                                       quorumkit_raft_bytes request, quorumkit_raft_bytes* reply);
 quorumkit_raft_peer_result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
                                                         quorumkit_raft_ticket ticket, quorumkit_raft_bytes reply);
 

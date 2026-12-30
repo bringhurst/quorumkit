@@ -432,7 +432,8 @@ class Peer final {
   // carry up to 68 MiB. Invalid packets throw std::invalid_argument.
   [[nodiscard]] std::string Receive(const std::string& sender, std::string_view request, uint64_t now_ms = Now()) {
     quorumkit_raft_bytes reply;
-    Finish(quorumkit_raft_peer_receive(Handle(), now_ms, Name(sender), Borrow(request), &reply));
+    Finish(quorumkit_raft_peer_deliver(Handle(), now_ms, Name(sender), Borrow(request)));
+    Finish(quorumkit_raft_peer_take_reply(Handle(), &reply));
     return Copy(reply);
   }
 

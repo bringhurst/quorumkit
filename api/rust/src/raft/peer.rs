@@ -637,7 +637,8 @@ impl<M: StateMachine> Peer<M> {
         sender: &str,
         packet: &[u8],
     ) -> Result<Vec<u8>, PeerError> {
-        self.run(now, |handle, ms| handle.receive(ms, sender, packet))
+        self.run(now, |handle, ms| handle.deliver(ms, sender, packet))?;
+        self.with_handle(Handle::take_reply)
     }
 
     /// Pass the authenticated sender and reply for one outgoing request.

@@ -776,12 +776,16 @@ class Peer(Session):
     def receive(self, sender: str, packet: bytes) -> bytes:
         """Deliver a request from an authenticated sender and return the reply."""
         with self._call():
-            reply = Bytes()
             self._event(
-                self._lib.quorumkit_raft_peer_receive,
+                self._lib.quorumkit_raft_peer_deliver,
                 _name(sender),
                 Bytes.of(packet, native.MAX_PACKET),
-                reply,
+            )
+
+            # Only a complete drain releases the reply to the transport.
+            reply = Bytes()
+            self._ready(
+                self._lib.quorumkit_raft_peer_take_reply(self._handle, reply)
             )
             return reply.copy()
 

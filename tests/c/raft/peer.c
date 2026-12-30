@@ -310,22 +310,31 @@ static Call ToB(Peer* a, uint64_t now) {
   return (Call){b.ticket, copy, b.bytes.size};
 }
 
-static Bytes Deliver(Peer* b, uint64_t now, Call call) {
-  Bytes request = {call.data, call.size};
+static Bytes Reply(Peer* peer) {
   Bytes reply = {0};
-  const View before = Inspect(b);
-  assert(quorumkit_raft_peer_receive(b, now, "c", request, &reply) == QUORUMKIT_RAFT_PEER_INVALID);
-  assert(!reply.data && Inspect(b).term == before.term);
-  assert(quorumkit_raft_peer_receive(b, now, "a", request, &reply) == QUORUMKIT_RAFT_PEER_OK);
-  free(call.data);
+  assert(quorumkit_raft_peer_take_reply(peer, &reply) == QUORUMKIT_RAFT_PEER_OK);
   assert(reply.size);
+
+  Bytes duplicate = {0};
+  assert(quorumkit_raft_peer_take_reply(peer, &duplicate) == QUORUMKIT_RAFT_PEER_EMPTY);
+  assert(!duplicate.data && !duplicate.size);
   return reply;
+}
+
+static void Deliver(Peer* b, uint64_t now, Call call) {
+  Bytes request = {call.data, call.size};
+  const View before = Inspect(b);
+  assert(quorumkit_raft_peer_deliver(b, now, "c", request) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(Inspect(b).term == before.term);
+  assert(quorumkit_raft_peer_deliver(b, now, "a", request) == QUORUMKIT_RAFT_PEER_OK);
+  free(call.data);
 }
 
 static void Exchange(Peer* a, Peer* b, uint64_t now) {
   Call call = ToB(a, now);
-  Bytes reply = Deliver(b, now, call);
+  Deliver(b, now, call);
   Drained(b);
+  Bytes reply = Reply(b);
   assert(quorumkit_raft_peer_complete(a, now, "c", call.ticket, reply) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_complete(a, now, "b", call.ticket, reply) == QUORUMKIT_RAFT_PEER_OK);
 }
@@ -335,12 +344,14 @@ static void Three(void) {
   assert(Create("registry", "a", "a", voters, 3, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
   assert(Create("registry", "b", "b", voters, 3, 0, &b) == QUORUMKIT_RAFT_PEER_OK);
   Bytes none = {0};
-  assert(quorumkit_raft_peer_receive(b, 0, "a", empty, &none) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_deliver(b, 0, "a", empty) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_take_reply(b, &none) == QUORUMKIT_RAFT_PEER_EMPTY);
 
   uint64_t now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
   Call old = ToB(a, now);
-  Bytes late = Deliver(b, now, old);
+  Deliver(b, now, old);
+  Bytes late = Reply(b);
   quorumkit_raft_peer_close(a);
 
   assert(Reopen("registry", "a", "a", now, &a) == QUORUMKIT_RAFT_PEER_OK);
@@ -351,7 +362,8 @@ static void Three(void) {
   assert(quorumkit_raft_peer_complete(a, now, "b", old.ticket, late) == QUORUMKIT_RAFT_PEER_INVALID);
   Drained(a);
 
-  Bytes yes = Deliver(b, now, call);
+  Deliver(b, now, call);
+  Bytes yes = Reply(b);
   assert(quorumkit_raft_peer_complete(a, now, "b", call.ticket, yes) == QUORUMKIT_RAFT_PEER_OK);
   Exchange(a, b, now);
   Exchange(a, b, now);
@@ -369,8 +381,9 @@ static void Three(void) {
   assert(quorumkit_raft_peer_check_write(a, now, write, &result) == QUORUMKIT_RAFT_PEER_PENDING);
   assert(quorumkit_raft_peer_check_write(b, now, write, &result) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(!result.group);
-  Bytes ack = Deliver(b, now, payment);
+  Deliver(b, now, payment);
   Drained(b);
+  Bytes ack = Reply(b);
   assert(quorumkit_raft_peer_complete(a, now, "b", payment.ticket, ack) == QUORUMKIT_RAFT_PEER_OK);
   Effect applied = Take(a, QUORUMKIT_RAFT_APPLY);
   Drained(a);
@@ -392,10 +405,17 @@ static void Three(void) {
   now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
   call = ToB(a, now);
-  Bytes reply = Deliver(b, now, call);
+  Deliver(b, now, call);
+  // Taking APPLY begins the callback. Asking for the next effect is
+  // the first evidence that the application finished successfully.
+  assert(quorumkit_raft_peer_take_reply(b, &none) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   applied = Take(b, QUORUMKIT_RAFT_APPLY);
+  assert(quorumkit_raft_peer_take_reply(b, &none) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(!none.data && !none.size);
   assert(quorumkit_raft_peer_check_applied(b, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(b);
+  assert(quorumkit_raft_peer_tick(b, now) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  Bytes reply = Reply(b);
   assert(quorumkit_raft_peer_check_applied(b, edit) == QUORUMKIT_RAFT_PEER_OK);
   assert(applied.position.index == position.index && applied.position.term == position.term);
   assert(applied.bytes.size == sizeof(payload) && memcmp(applied.bytes.data, payload, sizeof(payload)) == 0);
@@ -412,11 +432,61 @@ static void Round(Peer* a, Peer* b, uint64_t now) {
   Drained(a);
   assert(strcmp(send.destination, "b") == 0);
 
-  Bytes reply;
-  assert(quorumkit_raft_peer_receive(b, now, "a", send.bytes, &reply) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_deliver(b, now, "a", send.bytes) == QUORUMKIT_RAFT_PEER_OK);
   Drained(b);
+  Bytes reply = Reply(b);
   assert(quorumkit_raft_peer_complete(a, now, "b", send.ticket, reply) == QUORUMKIT_RAFT_PEER_OK);
   Drained(a);
+}
+
+// Stop in RESTORE before returning the install reply. The new owner
+// must load the image again and cannot release the previous owner's reply.
+static void StopDuringRestore(void) {
+  Peer *a, *b;
+  assert(Create("snapshot", "a", "source", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  uint64_t now = Inspect(a).deadline_ms;
+  assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t term = Inspect(a).term;
+  Position edit;
+  assert(quorumkit_raft_peer_submit(a, now, term, command, &edit) == QUORUMKIT_RAFT_PEER_OK);
+  Take(a, QUORUMKIT_RAFT_APPLY);
+  Drained(a);
+  assert(quorumkit_raft_peer_snapshot(a, now, command) == QUORUMKIT_RAFT_PEER_OK);
+
+  const quorumkit_raft_peer_options learner = {"snapshot", "b",     "target", QUORUMKIT_RAFT_JOIN_AS_LEARNER,
+                                               {0},        "sign/1"};
+  assert(quorumkit_raft_peer_open(&learner, now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  Read read;
+  Membership current;
+  Change add;
+  assert(quorumkit_raft_peer_read_membership(a, now, term, &read) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_check_membership(a, read, &current) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_add_voter(a, now, &current, "b", &add) == QUORUMKIT_RAFT_PEER_OK);
+  Round(a, b, now);
+
+  now += 100;
+  assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  const Effect send = Take(a, QUORUMKIT_RAFT_SEND);
+  Drained(a);
+  assert(quorumkit_raft_peer_deliver(b, now, "a", send.bytes) == QUORUMKIT_RAFT_PEER_OK);
+  Bytes reply = {0};
+  assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(Take(b, QUORUMKIT_RAFT_RESTORE).position.index == edit.index);
+  assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(!reply.data && !reply.size);
+  Progress(b, "snapshot", (Position){0});
+  quorumkit_raft_peer_close(b);
+
+  assert(Reopen("snapshot", "b", "target", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Take(b, QUORUMKIT_RAFT_RESTORE).position.index == edit.index);
+  Drained(b);
+  Progress(b, "snapshot", edit);
+  assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_EMPTY);
+  assert(quorumkit_raft_peer_deliver(b, now, "a", send.bytes) == QUORUMKIT_RAFT_PEER_OK);
+  Drained(b);  // Already covered. Do not restore a third time.
+  assert(Reply(b).size);
+  quorumkit_raft_peer_close(b);
+  quorumkit_raft_peer_close(a);
 }
 
 // Bob asks to read after the heartbeat left. Its late reply says nothing
@@ -426,9 +496,9 @@ static void FreshRead(Peer* a, Peer* b, uint64_t* now, uint64_t term) {
   assert(quorumkit_raft_peer_tick(a, *now) == QUORUMKIT_RAFT_PEER_OK);
   Effect old = Take(a, QUORUMKIT_RAFT_SEND);
   Drained(a);
-  Bytes reply;
-  assert(quorumkit_raft_peer_receive(b, *now, "a", old.bytes, &reply) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_deliver(b, *now, "a", old.bytes) == QUORUMKIT_RAFT_PEER_OK);
   Drained(b);
+  Bytes reply = Reply(b);
 
   quorumkit_raft_quorum_read read;
   assert(quorumkit_raft_peer_begin_read(a, *now, term, &read) == QUORUMKIT_RAFT_PEER_OK);
@@ -645,8 +715,8 @@ static void Pass(Peer* from, const char* sender, Peer* to, uint64_t now) {
   const Effect send = Take(from, QUORUMKIT_RAFT_SEND);
   Drained(from);
 
-  Bytes reply;
-  assert(quorumkit_raft_peer_receive(to, now, sender, send.bytes, &reply) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_deliver(to, now, sender, send.bytes) == QUORUMKIT_RAFT_PEER_OK);
+  Bytes reply = Reply(to);
   assert(quorumkit_raft_peer_complete(from, now, send.destination, send.ticket, reply) == QUORUMKIT_RAFT_PEER_OK);
 }
 
@@ -687,8 +757,8 @@ static void Handoff(void) {
 
   // B starts its campaign. A must refuse new charges even before
   // it gets B's reply or learns about the higher term.
-  Bytes reply;
-  assert(quorumkit_raft_peer_receive(b, now, "a", handoff.bytes, &reply) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_deliver(b, now, "a", handoff.bytes) == QUORUMKIT_RAFT_PEER_OK);
+  Bytes reply = Reply(b);
   Position charge;
   assert(quorumkit_raft_peer_submit(a, now, term, command, &charge) == QUORUMKIT_RAFT_PEER_BUSY);
   assert(quorumkit_raft_peer_start_write(a, now, busy, &charge) == QUORUMKIT_RAFT_PEER_BUSY);
@@ -725,6 +795,7 @@ int main(void) {
   One();
   FailedSave();
   FailedReplay();
+  StopDuringRestore();
   Three();
   Resize();
   Handoff();

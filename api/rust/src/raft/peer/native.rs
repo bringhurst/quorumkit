@@ -343,21 +343,25 @@ impl Handle {
         check(unsafe { quorumkit_raft_peer_snapshot(self.0.as_ptr(), now, Bytes::borrow(state)) })
     }
 
-    pub fn receive(&mut self, now: u64, sender: &str, packet: &[u8]) -> Result<Vec<u8>, PeerError> {
+    pub fn deliver(&mut self, now: u64, sender: &str, packet: &[u8]) -> Result<(), PeerError> {
         let sender = name(sender)?;
-        let mut reply = Bytes::borrow(&[]);
 
-        // SAFETY: The sender and packet live through the call. The exclusive
-        // voter writes one reply view on success.
+        // SAFETY: Both input buffers live through the call. The voter
+        // keeps the reply private until the host finishes applying updates.
         check(unsafe {
-            quorumkit_raft_peer_receive(
+            quorumkit_raft_peer_deliver(
                 self.0.as_ptr(),
                 now,
                 sender.as_ptr(),
                 Bytes::borrow(packet),
-                &mut reply,
             )
-        })?;
+        })
+    }
+
+    pub fn take_reply(&mut self) -> Result<Vec<u8>, PeerError> {
+        let mut reply = Bytes::borrow(&[]);
+        // SAFETY: On success the exclusive voter initializes one local view.
+        check(unsafe { quorumkit_raft_peer_take_reply(self.0.as_ptr(), &mut reply) })?;
 
         // SAFETY: This handle owns the reply until the next event or close.
         Ok(unsafe { reply.view(&self.0) }.to_vec())
@@ -426,13 +430,13 @@ unsafe extern "C" {
     ) -> c_int;
     fn quorumkit_raft_peer_check_read(handle: *mut c_void, read: QuorumRead) -> c_int;
     fn quorumkit_raft_peer_snapshot(handle: *mut c_void, now: u64, state: Bytes) -> c_int;
-    fn quorumkit_raft_peer_receive(
+    fn quorumkit_raft_peer_deliver(
         handle: *mut c_void,
         now: u64,
         sender: *const c_char,
         packet: Bytes,
-        reply: *mut Bytes,
     ) -> c_int;
+    fn quorumkit_raft_peer_take_reply(handle: *mut c_void, reply: *mut Bytes) -> c_int;
     fn quorumkit_raft_peer_complete(
         handle: *mut c_void,
         now: u64,
