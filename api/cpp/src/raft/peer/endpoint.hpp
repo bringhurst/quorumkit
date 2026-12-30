@@ -63,7 +63,8 @@ class Endpoint final {
 
   ReplicaConfig config_;
   DriverOptions options_;
-  Store store_;
+  // Destroy the driver and its log before releasing the voter lease.
+  std::unique_ptr<Store> store_;
   std::vector<Update> updates_;
   std::optional<Candidate> candidate_;
   uint64_t sequence_ = 0;
