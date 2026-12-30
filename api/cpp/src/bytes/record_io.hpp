@@ -21,20 +21,28 @@ struct Writer {
       throw std::length_error("Record too large");
     }
 
-    for (int shift = 24; shift >= 0; shift -= 8) {
-      Byte(n >> shift);
-    }
+    Number<4>(n);
   }
 
-  void Long(uint64_t n) {
-    for (int shift = 56; shift >= 0; shift -= 8) {
-      Byte(n >> shift);
-    }
-  }
+  void Long(uint64_t n) { Number<8>(n); }
 
   void Bytes(std::string_view bytes) {
     Count(bytes.size());
     data.append(bytes);
+  }
+
+ private:
+  // Fill from the low byte up so the most significant byte comes first
+  // on every host. Grow the string once per field.
+  template <std::size_t Width>
+  void Number(uint64_t n) {
+    char field[Width];
+    for (std::size_t i = Width; i > 0; --i) {
+      field[i - 1] = static_cast<char>(n & 0xff);
+      n >>= 8;
+    }
+
+    data.append(field, Width);
   }
 };
 

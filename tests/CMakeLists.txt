@@ -6,6 +6,12 @@ add_subdirectory(../api/cpp quorumkit-native)
 add_subdirectory(support)
 find_package(Threads REQUIRED)
 
+add_executable(record_io cpp/record_io.cpp)
+target_compile_features(record_io PRIVATE cxx_std_20)
+target_compile_options(record_io PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(record_io PRIVATE quorumkit_record_io)
+add_test(NAME record_io COMMAND record_io)
+
 add_subdirectory(../tools tools)
 add_test(NAME check_log COMMAND "${CMAKE_COMMAND}"
   "-DCHECKER=$<TARGET_FILE:quorumkit-check-log>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_log.cmake")
