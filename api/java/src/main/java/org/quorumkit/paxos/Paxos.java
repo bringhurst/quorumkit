@@ -22,8 +22,11 @@ public record Paxos(
   /// Maximum encoded size of the application state and all its receipts in bytes.
   public static final int MAX_STATE_BYTES = 8 * 1024 * 1024;
 
+  /// Maximum number of open slots above a checkpoint, including read markers.
+  public static final int MAX_SLOTS = 65536;
+
   // See the disk and packet sizes in quorumkit/paxos/driver.hpp.
-  static final int MAX_PACKET_BYTES = 59 + 255 + 65536 * (21 + MAX_COMMAND_BYTES);
+  static final int MAX_PACKET_BYTES = 59 + 255 + MAX_SLOTS * (21 + MAX_COMMAND_BYTES);
   static final int MAX_GENERATION_BYTES =
       MAX_PACKET_BYTES + 3 + 4 + 255 + 8 + 8 + 4 + MAX_STATE_BYTES + 4 + 8;
 

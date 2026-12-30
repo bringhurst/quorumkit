@@ -168,6 +168,26 @@ one save share the result. A timeout can leave a save in progress.
 A failed disk operation stops the owner. Keep the directory and reopen
 it to find the last publication that survived.
 
+### How much room should A keep?
+
+By default each open starts with manual saves. To ask a managed peer to
+save as its window fills, call `client.checkpointWhenRemaining(1024)`.
+That leaves 1,024 slots for work in flight. Choose the reserve from the
+peak rate of commands and read markers, the worst time to save and retry,
+and the work that can arrive before the next check. At 200 slots per
+second, four seconds cost 800 slots. Another 100 queued requests bring
+the estimate to 900 slots.
+
+The leader counts every issued slot. A follower uses the end of its
+own delivered prefix. Enable the policy on each voter that needs it.
+A hole can prevent a cut. A codec can refuse to encode the book. In
+either case the leader protects the reserve by refusing new calls. Let
+the missing decisions arrive. After an encoding error, check the failure
+in `progress()` and retry the save manually. A stalled disk can still
+stop progress on that peer.
+
+### What does Bob get on a retry?
+
 Try a [one-voter C++ driver](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/paxos/fees.cpp)
 with the [installed SDK](../how-to/package.md). From the repository root:
 

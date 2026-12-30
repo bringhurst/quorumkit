@@ -419,6 +419,12 @@ public final class Replica<S, C, R> implements AutoCloseable {
     }
   }
 
+  // An encoder can refuse before the native call. A failure after admission
+  // closes the journal and requires recovery, even with the same exception type.
+  boolean stopped() {
+    return closed;
+  }
+
   private void stop() {
     closed = true;
     release(handle, lease);

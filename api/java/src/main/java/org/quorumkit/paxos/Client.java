@@ -60,6 +60,19 @@ public final class Client<S, C, R> implements AutoCloseable {
     return service.progress();
   }
 
+  /// Enable automatic checkpoints on this open peer. The owner saves when this many slots remain,
+  /// counting commands and read markers. By default only a manual request starts a save. If a gap
+  /// or a failed encoder prevents a cut, new calls get a
+  /// [java.util.concurrent.RejectedExecutionException]. Retry a failed encoding with
+  /// [#saveCheckpoint] after correcting the cause. A disk failure stops the owner.
+  ///
+  /// @param slots reserve for work already in flight, from 1 to 65535
+  /// @throws IllegalArgumentException if the reserve leaves no room for a command
+  /// @throws IllegalStateException if checkpoints are disabled or the client is closed
+  public void checkpointWhenRemaining(int slots) {
+    service.configure(new CheckpointPolicy(slots));
+  }
+
   /// Save the local application through the last consecutive decision. A save consumes no slot. The
   /// owner finishes a pending read before dropping its marker. Callers that overlap one save share
   /// its result. Stopping the wait cannot undo a publication.

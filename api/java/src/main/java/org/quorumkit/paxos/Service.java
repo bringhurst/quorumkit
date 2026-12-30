@@ -70,6 +70,7 @@ final class Service<S, R> {
   private final Inbox inbox;
   private @Nullable Call<S, R> pending;
   private @Nullable Save save;
+  private @Nullable CheckpointPolicy policy;
   private volatile Optional<Status> status = Optional.empty();
   private Optional<String> saveFailure = Optional.empty();
   private boolean closed;
@@ -147,6 +148,15 @@ final class Service<S, R> {
     return inbox.status();
   }
 
+  synchronized void configure(CheckpointPolicy next) {
+    if (closed || group.checkpointFormat().isEmpty()) {
+      throw new IllegalStateException("Open a checkpoint group first");
+    }
+
+    policy = next;
+    notifyAll();
+  }
+
   synchronized Client.Progress progress() {
     var request = save;
     return new Client.Progress(
@@ -211,6 +221,14 @@ final class Service<S, R> {
   private synchronized @Nullable Turn<S, R> next() throws InterruptedException {
     while (!closed) {
       var call = pending;
+      var active = policy;
+      if (save == null
+          && active != null
+          && saveFailure.isEmpty()
+          && active.due(status.orElseThrow())) {
+        save = new Save();
+      }
+
       var request = save;
       // A checkpoint through a live marker would erase the evidence for the read.
       // Keep pumping its retries and replies until it finishes or the caller leaves.
@@ -286,10 +304,17 @@ final class Service<S, R> {
         request.result.complete(new Client.Checkpoint(cut, cut > previous));
       }
     } catch (IOException | RuntimeException | Error failure) {
+      var message = failure.toString();
       synchronized (this) {
         save = null;
-        saveFailure = Optional.of(failure.toString());
+        saveFailure = Optional.of(message);
         request.result.completeExceptionally(failure);
+      }
+
+      // A bad encoding needs attention. Keep serving incoming votes and allow
+      // a manual retry. Never keep running on a failed journal.
+      if (failure instanceof RuntimeException && !replica.stopped()) {
+        return;
       }
       throw failure;
     }
@@ -480,6 +505,19 @@ final class Service<S, R> {
     }
     if (call.deadline - System.nanoTime() <= 0) {
       fail(call, new TimeoutException("Paxos deadline passed during prepare"));
+      return false;
+    }
+
+    var active = policy;
+    var current = status.orElseThrow();
+    if (active != null && active.low(current)) {
+      if (active.due(current) && saveFailure.isEmpty()) {
+        // Takeover spent the reserve. Let the owner save the recovered
+        // prefix before it tries to assign this caller a slot.
+        call.started = false;
+      } else {
+        fail(call, new RejectedExecutionException("Paxos needs a checkpoint before the next slot"));
+      }
       return false;
     }
 
