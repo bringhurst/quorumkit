@@ -269,7 +269,7 @@ if(TEST_BPCON OR TARGET QuorumKit::BPConC)
   endforeach()
 endif()
 
-foreach(name driver driver_guard driver_reads driver_replication driver_snapshot driver_storage)
+foreach(name driver driver_batch driver_guard driver_reads driver_replication driver_snapshot driver_storage)
   add_executable(installed_${name} ../cpp/raft/${name}_smoke.cpp)
   target_link_libraries(installed_${name} PRIVATE QuorumKit::Raft quorumkit_test_support)
   add_test(NAME installed_${name} COMMAND installed_${name})
