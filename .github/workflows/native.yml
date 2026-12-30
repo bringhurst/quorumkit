@@ -42,8 +42,6 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
-      - name: Prove a client rule and run placement in another Lake project
-        run: ./tests/install/lean.sh
       - name: Check storage histories
         run: uv run --locked pytest tests/simulation/storage
       - name: Measure SWIM delays and replay the schedules
@@ -68,6 +66,8 @@ jobs:
           cmake -S tests/install -B consumer-build -DCMAKE_PREFIX_PATH="$prefix" -DTEST_BPCON=ON -DTEST_SWIM=ON
           cmake --build consumer-build --parallel
           ctest --test-dir consumer-build --output-on-failure
+      - name: Run the README examples and replay the saved histories outside the checkout
+        run: ./tests/install/start.sh "$RUNNER_TEMP/quorumkit-installed"
       - name: Build and run the C and C++ simulators without Python
         run: |
           docker run --rm -v "$RUNNER_TEMP/quorumkit-installed:/sdk:ro" -v "$PWD/tests:/tests:ro" \

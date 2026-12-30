@@ -4,9 +4,9 @@ sidebar_label: Package the SDK
 
 # Does the SDK work on somebody else's computer?
 
-The north office can correct Dave's file on the machine that built the
-SDK. The south office gets a copy in the post. Did we pack everything
-Bob needs to run the same program?
+Alice has corrected file 1042 on the machine that built the SDK.
+Dave inspected the goose. Steve is the goose. Bob gets a copy of the
+SDK at the south office. Can he run the same program there?
 
 Try Bob's end of the handoff before shipping a release. We'll move the
 archive away from the build tree and build a client using only what we
@@ -58,13 +58,36 @@ Look at the `QuorumKit_DIR` line. If it points anywhere outside
 `-DTEST_BRAFT_NODE=ON -DTEST_BRAFT_RPC=ON` and include brpc and protobuf
 prefixes in `CMAKE_PREFIX_PATH`.
 
-[Compare two readings](../storage/readings.md) with the installed command
-or any of the five SDKs. Try a compacted log with its prefix missing.
-
 For BPCon, point `OPENSSL_ROOT_DIR` at the same OpenSSL installation
 for the SDK and the client. One check turns off the provider and expects
 the verifier to stop. If the process loads two copies of `libcrypto`,
 changing the provider in one copy can leave the other running.
+
+## Can Bob run the examples?
+
+From the checkout root, use Git, Elan, a C++20 compiler, CMake and
+[uv](https://docs.astral.sh/uv/getting-started/installation/). If the
+clone is shallow, run `git fetch --unshallow` first so Lake can fetch
+the release commit. Keep the `package` directory from the previous step.
+
+```sh
+./tests/install/start.sh "$package/relocated"
+```
+
+The [package check](https://github.com/bringhurst/quorumkit/blob/master/tests/install/start.sh)
+copies the example projects into an empty directory. Bob gets `Dave`
+back when he [corrects the file](../tutorials/first-replica.md). He can
+[check two replies](../storage/receipts.md) with only the fee recording
+and a Python reader. A new Lake project pins the checkout commit and
+[compares three placement rules](../storage/stores.md).
+
+Both the C++ and Lean programs [walk five maps](../storage/ring.md#check-a-lookup-in-an-existing-index).
+The installed [sharding API](../storage/sharding.md) routes file 1042 to
+group 7 after a cache miss. Each history example exits before the installed
+checker opens its recording. Check the [lost reply](../storage/lost-reply.md),
+the [election](../storage/election.md) and the [early acknowledgment](../raft/acknowledge.md).
+The last two include a conflict at offset 1. [Compare the readings](../storage/readings.md)
+with the command or any of the five SDKs.
 
 With `QUORUMKIT_BUILD_RAFT_PEER=ON` and [TLS](./build-and-test.md#connect-two-peers-over-tls) enabled,
 `installed_peer_c` and `installed_peer_cpp` each start three processes.
