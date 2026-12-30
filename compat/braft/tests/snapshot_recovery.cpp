@@ -1149,6 +1149,102 @@ void ReuseUnchangedFiles() {
   std::filesystem::remove_all(root);
 }
 
+// The peer byte API stops at 64 MiB. The file service can still carry
+// the correction in the next chunk. Keep two readers on the same image
+// while the front desk publishes another one and prunes old files.
+void StreamLargeSnapshot() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-stream.XXXXXX").string();
+  assert(mkdtemp(pattern.data()) != nullptr);
+  const std::filesystem::path root = pattern;
+  const auto source = root / "source";
+  const auto receiver = root / "receiver";
+  std::filesystem::create_directory(source);
+  std::filesystem::create_directory(receiver);
+
+  constexpr std::size_t chunk = 1024 * 1024;
+  constexpr std::size_t blocks = 64;
+  std::error_code ec;
+  const auto publish = [&](int64_t index) {
+    auto stage = compat::StagedSnapshot::CaptureLocal(
+        source, {.index = index, .term = 1, .peers = {"127.0.0.1:5000:0"}},
+        [&](const auto& directory, auto& files) {
+          std::ofstream state(directory / "registry", std::ios::binary);
+          if (index == 1) {
+            for (std::size_t i = 0; i < blocks; ++i) {
+              state.seekp(i * chunk).put(static_cast<char>(i + 1));
+            }
+
+            state.seekp(blocks * chunk) << "Steve";
+          } else {
+            state << "Shirley";
+          }
+
+          state.close();
+          assert(state);
+          files = {{.name = "registry", .user_meta = {}, .source = {}, .checksum = {}}};
+          return std::error_code{};
+        },
+        ec);
+    assert(stage && !ec && !stage->Publish());
+    return stage->Directory();
+  };
+
+  const auto original = publish(1);
+  auto north = compat::SnapshotFiles::Open(original, {.reader_id = 1}, ec);
+  assert(north && !ec);
+  auto south = compat::SnapshotFiles::Open(original, {.reader_id = 2}, ec);
+  assert(south && !ec);
+  const auto current = publish(2);
+  assert(!compat::PruneSnapshots(source, 2));
+
+  // Lose the connection after one chunk. Discard the partial download
+  // and the first reader. The second reader still needs the old file.
+  const compat::SnapshotDownloadOptions options{.chunk_bytes = chunk, .max_snapshot_bytes = blocks * chunk + 5};
+  unsigned calls = 0;
+  auto stage = compat::StagedSnapshot::Download(
+      receiver, 1, options,
+      [&](const auto& request, auto& reply) {
+        if (++calls == 3) {
+          return std::make_error_code(std::errc::connection_reset);
+        }
+
+        return north->GetFile(request, reply);
+      },
+      ec);
+  assert(!stage && ec == std::errc::connection_reset && std::filesystem::is_empty(receiver));
+  north.reset();
+  assert(!compat::PruneSnapshots(source, 2) && std::filesystem::exists(original));
+
+  calls = 0;
+  stage = compat::StagedSnapshot::Download(
+      receiver, 2, options,
+      [&](const auto& request, auto& reply) {
+        ++calls;
+        return south->GetFile(request, reply);
+      },
+      ec);
+  assert(stage && !ec && calls == 1 + blocks + 1 && stage->Manifest().index == 1);
+  assert(!stage->Publish());
+  south.reset();
+  assert(!compat::PruneSnapshots(source, 2));
+  assert(!std::filesystem::exists(original) && std::filesystem::exists(current));
+
+  // Verify the whole copy using one block of memory, including the five
+  // bytes beyond the byte API limit and the exact end of the file.
+  std::ifstream input(stage->Directory() / "registry", std::ios::binary);
+  std::string bytes(chunk, '\0');
+  for (std::size_t i = 0; i < blocks; ++i) {
+    input.read(bytes.data(), bytes.size());
+    assert(input && bytes.front() == static_cast<char>(i + 1));
+    assert(bytes.find_first_not_of('\0', 1) == std::string::npos);
+  }
+
+  input.read(bytes.data(), 5);
+  assert(input && bytes.substr(0, 5) == "Steve" && input.peek() == std::char_traits<char>::eof());
+  input.close();
+  std::filesystem::remove_all(root);
+}
+
 void PruneOnlySupersededSnapshots() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-prune.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -1220,5 +1316,6 @@ int main() {
   RecoverPublishedSnapshot(false);
   RemoveOnlyAbandonedSnapshots();
   ReuseUnchangedFiles();
+  StreamLargeSnapshot();
   PruneOnlySupersededSnapshots();
 }
