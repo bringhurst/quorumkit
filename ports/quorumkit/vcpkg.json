@@ -20,7 +20,8 @@
     "braft": {
       "description": "Build the braft codecs, storage, packet driver and live Raft voter",
       "dependencies": [
-        "protobuf"
+        "protobuf",
+        "zlib"
       ]
     },
     "braft-node": {

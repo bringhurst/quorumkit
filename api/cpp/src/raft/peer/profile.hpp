@@ -20,7 +20,8 @@ inline constexpr std::size_t kVoters = 512;
 inline constexpr std::size_t kNameField = 4 + kName;
 inline constexpr std::size_t kRoster = 4 + kVoters * kNameField;
 inline constexpr std::size_t kIdentity = 2 * kNameField + kRoster;
-inline constexpr std::size_t kImage = 16 + 2 * kRoster + 4 + kSnapshotState;
+// Magic, version, group, format, position, lists, state and CRC-32.
+inline constexpr std::size_t kImage = 5 + 2 * kNameField + 16 + 2 * kRoster + 4 + kSnapshotState + 4;
 inline constexpr std::size_t kInstallHeader = 1 + 3 * kNameField + 8;
 static_assert(kInstallHeader + kImage <= kPacket);
 
