@@ -91,9 +91,7 @@ quorumkit_raft_peer_result Membership::CheckRead(const Driver& driver, uint64_t 
   return QUORUMKIT_RAFT_PEER_OK;
 }
 
-std::error_code Membership::Change(Driver& driver, TimeMs now, const quorumkit_raft_membership& expected, Edit edit,
-                                   const char* name) {
-  MembershipView guard;
+std::error_code CopyGuard(const quorumkit_raft_membership& expected, MembershipView& guard) {
   if (!Name(expected.group) || !expected.term || !expected.applied || expected.configuration_index > expected.applied ||
       !CopyVoters(expected.voters, guard.voters.peers)) {
     return std::make_error_code(std::errc::invalid_argument);
@@ -106,6 +104,15 @@ std::error_code Membership::Change(Driver& driver, TimeMs now, const quorumkit_r
   guard.term = expected.term;
   guard.applied = expected.applied;
   guard.configuration_index = expected.configuration_index;
+  return {};
+}
+
+std::error_code Membership::Change(Driver& driver, TimeMs now, const quorumkit_raft_membership& expected, Edit edit,
+                                   const char* name) {
+  MembershipView guard;
+  if (auto ec = CopyGuard(expected, guard)) {
+    return ec;
+  }
 
   auto target = guard.voters.peers;
   const auto found = std::ranges::find(target, name);
