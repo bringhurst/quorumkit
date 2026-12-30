@@ -1,6 +1,7 @@
 import QuorumKit.SegmentedLog.History.Append
 import QuorumKit.SegmentedLog.History.Retention
 import QuorumKit.SegmentedLog.Reclamation
+import QuorumKit.Specification.Replicas
 
 /-!
 # What can a consumer still read after deletion?
@@ -101,6 +102,24 @@ theorem erased (step : s.erase r target = some t) :
     have other : id ≠ target.copy := fun same => outside (same ▸ member)
     obtain ⟨survivor, hit, data⟩ := backing (covered id member)
     exact ⟨survivor, by simpa [inspect, put, other] using hit, data⟩
+
+/-- For a live segment, count readable copies *after* the unlink. The
+host checks the placement of the surviving directory before it erases
+the retired file. Two disk IDs can name disks on one machine. -/
+theorem erased_live (step : s.erase r target = some t) (live : r.state.book.first.number ≤ segment.number)
+    {host : Nat → Nat} (spread : (s.directory.copies.map host).Nodup) :
+    Specification.Replicas segment.copies.length s.directory.copies id host
+      (fun disk records => ∃ file, t.inspect disk = some file ∧ file.image.saved = records)
+      s.directory.records := by
+  obtain ⟨_, _, _, _, _, same, permission⟩ := erased step
+  have enough := permission.resolve_left (fun expired => Nat.not_lt_of_ge live expired.1)
+
+  -- The unlink only removes the retired file. The directory still
+  -- identifies the same seal and the same disks that must answer.
+  unfold Enough at enough
+  rw [same] at enough
+  obtain ⟨count, distinct, saved⟩ := enough
+  exact ⟨count, by simpa using distinct, spread, saved⟩
 
 end QuorumKit.SegmentedLog.Retention.Copies
 
