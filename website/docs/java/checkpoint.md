@@ -153,6 +153,45 @@ repeats a missing page request on the same ballot. If that retry also
 times out, a new ballot can find another copy. [Try losing the page][timer]
 once and then losing every copy in the first ballot.
 
+## Can a full till still save a checkpoint?
+
+Yes. On a [managed cashier](./cashiers.md), call
+`client.saveCheckpoint(Duration.ofSeconds(5))`. The owner finishes any
+read that still needs its marker or waits for that caller to leave. It
+then saves through the last consecutive decision. The save uses no
+slot. Calling it again with nothing new to save returns the same `cut()`
+with `advanced()` false. A full-log group refuses the call.
+
+Call `client.progress()` to see the last completed event, the checkpoint
+size in bytes and how many callers are waiting. Callers that overlap
+one save share the result. A timeout can leave a save in progress.
+A failed disk operation stops the owner. Keep the directory and reopen
+it to find the last publication that survived.
+
+Try a [one-voter C++ driver](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/paxos/fees.cpp)
+with the [installed SDK](../how-to/package.md). From the repository root:
+
+```sh
+cmake -S api/cpp/examples/paxos -B build/fees -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
+cmake --build build/fees --target fees
+./build/fees/fees
+```
+
+Bob pays 7 under request 41 and loses the reply. The driver saves a
+checkpoint. Bob pays 2 under request 42. A second driver opens the
+same memory journal and prepares a new ballot. Can Bob still recover
+his first answer?
+
+```text
+Cut 1, slots left 65535 -> 65536
+Request 41: 7, total 9
+```
+
+The first charge lives in the checkpoint. The next vote brings back
+the second charge. The book stores one byte each for the request number,
+amount and original total. It rejects another amount under request 41.
+All data disappears when the process exits.
+
 ## Can C use a late page if the checksum matches?
 
 B promises C a copy through slot 1. A read marker in slot 2 leaves

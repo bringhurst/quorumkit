@@ -157,6 +157,11 @@ foreach(name catch_up compact grid limits read rollback)
   add_test(NAME installed_paxos_${name} COMMAND installed_paxos_${name})
 endforeach()
 
+add_executable(installed_fees ../../api/cpp/examples/paxos/fees.cpp)
+target_link_libraries(installed_fees PRIVATE QuorumKit::Paxos)
+add_test(NAME installed_fees COMMAND installed_fees)
+set_tests_properties(installed_fees PROPERTIES PASS_REGULAR_EXPRESSION "Cut 1, slots left 65535 -> 65536[\r\n]+Request 41: 7, total 9")
+
 add_executable(installed_takeover ../../api/cpp/examples/paxos/takeover.cpp)
 target_link_libraries(installed_takeover PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_takeover COMMAND installed_takeover)
@@ -170,7 +175,7 @@ set(installed_tests vote correction_c correction_cpp installed_c
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
-    installed_paxos_rollback installed_takeover installed_core
+    installed_paxos_rollback installed_takeover installed_fees installed_core
     installed_abd_simulation installed_abd_simulation_cpp installed_raft_simulation installed_raft_simulation_cpp
     installed_raft_timeline)
 
