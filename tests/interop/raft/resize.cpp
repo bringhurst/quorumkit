@@ -77,7 +77,7 @@ void Change(Peer& peer, uint64_t term, Edit edit, std::string_view names) {
 
 int main(int argc, char** argv) {
   const bool reopen = argc > 1 && std::string_view(argv[1]) == "reopen";
-  assert(argc == (reopen ? 9 : 6));
+  assert(argc == (reopen ? 10 : 6));
   const bool leader = std::string_view(argv[2]) == "a";
 
   std::string edits;
@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
 
     term = peer.GetStatus().term;
     if (reopen) {
-      Membership(peer, term);
+      Peer::Retire("b", argv[9], Membership(peer, term));
       (void)peer.Propose(term, "Gus");
     } else {
       (void)peer.Propose(term, "Steve");
