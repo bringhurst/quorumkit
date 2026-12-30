@@ -182,6 +182,103 @@ void Measure(benchmark::State& state, Call call) {
   }
 }
 
+// A has saved a write when B asks for the latest name. A loses power
+// before either neighbor gets the write. B must copy the name to C.
+// Count every outgoing packet, including the ones we drop.
+struct Traffic {
+  size_t packets = 0;
+  size_t bytes = 0;
+
+  std::string Send(Step step, Peer target) {
+    std::string message;
+    for (auto& packet : step.outgoing) {
+      ++packets;
+      bytes += packet.bytes.size();
+      if (packet.to == target) {
+        message = std::move(packet.bytes);
+      }
+    }
+
+    if (message.empty()) {
+      throw std::logic_error("Missing register packet");
+    }
+    return message;
+  }
+};
+
+void CheckRead(const Step& step, uint64_t sequence, const std::string& value) {
+  const auto& read = std::get<ReadResult>(step.completed.value());
+  if (read.request != Request{1, sequence} || read.tag != Tag{1, 0} || read.value != value || !step.outgoing.empty()) {
+    throw std::logic_error("Wrong value after write-back");
+  }
+}
+
+void AbdRecover(benchmark::State& state) {
+  const Options a{"sign", 0, 3, 0, "Gale"};
+  const Options b{"sign", 1, 3, 0, "Gale"};
+  const Options c{"sign", 2, 3, 0, "Gale"};
+  const std::string value(state.range(0), '\0');
+  Traffic traffic;
+  size_t saves = 0;
+  size_t saved = 0;
+
+  for (auto _ : state) {
+    Disk first, second, third;
+    traffic = {};
+    auto carol = Register::Create(c, third);
+    {
+      auto bob = Register::Create(b, second);
+      const auto query = traffic.Send(bob.BeginRead(), 0);
+      std::string report;
+      {
+        auto alice = Register::Create(a, first);
+        auto write = alice.BeginWrite(value);
+        if (write.started != Request{0, 1} || write.completed) {
+          throw std::logic_error("Write finished without a majority");
+        }
+        traffic.Send(std::move(write), 1);
+        report = traffic.Send(alice.Receive(1, query), 1);
+      }
+
+      // C saves the copy and loses its acknowledgment. A retry must
+      // use the same request number and leave C's generation alone.
+      const auto copy = traffic.Send(bob.Receive(0, report), 2);
+      traffic.Send(carol.Receive(1, copy), 1);
+      const auto retry = traffic.Send(bob.Retry(), 2);
+      if (retry != copy || third.saves != 2) {
+        throw std::logic_error("Lost the first copy");
+      }
+
+      const auto ack = traffic.Send(carol.Receive(1, retry), 1);
+      CheckRead(bob.Receive(2, ack), 1, value);
+    }
+
+    // B has to spend a new request number on the second read. C can
+    // answer its query and acknowledge the write-back without a save.
+    auto bob = Register::Reopen(b, second);
+    const auto query = traffic.Send(bob.BeginRead(), 2);
+    const auto report = traffic.Send(carol.Receive(1, query), 1);
+    const auto copy = traffic.Send(bob.Receive(2, report), 2);
+    const auto ack = traffic.Send(carol.Receive(1, copy), 1);
+    CheckRead(bob.Receive(2, ack), 2, value);
+
+    saves = first.saves + second.saves + third.saves;
+    saved = first.bytes + second.bytes + third.bytes;
+
+    // Ten packets and four images carry the new name. The remaining
+    // bytes include all three initial images and the first read's save.
+    if (first.saves != 2 || second.saves != 4 || third.saves != 2 || traffic.packets != 17 ||
+        traffic.bytes != 1554 + 10 * value.size() || saved != 920 + 4 * value.size()) {
+      throw std::logic_error("Unexpected work during register recovery");
+    }
+  }
+
+  state.counters["packets"] = traffic.packets;
+  state.counters["wire_bytes"] = traffic.bytes;
+  state.counters["saves"] = saves;
+  state.counters["disk_bytes"] = saved;
+}
+
 void AbdRead(benchmark::State& state) { Measure(state, Call::kRead); }
 void AbdSingleWrite(benchmark::State& state) { Measure(state, Call::kSingleWrite); }
 void AbdWrite(benchmark::State& state) { Measure(state, Call::kMultiWrite); }
@@ -191,6 +288,7 @@ BENCHMARK(AbdRead)->Arg(1)->Arg(5)->UseManualTime();
 BENCHMARK(AbdSingleWrite)->Arg(1)->UseManualTime();
 BENCHMARK(AbdWrite)->Arg(1)->Arg(5)->UseManualTime();
 BENCHMARK(AbdTimeout)->Arg(1)->UseManualTime();
+BENCHMARK(AbdRecover)->Arg(64)->Arg(4096)->Arg(kMaxValue);
 
 }  // namespace
 }  // namespace quorumkit::abd
