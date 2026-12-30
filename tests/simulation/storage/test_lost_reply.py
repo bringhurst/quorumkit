@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from offline import check_gaps, replay
 from search import ROOT
 
 BUILD = ROOT / ".lake/build/smoke-cmake"
-CHECKER = BUILD / "tools/quorumkit-check-history"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,30 +94,8 @@ def test_consumer(recording: list[str]) -> None:
     assert reads == [b"*\x00\xff", b"+", b"+"]
 
 
-def replay(path: Path, lines: list[str], status: int, expected: str) -> None:
-    path.write_text("\n".join(lines) + "\n", encoding="ascii")
-    with path.open("rb") as source:
-        run = subprocess.run(
-            [CHECKER],
-            stdin=source,
-            capture_output=True,
-            text=True,
-            cwd=path.parent,
-        )
-    assert run.returncode == status, run
-    assert run.stdout == expected + "\n"
-    assert run.stderr == ""
-
-
 def test_missing_evidence(tmp_path: Path, recording: list[str]) -> None:
-    for index in range(len(recording)):
-        cut = recording[:index] + recording[index + 1 :]
-        replay(
-            tmp_path / "gap.events",
-            cut,
-            2,
-            f"incomplete: missing event {index + 1}",
-        )
+    check_gaps(tmp_path / "gap.events", recording)
 
 
 @pytest.mark.parametrize(
