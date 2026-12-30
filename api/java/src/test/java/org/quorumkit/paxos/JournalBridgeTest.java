@@ -69,7 +69,8 @@ class JournalBridgeTest {
         int extra = named ? 43 : 0;
         int batch = 99 + extra + (checkpoint ? 6 : 0);
         int packet = 59 + extra + (checkpoint ? 10 : 0);
-        int frame = 55 + (checkpoint ? 9 : 0);
+        // The window end, last issued slot and checkpoint size cost 20 bytes.
+        int frame = 75 + (checkpoint ? 9 : 0);
 
         var vote = to(a.submit(COMMAND), 1);
         assertEquals(packet + 77, vote.length);

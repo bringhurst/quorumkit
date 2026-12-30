@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
@@ -384,8 +385,20 @@ public final class Replica<S, C, R> implements AutoCloseable {
     long ballot = reply.getLong();
     long promised = reply.getLong();
     long delivered = reply.getLong();
+    long lastOpen = reply.getLong();
+    long issued = reply.getLong();
+    int checkpointBytes = reply.getInt();
     long cut = group.checkpointFormat().isPresent() ? reply.getLong() : 0;
-    return new Status(phase, ballot, promised, delivered, cut);
+
+    return new Status(
+        phase,
+        ballot,
+        promised,
+        delivered,
+        cut,
+        lastOpen,
+        checkpointBytes,
+        phase == Status.Phase.LEADER ? OptionalLong.of(issued) : OptionalLong.empty());
   }
 
   private static byte[] bytes(ByteBuffer reply) {

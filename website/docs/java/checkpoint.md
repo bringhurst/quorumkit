@@ -126,6 +126,18 @@ the requests. It closes the slots through `status().delivered()` and
 returns the new cut. Finish any pending reads first. The driver drops
 read tickets through the cut. A new read needs a new marker.
 
+A issues a charge and a read marker. Neither has a second vote yet.
+`delivered()` still says zero. `issued()` says two. A can fit 65,534
+more slots before the first checkpoint. Use `status().headroom()` in
+Java or `GetStatus().Headroom()` in C++ to count them. Each reports an
+empty result on a follower. A follower knows the end of its own window
+and the size of its last checkpoint. Only the leader assigns new slots.
+
+The window ends at `lastOpen()`, including that slot. Each checkpoint
+can move the end up to slot `Long.MAX_VALUE`. Saving that last slot
+leaves zero headroom. A checkpoint also preserves the promise on disk.
+It cannot free up another ballot.
+
 `Journal.directory(path)` gives Java and C++ the same [files and writer lock](../paxos/power.md#which-file-should-b-trust).
 A checkpoint starts a new base with the current promise and every vote
 above the cut. The next vote appends one batch. After a crash, call

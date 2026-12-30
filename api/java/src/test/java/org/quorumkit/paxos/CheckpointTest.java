@@ -85,7 +85,16 @@ class CheckpointTest {
       assertEquals(7L, desks.readLocal(2));
       assertTrue(desks.applied(2).isEmpty());
       assertTrue(desks.readThrough(2, read).isEmpty());
-      assertEquals(new Status(Status.Phase.FOLLOWER, 0, promise, 2, 2), desks.status(2));
+      var follower = desks.status(2);
+      assertEquals(Status.Phase.FOLLOWER, follower.phase());
+      assertEquals(0, follower.ballot());
+      assertEquals(promise, follower.promised());
+      assertEquals(2, follower.delivered());
+      assertEquals(2, follower.cut());
+      assertEquals(Long.BYTES, follower.checkpointBytes());
+      assertEquals(65538, follower.lastOpen());
+      assertTrue(follower.issued().isEmpty());
+      assertTrue(follower.headroom().isEmpty());
 
       desks.catchUp(2, 0);
       desks.duplicateNext();

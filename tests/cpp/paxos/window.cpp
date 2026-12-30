@@ -24,13 +24,18 @@ void OneMoreRequest() {
     assert(step.ready.size() == kMaxSlots);
     assert(step.ready.front().slot == cut + 1 && !step.ready.front().command);
     assert(step.ready.back().slot == end && step.ready.back().command == "Alice");
+    const auto status = desk.GetStatus();
+    assert(status.last_open == end && status.issued == end && status.Headroom() == 0);
+    assert(status.checkpoint_bytes == 5);
     const auto full = disk.image;
     Reject<LogFull>([&] { (void)desk.Submit("Bob"); });
     Reject<LogFull>([&] { (void)desk.BeginReadBarrier(); });
     assert(full == disk.image);
 
     desk.SaveCheckpoint({cut + 1, "Steve"});
+    assert(desk.GetStatus().Headroom() == 1);
     assert(desk.Submit("Bob").submitted == end + 1);
+    assert(desk.GetStatus().Headroom() == 0);
     Reject<LogFull>([&] { (void)desk.BeginReadBarrier(); });
     desk.SaveCheckpoint({end, "Alice"});
   }
@@ -48,7 +53,9 @@ void LastTicket() {
   {
     auto desk = Driver::Reopen(kOne, disk);
     (void)desk.Prepare();
+    assert(desk.GetStatus().last_open == kLastSlot && desk.GetStatus().Headroom() == 1);
     const auto read = desk.BeginReadBarrier();
+    assert(desk.GetStatus().Headroom() == 0);
     assert(read.started_read.value().slot == kLastSlot);
     assert(read.ready.at(0).barrier == read.started_read);
   }
@@ -62,6 +69,7 @@ void LastTicket() {
   Reject<LogFull>([&] { (void)back.BeginReadBarrier(); });
   assert(disk.image == last && back.Prepare().ready.empty());
   assert(back.GetStatus().delivered == kLastSlot);
+  assert(back.GetStatus().issued == kLastSlot && back.GetStatus().Headroom() == 0);
 }
 
 void LastRequest() {
@@ -70,6 +78,7 @@ void LastRequest() {
   Notebook disk;
   disk.Seed(10, EncodeGeneration(learner, "name/1", 10, {kLastSlot - 1, "Alice"}, {4, {}}));
   auto b = Driver::Reopen(learner, disk);
+  assert(!b.GetStatus().Headroom() && b.GetStatus().last_open == kLastSlot);
   const auto gap = DecodeMessage(owner, 1, To(b.CatchUp(0), 0), "name/1").value();
   assert(gap.slot == kLastSlot && gap.last == kLastSlot);
   const auto decision = EncodeMessage(owner, {Kind::kDecision, 4, kLastSlot, "Bob"}, "name/1");

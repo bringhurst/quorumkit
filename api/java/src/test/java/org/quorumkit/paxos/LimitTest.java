@@ -83,11 +83,15 @@ class LimitTest {
     try (var peer = group.reopen(0, disk, names)) {
       assertEquals("Alice", peer.readLocal());
       peer.prepare();
+      assertEquals(2, peer.status().headroom().orElseThrow());
       assertEquals(Long.MAX_VALUE - 1, peer.submit("Bob").submittedSlot());
+      assertEquals(1, peer.status().headroom().orElseThrow());
       var ticket = peer.beginReadBarrier().startedRead().orElseThrow();
       assertEquals(Long.MAX_VALUE, ticket.slot());
       assertEquals("Bob", peer.readThrough(ticket).orElseThrow().state());
+      assertEquals(0, peer.status().headroom().orElseThrow());
       assertEquals(Long.MAX_VALUE, peer.saveCheckpoint());
+      assertEquals(0, peer.status().headroom().orElseThrow());
     }
 
     try (var back = group.reopen(0, disk, names)) {
@@ -98,6 +102,27 @@ class LimitTest {
     }
     var outside = base(4, Long.MIN_VALUE, /* lastVote= */ false);
     assertThrows(IllegalStateException.class, () -> group.reopen(0, outside, names));
+  }
+
+  @Test
+  void issuedCommandsAndMarkersCountBeforeDelivery() throws IOException {
+    var group = Paxos.majority("file", 3);
+    try (var desks = new Simulation<>(group, 42, NAMES)) {
+      desks.prepare(0);
+      desks.drain();
+      assertEquals(65536, desks.status(0).headroom().orElseThrow());
+
+      // Hold every packet. Neither the write nor the read has a quorum yet.
+      desks.submit(0, "Steve");
+      desks.beginReadBarrier(0);
+      var waiting = desks.status(0);
+      assertEquals(0, waiting.delivered());
+      assertEquals(2, waiting.issued().orElseThrow());
+      assertEquals(65534, waiting.headroom().orElseThrow());
+      desks.drain();
+      assertEquals(2, desks.status(0).delivered());
+      assertEquals(waiting.headroom(), desks.status(0).headroom());
+    }
   }
 
   @Test
