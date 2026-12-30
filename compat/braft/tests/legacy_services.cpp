@@ -21,9 +21,12 @@
 #include <vector>
 
 #include "../legacy/services.hpp"
+#include "authenticator.hpp"
 #include "cli.pb.h"
 #include "quorumkit/braft/cli_client.hpp"
+#include "quorumkit/braft/hard_state.hpp"
 #include "quorumkit/braft/node_services.hpp"
+#include "request_vote.pb.h"
 
 namespace {
 
@@ -46,7 +49,7 @@ struct Listener {
 };
 
 template <typename Register>
-Listener Listen(Register register_services) {
+Listener Listen(Register register_services, const brpc::Authenticator* authenticator = nullptr) {
   for (int attempt = 0; attempt < 5; ++attempt) {
     butil::EndPoint address;
     assert(butil::str2endpoint("127.0.0.1:0", &address) == 0);
@@ -61,6 +64,7 @@ Listener Listen(Register register_services) {
     // An outgoing connection can take the port between these two binds.
     brpc::ServerOptions options;
     options.has_builtin_services = false;
+    options.auth = authenticator;
     if (server->Start(address, &options) == 0) {
       return {std::move(server), address};
     }
@@ -90,6 +94,100 @@ void RejectRegistrationWithoutPolicy() {
   assert(!server.FindServiceByFullName("braft.FileService"));
   assert(!server.FindServiceByFullName("braft.CliService"));
   assert(!compat::legacy::FindRuntime(address));
+}
+
+template <typename Message>
+std::pair<std::error_code, compat::RpcPacket> Call(brpc::Channel& channel, compat::RpcMethod method,
+                                                   const Message& message) {
+  compat::RpcPacket request;
+  assert(message.SerializeToString(&request.body));
+
+  using Reply = std::pair<std::error_code, compat::RpcPacket>;
+  auto promise = std::make_shared<std::promise<Reply>>();
+  auto result = promise->get_future();
+  compat::SendRpc(channel, method, std::move(request),
+                  [promise](auto ec, auto response) { promise->set_value({ec, std::move(response)}); });
+  assert(result.wait_for(5s) == std::future_status::ready);
+  return result.get();
+}
+
+void CheckVoteService() {
+  using compat::test::TestAuthenticator;
+  auto north = std::make_shared<TestAuthenticator>("first");
+  TestAuthenticator south("second");
+
+  // Both voter IDs name one listener. Only the south office can ask for a
+  // vote under its own ID. Check the complete route at the north office.
+  auto [server, address] = Listen(
+      [&](brpc::Server& listener, const butil::EndPoint& at) {
+        const auto source = braft::PeerId(at, 8).to_string();
+        const auto target = braft::PeerId(at, 7).to_string();
+        const auto allow = [source, target](auto method, const auto& from) {
+          return method == compat::RpcMethod::kRequestVote && from.authenticated_user == "second" &&
+                 from.group == "registry" && from.sender == source && from.recipient == target;
+        };
+        assert(!compat::AttachNodeServices(listener, at, {.authorize = allow, .client_authenticator = north}));
+      },
+      north.get());
+
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-braft-vote.XXXXXX").string();
+  assert(mkdtemp(pattern.data()));
+  const std::filesystem::path root = pattern;
+  const braft::PeerId voter(address, 7);
+  const braft::PeerId candidate(address, 8);
+  {
+    App app;
+    braft::NodeOptions options;
+    options.fsm = &app;
+    options.log_uri = "local://" + (root / "log").string();
+    options.raft_meta_uri = "local://" + (root / "raft_meta").string();
+    options.initial_conf.add_peer(voter);
+    options.initial_conf.add_peer(candidate);
+    options.election_timeout_ms = 10000;
+    braft::Node node("registry", voter);
+    assert(node.init(options) == 0);
+
+    const auto connect = [&](brpc::Channel& channel, const brpc::Authenticator* user) {
+      brpc::ChannelOptions channel_options;
+      channel_options.auth = user;
+      channel_options.protocol = "baidu_std";
+      channel_options.timeout_ms = 2000;
+      channel_options.max_retry = 0;
+      assert(channel.Init(address, &channel_options) == 0);
+    };
+    brpc::Channel first, second;
+    connect(first, north.get());
+    connect(second, &south);
+
+    wire::RequestVoteRequest vote;
+    vote.set_group_id("registry");
+    vote.set_server_id(candidate.to_string());
+    vote.set_peer_id(voter.to_string());
+    vote.set_last_log_index(0);
+    vote.set_last_log_term(0);
+    vote.set_term(9);
+    assert(Call(first, compat::RpcMethod::kRequestVote, vote).first == std::errc::permission_denied);
+    assert(Call(second, compat::RpcMethod::kPreVote, vote).first == std::errc::permission_denied);
+
+    // A refused call in term 9 must not change the disk. Term 8 still
+    // has a vote available for the authorized caller.
+    vote.set_term(8);
+    const auto [error, reply] = Call(second, compat::RpcMethod::kRequestVote, vote);
+    wire::RequestVoteResponse response;
+    assert(!error && response.ParseFromString(reply.body));
+    assert(response.granted() && response.term() == 8);
+    node.shutdown(nullptr);
+    node.join();
+  }
+
+  compat::HardState disk;
+  assert(!compat::LoadHardState(root / "raft_meta", disk));
+  assert(disk.term == 8 && disk.voted_for == candidate.to_string());
+
+  server->Stop(0);
+  server->Join();
+  server->ClearServices();
+  std::filesystem::remove_all(root);
 }
 
 void CheckCliServices() {
@@ -134,21 +232,10 @@ void CheckCliServices() {
     brpc::ChannelOptions channel_options;
     channel_options.protocol = "baidu_std";
     assert(channel.Init(address, &channel_options) == 0);
-    const auto call = [&](compat::RpcMethod method, const auto& message) {
-      compat::RpcPacket request;
-      assert(message.SerializeToString(&request.body));
-      using Reply = std::pair<std::error_code, compat::RpcPacket>;
-      auto promise = std::make_shared<std::promise<Reply>>();
-      auto result = promise->get_future();
-      compat::SendRpc(channel, method, std::move(request),
-                      [promise](auto ec, auto response) { promise->set_value({ec, std::move(response)}); });
-      assert(result.wait_for(5s) == std::future_status::ready);
-      return result.get();
-    };
 
     wire::GetLeaderRequest query;
     query.set_group_id("visible");
-    assert(call(compat::RpcMethod::kGetLeader, query).first == std::errc::permission_denied);
+    assert(Call(channel, compat::RpcMethod::kGetLeader, query).first == std::errc::permission_denied);
     braft::Configuration voters;
     voters.add_peer(peer);
     braft::cli::CliOptions cli;
@@ -165,17 +252,17 @@ void CheckCliServices() {
     assert(braft::cli::transfer_leader("visible", voters, peer, cli).ok());
     assert(braft::cli::change_peers("hidden", voters, voters, cli).error_code() == ENOENT);
 
-    const auto [ec, response] = call(compat::RpcMethod::kGetLeader, query);
+    const auto [ec, response] = Call(channel, compat::RpcMethod::kGetLeader, query);
     wire::GetLeaderResponse leader;
     assert(!ec && leader.ParseFromString(response.body) && leader.leader_id() == peer.to_string());
 
     query.set_group_id("hidden");
-    assert(call(compat::RpcMethod::kGetLeader, query).first == std::errc::no_such_file_or_directory);
+    assert(Call(channel, compat::RpcMethod::kGetLeader, query).first == std::errc::no_such_file_or_directory);
 
     wire::SnapshotRequest snapshot;
     snapshot.set_group_id("hidden");
     snapshot.set_peer_id(peer.to_string());
-    assert(call(compat::RpcMethod::kCaptureSnapshot, snapshot).first == std::errc::no_such_file_or_directory);
+    assert(Call(channel, compat::RpcMethod::kCaptureSnapshot, snapshot).first == std::errc::no_such_file_or_directory);
   }
 
   server->Stop(0);
@@ -342,6 +429,7 @@ int main(int argc, char** argv) {
   reopened.ClearServices();
   assert(!legacy::FindRuntime(address));
 
+  CheckVoteService();
   CheckCliServices();
   DoNotRetryReset();
   RejectInvalidLeaderId();
