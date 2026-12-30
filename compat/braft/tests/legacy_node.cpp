@@ -2,6 +2,12 @@
 #include "first_voter.hpp"
 #include "learner_term.hpp"
 #include "legacy_fixture.hpp"
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+#include <brpc/channel.h>
+
+#include "quorumkit/braft/cli_client.hpp"
+#include "snapshot_voter.hpp"
+#endif
 
 namespace legacy_test {
 
@@ -516,6 +522,56 @@ void BootstrapReplica(int64_t snapshot_index) {
   }
 }
 
+#ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+// Take over one stock voter. Both other offices keep running stock braft
+// while the replacement leads, snapshots and hands leadership back.
+void LeadFromStockDisk(const std::filesystem::path& root, const braft::PeerId& south, const braft::PeerId& north) {
+  Server server({}, south.addr);
+  App app;
+  braft::NodeOptions options;
+  options.fsm = &app;
+  options.log_uri = "local://" + (root / "log").string();
+  options.raft_meta_uri = "local://" + (root / "raft_meta").string();
+  options.snapshot_uri = "local://" + (root / "snapshot").string();
+  options.snapshot_interval_s = 0;
+
+  // Stock brpc can spend several seconds reconnecting to a restarted
+  // voter. Let the first heartbeat arrive before starting an election.
+  options.election_timeout_ms = 6000;
+
+  braft::Node node("interop", south);
+  assert(node.init(options) == 0);
+  app.WaitForDataAndVoters({"Dave"}, 3);
+  assert(app.LeaderAtApply("Dave") == north);
+
+  // A successful transfer RPC only means that the old leader accepted
+  // the request. Wait for the new leader's application callback.
+  brpc::Channel channel;
+  brpc::ChannelOptions client;
+  client.timeout_ms = 2000;
+  client.max_retry = 0;
+  assert(channel.Init(north.addr, &client) == 0);
+  quorumkit::braft::CliClient office(channel, "interop", north.to_string());
+  assert(!office.TransferLeadership(south.to_string()));
+
+  const auto term = app.WaitForLeader();
+  assert(Submit(node, "Steve", term) == 0);
+
+  Done snapshot;
+  node.snapshot(&snapshot);
+  assert(snapshot.Result() == 0);
+  assert(Submit(node, "checked", term) == 0);
+  assert(node.transfer_leadership_to(north) == 0);
+
+  // Wait for a command from the next leader before closing the disk.
+  // This also gives the parent a known commit point to inspect.
+  app.WaitForDataAndVoters({"Dave", "Steve", "checked", "filed"}, 3);
+  assert(app.LeaderAtApply("filed") == north);
+  node.shutdown(nullptr);
+  node.join();
+}
+#endif
+
 }  // namespace legacy_test
 
 int main(int argc, char** argv) {
@@ -603,6 +659,18 @@ int main(int argc, char** argv) {
 #endif
 
 #ifdef QUORUMKIT_BRAFT_CPP_SNAPSHOTS
+  if (argc == 5 && std::string_view(argv[1]) == "lead-from-disk") {
+    LeadFromStockDisk(argv[2], braft::PeerId(argv[3]), braft::PeerId(argv[4]));
+    return 0;
+  }
+
+  if (argc == 6 && std::string_view(argv[1]) == "snapshot-voter") {
+    const braft::PeerId north(argv[3]), south(argv[4]);
+    Server server({}, south.addr);
+    quorumkit::braft::test::SnapshotVoter{}.Run(argv[2], north, south, argv[5]);
+    return 0;
+  }
+
   if (argc == 4 && std::string_view(argv[1]) == "copy-snapshot-fixture") {
     std::unique_ptr<braft::SnapshotStorage> storage(braft::SnapshotStorage::create(argv[2]));
     assert(storage && storage->init() == 0);

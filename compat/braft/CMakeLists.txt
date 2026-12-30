@@ -452,7 +452,7 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   find_library(QUORUMKIT_STOCK_BRAFT_LIBRARY NAMES braft REQUIRED)
   find_library(QUORUMKIT_STOCK_LEVELDB_LIBRARY NAMES leveldb REQUIRED)
   add_executable(quorumkit_stock_braft
-    tests/stock_braft.cpp tests/stock_rpc.cpp tests/stock_snapshots.cpp tests/stock_handoff.cpp
+    tests/stock_braft.cpp tests/stock_rpc.cpp tests/stock_snapshots.cpp tests/stock_handoff.cpp tests/node_handoff.cpp
   )
   target_include_directories(quorumkit_stock_braft SYSTEM PRIVATE "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
   target_link_libraries(quorumkit_stock_braft PRIVATE
@@ -479,6 +479,14 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
     add_test(NAME quorumkit-first-voter-handoff
       COMMAND quorumkit_stock_braft first-voter-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
     set_tests_properties(quorumkit-first-voter-handoff PROPERTIES LABELS interop TIMEOUT 60)
+
+    add_test(NAME quorumkit-node-handoff
+      COMMAND quorumkit_stock_braft node-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
+    set_tests_properties(quorumkit-node-handoff PROPERTIES LABELS interop TIMEOUT 60)
+
+    add_test(NAME quorumkit-snapshot-handoff
+      COMMAND quorumkit_stock_braft snapshot-handoff $<TARGET_FILE:quorumkit_braft_cpp_node_test>)
+    set_tests_properties(quorumkit-snapshot-handoff PROPERTIES LABELS interop TIMEOUT 60)
 
     add_test(NAME quorumkit-stock-learner-term COMMAND quorumkit_stock_braft learner-term)
     add_test(NAME quorumkit-shim-learner-term COMMAND quorumkit_braft_cpp_node_test learner-term)

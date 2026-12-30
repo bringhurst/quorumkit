@@ -30,6 +30,26 @@ and application encoding. Stop and join each owner before opening the
 next. Stock braft doesn't honor the adapter's replica directory lock,
 so it's up to you to keep a second writer out.
 
+## What if only one file arrived?
+
+Build the [shim with matching schemas](./shim.md) and enable the
+[stock braft tests](./index.md#stock-braft-tests). From the checkout root:
+
+```sh
+cmake --build build --target quorumkit_stock_braft quorumkit_braft_cpp_node_test
+ctest --test-dir build --no-tests=error --output-on-failure -R '^quorumkit-snapshot-handoff$'
+```
+
+The south office needs two files to restore index 12. One holds `1042`.
+The other holds `Dave`. The receiver exits as it asks for the second file.
+The first file stays on disk. The receiver has yet to publish the snapshot.
+
+Restart the transfer, then commit Alice's correction at index 13. Open
+the disk with the other Node library and send a heartbeat. It carries no
+application data. Seeing `Steve` once means the receiver found the
+correction in its own log. The run checks the same term, vote, voters and
+log entry after a transfer that finishes in one pass.
+
 ## Before rollout
 
 The three colors fit in one packet. A single voter can finish without
@@ -62,6 +82,14 @@ and a quorum online. Wait for catch-up before touching the next voter.
 CI runs a three-voter round trip. Two stock peers write while the third
 is down. It returns as QuorumKit, catches up, leads a write, then hands
 leadership back. All three apply the same sequence.
+
+Run `ctest --test-dir build --no-tests=error -R '^quorumkit-node-handoff$'`
+to make the same switch with `braft::Node`. The south office replays
+`Dave` from the stock log. It wins the next term, commits `Steve`, saves
+a snapshot and appends `checked`. The front desk takes over and appends
+`filed`. Stock braft reopens the south office with an empty voter list.
+It must load both names from the snapshot and both later entries from
+the log before it can confirm the correction.
 
 **Rollback:** transfer leadership first. Stop and join the replacement.
 Open the **latest stores** with the old binary. Friday's copy could

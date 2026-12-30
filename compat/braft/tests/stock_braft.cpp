@@ -1,6 +1,7 @@
 #include "callback_voter.hpp"
 #include "first_voter.hpp"
 #include "learner_term.hpp"
+#include "snapshot_voter.hpp"
 #include "stock_fixture.hpp"
 
 namespace stock_test {
@@ -469,6 +470,23 @@ int main(int argc, char** argv) {
     logging::SetMinLogLevel(logging::BLOG_WARNING);
     Require(!GFLAGS_NAMESPACE::SetCommandLineOption("raft_enable_leader_lease", "false").empty(),
             "disable braft leader leases");
+
+    if (argc == 6 && std::string_view(argv[1]) == "snapshot-voter") {
+      const braft::PeerId north(argv[3]), south(argv[4]);
+      StockServer server(south.addr);
+      compat::test::SnapshotVoter{}.Run(argv[2], north, south, argv[5]);
+      return 0;
+    }
+
+    if (argc == 3 && std::string_view(argv[1]) == "node-handoff") {
+      NodeHandoff(argv[2]);
+      return 0;
+    }
+
+    if (argc == 3 && std::string_view(argv[1]) == "snapshot-handoff") {
+      SnapshotHandoff(argv[0], argv[2]);
+      return 0;
+    }
 
     if (argc == 2 && std::string_view(argv[1]) == "learner-term") {
       TempDirectory root;

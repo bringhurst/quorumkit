@@ -368,6 +368,7 @@ enum class SnapshotDownload {
 void LimitServedSnapshotBytes();
 void ServeExternalSnapshot();
 void DownloadSnapshot(SnapshotDownload scenario);
+void SnapshotHandoff(const char* stock, const char* shim);
 void CopySnapshotFixture(const char* path, const char* uri);
 void CopyStockSnapshot(const char* fixture, const char* stock = nullptr);
 
@@ -375,6 +376,7 @@ void CopyStockSnapshot(const char* fixture, const char* stock = nullptr);
 void DiskHandoff();
 void BootstrapHandoff(const char* fixture);
 void RollingHandoff();
+void NodeHandoff(const char* shim);
 #ifdef QUORUMKIT_BRAFT_MERGED_META
 inline constexpr int kStockMetadataUnavailable = 77;
 bool HasStockMetadata(const char* scheme);
