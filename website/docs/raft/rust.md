@@ -183,8 +183,9 @@ first start. Call `connect` and keep stepping B as it catches up.
    `view.voters`. The view owns its names. Keep it with the approval.
 2. Start `let change = peer.add_voter(Instant::now(), "b", &view)?`.
    Keep stepping until `peer.check_change(change)?` gives you
-   `Some(result)`. Save `result.group` and `result.position`.
-   Both A and B now have to save the next change.
+   `Some(added)`. Keep driving B until `b.read_at_least(&added)?`
+   returns `Some(state)`. B has now applied the new voter list.
+   Both A and B have to save the next change.
 3. To go back to one voter, get a new view. Call
    `peer.remove_voter(Instant::now(), "b", &view)?` and wait for
    A to confirm the removal before stopping B.

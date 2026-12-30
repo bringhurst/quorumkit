@@ -2,7 +2,7 @@
 //! while the peer owns the answer. Lend the approved names back to Raft
 //! only for the call that reserves the change.
 
-use super::super::{LogPosition, Membership, MembershipRead, VoterChange, VoterReceipt};
+use super::super::{CommitPosition, LogPosition, Membership, MembershipRead, VoterChange};
 use super::{Edit, Handle, PENDING, PeerError, check, name, voter_names};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
@@ -30,7 +30,7 @@ struct View {
 }
 
 #[repr(C)]
-struct Receipt {
+struct Commit {
     group: *const c_char,
     position: LogPosition,
 }
@@ -154,12 +154,32 @@ impl Handle {
         }
     }
 
-    pub fn check_change(&mut self, change: VoterChange) -> Result<Option<VoterReceipt>, PeerError> {
-        let mut receipt = MaybeUninit::uninit();
+    pub fn check_applied(&self, commit: &CommitPosition) -> Result<bool, PeerError> {
+        let group = name(&commit.group)?;
+        let position = Commit {
+            group: group.as_ptr(),
+            position: commit.position,
+        };
 
-        // SAFETY: The peer checks the ticket and writes a receipt on success.
+        // SAFETY: The group name and the voter stay live through the call.
+        let status = unsafe { quorumkit_raft_peer_check_applied(self.0.as_ptr(), position) };
+        if status == PENDING {
+            return Ok(false);
+        }
+
+        check(status)?;
+        Ok(true)
+    }
+
+    pub fn check_change(
+        &mut self,
+        change: VoterChange,
+    ) -> Result<Option<CommitPosition>, PeerError> {
+        let mut commit = MaybeUninit::uninit();
+
+        // SAFETY: The peer checks the ticket and writes a position on success.
         let status = unsafe {
-            quorumkit_raft_peer_check_change(self.0.as_ptr(), change, receipt.as_mut_ptr())
+            quorumkit_raft_peer_check_change(self.0.as_ptr(), change, commit.as_mut_ptr())
         };
         if status == PENDING {
             return Ok(None);
@@ -168,10 +188,10 @@ impl Handle {
 
         // SAFETY: Success initialized both fields. The open peer owns the name.
         unsafe {
-            let receipt = receipt.assume_init();
-            Ok(Some(VoterReceipt {
-                group: copy_name(receipt.group)?,
-                position: receipt.position,
+            let commit = commit.assume_init();
+            Ok(Some(CommitPosition {
+                group: copy_name(commit.group)?,
+                position: commit.position,
             }))
         }
     }
@@ -203,9 +223,10 @@ unsafe extern "C" {
         voter: *const c_char,
         change: *mut VoterChange,
     ) -> c_int;
+    fn quorumkit_raft_peer_check_applied(handle: *mut c_void, commit: Commit) -> c_int;
     fn quorumkit_raft_peer_check_change(
         handle: *mut c_void,
         change: VoterChange,
-        receipt: *mut Receipt,
+        commit: *mut Commit,
     ) -> c_int;
 }
