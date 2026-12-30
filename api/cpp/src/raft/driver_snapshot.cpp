@@ -90,6 +90,39 @@ std::error_code Driver::SaveSnapshot(TimeMs now, const CaptureSnapshot& capture)
   return EndEvent(before, replica_->CaptureAt(applied_, capture));
 }
 
+std::error_code Driver::PrepareSnapshot(TimeMs now, SnapshotCut& cut) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  SnapshotCut next;
+  if (auto ec = EndEvent(before, replica_->SnapshotAt(applied_, next.metadata_))) {
+    return ec;
+  }
+
+  next.origin_ = origin_;
+  cut = std::move(next);
+  return {};
+}
+
+std::error_code Driver::PublishSnapshot(TimeMs now, const SnapshotCut& cut, const CaptureSnapshot& publish) {
+  // The same group can reopen with the same term, position and voters.
+  // Only the driver that chose this cut can vouch for the staged bytes.
+  if (cut.origin_ != origin_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  // The applied prefix cannot change. CaptureAt rejects a cut overtaken
+  // by another snapshot and leaves every entry after the cut in the log.
+  return EndEvent(before, replica_->CaptureAt(cut.metadata_.position.index, publish));
+}
+
 std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
                                                 protocol::SnapshotResponse& reply, InstallProgress* progress) {
   // Even a rejected owner event must clear the caller's previous observation.
