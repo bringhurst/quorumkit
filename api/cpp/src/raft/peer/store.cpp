@@ -8,6 +8,7 @@
 #include "profile.hpp"
 #include "proto_file.hpp"
 #include "quorumkit/braft/hard_state.hpp"
+#include "quorumkit/braft/log_metadata.hpp"
 
 // B restarts with A's directory. How soon can we catch the mistake?
 // Check the group and peer in identity.v1 before opening the log. That
@@ -98,6 +99,7 @@ Store::Store(const std::string& path, bool create, ReplicaConfig& config, std::s
 
     CheckDriver(braft::SaveHardState(files::StoragePaths(options_).raft_meta, {}));
     CheckDriver(files::WriteProtoFile(root, kActive, identity.data));
+    creating_ = true;
     return;
   }
 
@@ -154,13 +156,32 @@ bool Store::Retire(const std::string& path, const std::string& local, const Memb
   return true;
 }
 
-std::unique_ptr<Storage> Store::OpenLog() {
+std::unique_ptr<Storage> Store::OpenLog(LogPosition cut) {
   if (options_.data_directory.empty()) {
     return std::make_unique<VolatileStorage>(memory_);
   }
 
+  const auto paths = files::StoragePaths(options_);
+  if (!creating_) {
+    // A published image may lead the first-index marker. If the marker
+    // leads the image, even repairing a torn tail would change a store
+    // that has already lost part of its committed prefix.
+    std::optional<int64_t> first;
+    CheckDriver(braft::LoadFirstLogIndex(paths.log, first));
+    if (!first || static_cast<uint64_t>(*first) > cut.index + 1) {
+      throw std::runtime_error("Missing Raft snapshot for the compacted prefix");
+    }
+
+    braft::HardState vote;
+    CheckDriver(braft::LoadHardState(paths.raft_meta, vote));
+    if (vote.term < 0 || static_cast<uint64_t>(vote.term) < cut.term) {
+      throw std::runtime_error("Snapshot term exceeds the saved Raft term");
+    }
+  }
+
+  creating_ = false;
   std::error_code error;
-  auto log = files::OpenStorage(files::StoragePaths(options_), options_, error);
+  auto log = files::OpenStorage(paths, options_, error);
   CheckDriver(error);
   return log;
 }

@@ -57,8 +57,9 @@ void Endpoint::Restart(TimeMs now) {
     return {};
   };
 
+  auto log = store_.OpenLog(saved ? saved->position : LogPosition{});
   std::error_code error;
-  driver_ = Driver::Open(config_, options_, store_.OpenLog(), startup, now, apply, error);
+  driver_ = Driver::Open(config_, options_, std::move(log), startup, now, apply, error);
   CheckDriver(error);
 }
 
