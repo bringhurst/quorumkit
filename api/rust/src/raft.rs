@@ -29,8 +29,8 @@ use crate::{Codec, milliseconds};
 use native::Group;
 #[cfg(feature = "raft-peer")]
 pub use peer::{
-    CommitPosition, Entry, LogPosition, Membership, MembershipRead, Peer, PeerError, QuorumRead,
-    Request, StateMachine, Status, Ticket, VoterChange,
+    ApplicationProgress, CommitPosition, Entry, LogPosition, Membership, MembershipRead, Peer,
+    PeerError, QuorumRead, Request, StateMachine, Status, Ticket, VoterChange,
 };
 use std::fmt;
 use std::ops::RangeInclusive;
