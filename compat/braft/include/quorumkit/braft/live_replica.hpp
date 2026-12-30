@@ -141,6 +141,11 @@ class LiveReplica final {
     // Finish application work on the replica worker after it drains accepted
     // work and before it releases the stores. Do not wait on the worker.
     std::function<void()> before_close{};
+
+    // Once per timer wakeup on this replica's worker. Both times use the
+    // driver's monotonic clock in milliseconds. A packet can move the
+    // election deadline after the worker has scheduled this wakeup.
+    std::function<void(TimeMs scheduled, TimeMs started)> timer{};
   };
 
   using Command = std::function<void(Driver&, TimeMs)>;

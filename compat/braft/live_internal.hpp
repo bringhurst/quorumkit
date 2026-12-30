@@ -77,7 +77,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
   RpcEndpoint::Lease ReserveRoute(std::error_code& ec);
   std::error_code Open();
   void AfterEvent();
-  void Tick();
+  void Tick(TimeMs scheduled);
 
   struct Download {
     uint64_t id;
