@@ -96,10 +96,13 @@ typedef struct {
   uint64_t number;
 } quorumkit_raft_voter_change;
 
+// Pair a successful APPLY or RESTORE with the group that produced it.
+// The index starts at one and includes configuration entries and no-ops.
+// A new history needs a new group name, even on the same machines.
 typedef struct {
   const char* group;
   quorumkit_raft_log_position position;
-} quorumkit_raft_voter_receipt;
+} quorumkit_raft_commit_position;
 
 // Open one voter on the calling thread. Use and close it on that thread.
 // Use a private directory per voter. Create once with 1 to 512 distinct
@@ -148,6 +151,14 @@ quorumkit_raft_peer_result quorumkit_raft_peer_tick(quorumkit_raft_peer* peer, u
 quorumkit_raft_peer_result quorumkit_raft_peer_submit(quorumkit_raft_peer* peer, uint64_t now_ms, uint64_t term,
                                                       quorumkit_raft_bytes command, quorumkit_raft_log_position* out);
 
+// Read through a known commit on any voter in the group. Use a position
+// from application or check_change. Never pass a proposal alone. A snapshot
+// covers earlier commits without keeping their terms. Borrow group for this
+// call. INVALID includes a foreign group. Drive the peer again on PENDING.
+// OK lets the host read local state. Later writes may already have applied.
+quorumkit_raft_peer_result quorumkit_raft_peer_check_applied(quorumkit_raft_peer* peer,
+                                                             quorumkit_raft_commit_position commit);
+
 // Start after the caller asks to read. Only replies to new probes count.
 // A successful start replaces the previous application read on this peer.
 // Drain the event. Keep driving the peer while check_read returns PENDING.
@@ -185,7 +196,7 @@ quorumkit_raft_peer_result quorumkit_raft_peer_remove_voter(quorumkit_raft_peer*
 // leader before taking further action. Stopping the wait leaves Raft running.
 quorumkit_raft_peer_result quorumkit_raft_peer_check_change(quorumkit_raft_peer* peer,
                                                             quorumkit_raft_voter_change change,
-                                                            quorumkit_raft_voter_receipt* out);
+                                                            quorumkit_raft_commit_position* out);
 
 // To use the SDK transport, connect after draining the open and before
 // the first driver event. The peer owns the listener until close. Use a

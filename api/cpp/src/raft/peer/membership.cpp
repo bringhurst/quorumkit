@@ -7,7 +7,7 @@
 #include "../peer_ids.hpp"
 
 // When can A take B offline? The joint entry already names the new
-// voters. Wait for the final list to apply before issuing the receipt.
+// voters. Wait for the final list to apply before returning its position.
 // See Raft §6 and Ongaro's thesis §§4.2.1 and 4.3.
 namespace quorumkit::raft::peer {
 namespace {
@@ -159,7 +159,7 @@ void Membership::Observe(const ReplicaView& view) {
 }
 
 quorumkit_raft_peer_result Membership::CheckChange(uint64_t number, const std::string& group,
-                                                   quorumkit_raft_voter_receipt& out) const {
+                                                   quorumkit_raft_commit_position& out) const {
   if (!number || number > changes_) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }

@@ -81,7 +81,7 @@ static void Change(struct Registry* registry, const char* names, bool add) {
       Drain(registry, quorumkit_raft_peer_remove_voter(registry->peer, Now(), &approved, voter, &ticket));
     }
 
-    quorumkit_raft_voter_receipt reply;
+    quorumkit_raft_commit_position reply;
     quorumkit_raft_peer_result result;
     while ((result = quorumkit_raft_peer_check_change(registry->peer, ticket, &reply)) == QUORUMKIT_RAFT_PEER_PENDING) {
       Step(registry);
