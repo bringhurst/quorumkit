@@ -16,6 +16,7 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.NativeDriver.Op;
 import org.quorumkit.raft.NativeDriver.Request;
+import org.quorumkit.raft.NativeDriver.RequestKind;
 import org.quorumkit.raft.NativeDriver.Response;
 
 /// What if Alice and Bob both get a reply in the same heartbeat? The driver can commit both
@@ -68,9 +69,10 @@ final class Engine<S, C, R> {
         request.number(seed).count(solo ? 10 : 500).count(solo ? 0 : 500).count(solo ? 2 : 50);
       }
 
-      var first = driver.call(loop.now(), restart.isPresent() ? Op.RESTART : Op.OPEN, request);
+      long started = loop.now();
+      var first = driver.call(started, restart.isPresent() ? Op.RESTART : Op.OPEN, request);
       var engine = new Engine<>(config, machine, loop, driver, simulated, first.status);
-      engine.accept(first);
+      engine.accept(first, started);
       config.transport.ifPresent(network ->
           engine.registration = network.bind(config.group, config.peer, engine::receive));
       return new Replica<>(engine);
@@ -120,7 +122,7 @@ final class Engine<S, C, R> {
 
   /// Restore any snapshot first. Later commands in the batch start from that state. Once the new
   /// view is visible, send the waiting packets and replace the election or heartbeat timer.
-  private void accept(Response response) {
+  private void accept(Response response, long started) {
     @Var S state = view.state();
     var events = response.events;
     for (int kind = events.tag(); kind != 0; kind = events.tag()) {
@@ -141,7 +143,17 @@ final class Engine<S, C, R> {
 
     view = new View<>(state, response.status);
     for (int left = events.count(); left > 0; left--) {
-      send(events.number(), events.text(), events.bytes());
+      long id = events.number();
+      var kind = events.kind();
+      var peer = events.text();
+      var packet = events.bytes();
+
+      // The driver encoded the image inside this event. Charge that time to the install.
+      long deadline =
+          kind == RequestKind.SNAPSHOT
+              ? Math.addExact(started, config.installMillis)
+              : Math.addExact(loop.now(), 300);
+      new Exchange(id, peer, deadline).send(packet);
     }
 
     cancelTick.run();
@@ -160,8 +172,9 @@ final class Engine<S, C, R> {
   private Response event(Op op, Request request) {
     try {
       applied.clear();
-      var response = driver.call(loop.now(), op, request);
-      accept(response);
+      long started = loop.now();
+      var response = driver.call(started, op, request);
+      accept(response, started);
 
       // One event can cancel catch-up and admit a second request for the same learner.
       // Mark the new attempt before the first caller checks the result.
@@ -191,35 +204,53 @@ final class Engine<S, C, R> {
     return result;
   }
 
-  /// Post even an immediate reply to the owner. Calling back here would start a new driver event in
-  /// the middle of publishing the current batch.
-  private void send(long id, String peer, byte[] request) {
-    var cancel = loop.schedule(loop.now() + 300, () -> complete(peer, id, new byte[0]));
+  // Only the owner settles a call. The alarm and the transport callback can both reach
+  // its queue. The second one must leave the next exchange alone.
+  private final class Exchange {
+    private final long id;
+    private final String peer;
+    private final long deadline;
+    private Runnable cancel = () -> {};
+    private boolean settled;
 
-    try {
-      config
-          .transport
-          .orElseThrow()
-          .send(config.group, config.peer, peer, request)
-          .whenComplete((bytes, failure) -> {
-            if (!closing.get()) {
-              loop.post(() -> {
-                cancel.run();
-                complete(peer, id, failure == null && bytes != null ? bytes : new byte[0]);
-              });
-            }
-          });
-    } catch (RuntimeException unavailable) {
-      cancel.run();
-      loop.post(() -> complete(peer, id, new byte[0]));
+    Exchange(long id, String peer, long deadline) {
+      this.id = id;
+      this.peer = peer;
+      this.deadline = deadline;
     }
-  }
 
-  // The peer comes from the transport call that owns this future. The
-  // driver consumes each id once. A reply racing a timeout is harmless.
-  private void complete(String peer, long id, byte[] bytes) {
-    if (!closing.get()) {
-      event(Op.COMPLETE, new Request().text(peer).number(id).payload(bytes));
+    void send(byte[] request) {
+      cancel = loop.schedule(deadline, () -> complete(new byte[0]));
+      if (loop.now() >= deadline) {
+        return;
+      }
+
+      // Post even an immediate reply. A nested driver event would interrupt publication.
+      try {
+        config
+            .transport
+            .orElseThrow()
+            .send(config.group, config.peer, peer, request)
+            .whenComplete((bytes, failure) -> {
+              if (!closing.get()) {
+                loop.post(() -> complete(failure == null && bytes != null ? bytes : new byte[0]));
+              }
+            });
+      } catch (RuntimeException unavailable) {
+        loop.post(() -> complete(new byte[0]));
+      }
+    }
+
+    private void complete(byte[] bytes) {
+      if (settled || closing.get()) {
+        return;
+      }
+
+      settled = true;
+      cancel.run();
+      // A busy owner can dequeue the reply before an overdue alarm. The deadline wins ties.
+      var reply = loop.now() < deadline ? bytes : new byte[0];
+      event(Op.COMPLETE, new Request().text(peer).number(id).payload(reply));
     }
   }
 

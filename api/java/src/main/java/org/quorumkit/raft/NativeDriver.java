@@ -18,6 +18,15 @@ final class NativeDriver implements AutoCloseable {
   // Match the native peer's one-packet snapshot profile.
   static final int MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 
+  // Match RequestKind in quorumkit/raft/driver.hpp.
+  enum RequestKind {
+    PRE_VOTE,
+    VOTE,
+    APPEND,
+    SNAPSHOT,
+    TRANSFER
+  }
+
   // Operation numbers in bridge.cpp.
   enum Op {
     OPEN(0),
@@ -154,6 +163,17 @@ final class NativeDriver implements AutoCloseable {
           tag() != 0,
           peers(),
           peers());
+    }
+
+    RequestKind kind() {
+      return switch (tag()) {
+        case 0 -> RequestKind.PRE_VOTE;
+        case 1 -> RequestKind.VOTE;
+        case 2 -> RequestKind.APPEND;
+        case 3 -> RequestKind.SNAPSHOT;
+        case 4 -> RequestKind.TRANSFER;
+        default -> throw new IllegalStateException("Unknown Raft request kind");
+      };
     }
 
     int tag() {

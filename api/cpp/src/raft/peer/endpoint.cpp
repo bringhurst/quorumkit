@@ -90,7 +90,7 @@ std::vector<Call> Endpoint::TakeRequests() {
       throw std::overflow_error("Raft call numbers exhausted");
     }
 
-    outgoing.push_back({++sequence_, request.token.peer, Encode(request, store_)});
+    outgoing.push_back({++sequence_, request.token.peer, Encode(request, store_), request.token.kind});
     calls_.emplace(sequence_, std::move(request.token));
   }
 

@@ -107,6 +107,9 @@ class Bridge final : public quorumkit::java::Handle {
     output.Count(requests.size());
     for (const auto& request : requests) {
       output.Long(request.id);
+      // The owner sets the deadline from the driver's call kind. Keep
+      // packet framing private to the native encoder.
+      output.Byte(static_cast<uint8_t>(request.kind));
       output.Bytes(request.peer);
       output.Bytes(request.packet);
     }
