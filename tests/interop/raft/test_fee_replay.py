@@ -1,5 +1,6 @@
 """Does the front desk replay both fees in the order the voters chose?"""
 
+from itertools import zip_longest
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,30 @@ def wait_for_copies(book: Book, at: raft.Position, offline: int | None) -> None:
     for number in range(3):
         if number != offline:
             print("seen", number, book.voter(number).read_at_least(at))
+
+
+def compare(actual: bytes) -> None:
+    # Repeated applications look alike. Stop at the first differing event,
+    # including a missing last reply or an extra application on restart.
+    expected = Path(__file__).with_name("fees.case").read_bytes()
+    rows = zip_longest(
+        expected.splitlines(keepends=True), actual.splitlines(keepends=True)
+    )
+    for number, (wanted, seen) in enumerate(rows, start=1):
+        if seen != wanted:
+            raise AssertionError(
+                f"event {number}: expected {wanted!r}, got {seen!r}"
+            )
+
+
+def test_first_difference() -> None:
+    trace = Path(__file__).with_name("fees.case").read_bytes()
+    with pytest.raises(AssertionError, match="event 3:"):
+        compare(trace.replace(b"paid 1 1 2 3", b"paid 1 1 3 3") + b"extra\n")
+    with pytest.raises(AssertionError, match="event 19:"):
+        compare(trace[: trace.index(b"restart")])
+    with pytest.raises(AssertionError, match="event 20:"):
+        compare(trace + b"apply 5 2\n")
 
 
 def test_replay(capsys: pytest.CaptureFixture[str]) -> None:
@@ -53,5 +78,4 @@ def test_replay(capsys: pytest.CaptureFixture[str]) -> None:
         back = stopped.restart()
         print("restart", back.number, back.read_at_least(bob))
 
-    expected = Path(__file__).with_name("fees.case").read_text(encoding="ascii")
-    assert capsys.readouterr().out == expected
+    compare(capsys.readouterr().out.encode("ascii"))
