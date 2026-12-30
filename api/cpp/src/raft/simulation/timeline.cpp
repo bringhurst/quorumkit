@@ -2,7 +2,6 @@
 // Give each group its own routes. Order all timers and packets together.
 #include "quorumkit/raft/timeline.h"
 
-#include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
@@ -12,6 +11,7 @@
 #include <utility>
 
 #include "../../instance.hpp"
+#include "../../simulation/clock.hpp"
 #include "delays.hpp"
 
 namespace {
@@ -40,30 +40,27 @@ bool Valid(const char* name) { return name && *name && std::char_traits<char>::l
 }  // namespace
 
 struct quorumkit_raft_timeline {
-  explicit quorumkit_raft_timeline(uint64_t start) : now(start) {}
+  explicit quorumkit_raft_timeline(uint64_t start) : events(start) {}
 
   const std::thread::id owner = std::this_thread::get_id();
-  uint64_t now;
   uint64_t last = 0;
   bool stopped = false;
   std::map<uint64_t, Channel> channels;
 
   // A timer has no route. Save an iterator so cancelling a superseded
   // election timeout never scans the other groups' packets.
-  struct Key {
-    uint64_t time;
+  struct Event {
     uint64_t ticket;
-
-    auto operator<=>(const Key&) const = default;
+    std::optional<Flight> packet;
   };
-  using Queue = std::map<Key, std::optional<Flight>>;
-  Queue queue;
-  std::map<uint64_t, Queue::iterator> pending;
+  using Clock = quorumkit::simulation::Clock<Event>;
+  Clock events;
+  std::map<uint64_t, Clock::Pending> pending;
 
   Status Enqueue(uint64_t due, std::optional<Flight> packet, uint64_t* ticket) {
     if (last == UINT64_MAX) throw std::overflow_error("Simulation tickets exhausted");
 
-    auto event = queue.emplace(Key{due, ++last}, std::move(packet)).first;
+    auto event = events.Schedule(due, {++last, std::move(packet)});
     pending.emplace(last, event);
     *ticket = last;
     return QUORUMKIT_RAFT_SIM_OK;
@@ -176,7 +173,7 @@ Status quorumkit_raft_timeline_schedule(quorumkit_raft_timeline* clock, uint64_t
   return Run(clock, [&] {
     if (!ticket) return QUORUMKIT_RAFT_SIM_INVALID;
 
-    return clock->Enqueue(std::max(clock->now, at_ms), std::nullopt, ticket);
+    return clock->Enqueue(at_ms, std::nullopt, ticket);
   });
 }
 
@@ -189,9 +186,10 @@ Status quorumkit_raft_timeline_send(quorumkit_raft_timeline* clock, uint64_t gro
     // in flight can still suppress delivery at the chosen time.
     Flight packet{group, {from, to}};
     if (channel.Blocked(packet.link)) return QUORUMKIT_RAFT_SIM_EMPTY;
-    if (clock->now > UINT64_MAX - 14) return QUORUMKIT_RAFT_SIM_INVALID;
+    const auto now = clock->events.Now();
+    if (now > UINT64_MAX - 14) return QUORUMKIT_RAFT_SIM_INVALID;
 
-    return clock->Enqueue(clock->now + channel.delays.Next(), std::move(packet), ticket);
+    return clock->Enqueue(now + channel.delays.Next(), std::move(packet), ticket);
   });
 }
 
@@ -200,8 +198,7 @@ Status quorumkit_raft_timeline_in_flight(quorumkit_raft_timeline* clock, uint64_
     if (!packets) return QUORUMKIT_RAFT_SIM_INVALID;
 
     // Count the old packet until delivery decides whether to drop it.
-    *packets = std::ranges::count_if(clock->queue,
-                                     [&](const auto& item) { return item.second && item.second->group == group; });
+    *packets = clock->events.Count([&](const auto& event) { return event.packet && event.packet->group == group; });
     return QUORUMKIT_RAFT_SIM_OK;
   });
 }
@@ -211,7 +208,7 @@ Status quorumkit_raft_timeline_cancel(quorumkit_raft_timeline* clock, uint64_t t
     auto item = clock->pending.find(ticket);
     if (item == clock->pending.end()) return QUORUMKIT_RAFT_SIM_EMPTY;
 
-    clock->queue.erase(item->second);
+    clock->events.Cancel(item->second);
     clock->pending.erase(item);
     return QUORUMKIT_RAFT_SIM_OK;
   });
@@ -219,20 +216,12 @@ Status quorumkit_raft_timeline_cancel(quorumkit_raft_timeline* clock, uint64_t t
 
 Status quorumkit_raft_timeline_next(quorumkit_raft_timeline* clock, uint64_t deadline_ms, quorumkit_raft_event* out) {
   return Run(clock, [&] {
-    if (!out || deadline_ms < clock->now) return QUORUMKIT_RAFT_SIM_INVALID;
+    if (!out || deadline_ms < clock->events.Now()) return QUORUMKIT_RAFT_SIM_INVALID;
+    if (!clock->events.Advance(deadline_ms)) return QUORUMKIT_RAFT_SIM_EMPTY;
 
-    auto event = clock->queue.begin();
-    if (event == clock->queue.end() || event->first.time > deadline_ms) {
-      clock->now = deadline_ms;
-      return QUORUMKIT_RAFT_SIM_EMPTY;
-    }
-
-    const auto [time, ticket] = event->first;
-    const auto& flight = event->second;
-    *out = {ticket, time, flight && clock->Dropped(*flight)};
-    clock->now = time;
+    auto [ticket, flight] = clock->events.Take();
     clock->pending.erase(ticket);
-    clock->queue.erase(event);
+    *out = {ticket, clock->events.Now(), flight && clock->Dropped(*flight)};
     return QUORUMKIT_RAFT_SIM_OK;
   });
 }
