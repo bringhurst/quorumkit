@@ -1,6 +1,8 @@
 #ifndef QUORUMKIT_BRAFT_LIVE_REPLICA_HPP
 #define QUORUMKIT_BRAFT_LIVE_REPLICA_HPP
 
+#include <optional>
+
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/rpc_endpoint.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
@@ -68,6 +70,17 @@ class LiveRuntime final {
 class LiveReplica final {
  public:
   enum class SnapshotDirection { kSend, kReceive };
+  enum class CaptureTrigger { kManual, kPeriodic };
+  enum class CaptureOutcome { kSaved, kSkipped, kFailed };
+
+  struct CaptureResult {
+    CaptureTrigger trigger;
+    CaptureOutcome outcome;
+    // The active cut after a save or skip. A failed publication can
+    // leave the disk ahead of the driver. Check it on reopen.
+    std::optional<raft::LogPosition> cut;
+    std::error_code error;
+  };
 
   struct Options {
     FollowerOptions replica;
@@ -117,6 +130,10 @@ class LiveReplica final {
     // A file transfer failed before the stage was ready. Report the
     // offered cut and local error on the owner before answering the RPC.
     std::function<void(raft::LogPosition, std::error_code)> download_failed{};
+
+    // One result per capture request on the owner, including timers
+    // and requests below snapshot_min_index_gap. Copy it before returning.
+    std::function<void(const CaptureResult&)> captured{};
 
     // Observe follower transitions before applying entries from the leader.
     raft::FollowingChanged following_changed{};

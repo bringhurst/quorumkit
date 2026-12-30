@@ -586,6 +586,11 @@ int main(int argc, char** argv) {
       return 0;
     }
 
+    if (argc == 2 && std::string_view(argv[1]) == "snapshot-timer") {
+      ObserveCapture();
+      return 0;
+    }
+
     if (argc == 2 && std::string_view(argv[1]) == "snapshot-stop") {
       DownloadSnapshot(SnapshotDownload::kStop);
       DownloadSnapshot(SnapshotDownload::kStopWaiting);

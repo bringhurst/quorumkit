@@ -372,6 +372,7 @@ enum class SnapshotDownload {
   kIPv6Egress
 };
 
+void ObserveCapture();
 void LimitServedSnapshotBytes();
 void ServeExternalSnapshot();
 void DownloadSnapshot(SnapshotDownload scenario);

@@ -94,7 +94,8 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
 
   void QueuePrune(uint64_t index);
   void FinishPrune(uint64_t index, std::error_code error, const SnapshotPrune& pass);
-  std::error_code SaveSnapshot(TimeMs now);
+  std::error_code SaveSnapshot(TimeMs now, CaptureTrigger trigger = CaptureTrigger::kManual);
+  void ReportCapture(CaptureTrigger trigger, std::error_code error, bool skipped);
 
   std::error_code TransferLeadership(const RpcPacket& packet);
   void ChangePeers(RpcMethod method, const RpcPacket& packet, RpcReply reply);

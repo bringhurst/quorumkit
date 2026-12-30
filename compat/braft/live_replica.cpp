@@ -285,21 +285,36 @@ void LiveReplica::Impl::AfterEvent() {
       *due);
 }
 
-std::error_code LiveReplica::Impl::SaveSnapshot(TimeMs now) {
-  if (!callbacks.capture && !options.driver.snapshot_backend) {
-    return Invalid();
+void LiveReplica::Impl::ReportCapture(CaptureTrigger trigger, std::error_code error, bool skipped) {
+  if (!callbacks.captured) {
+    return;
   }
 
+  // Read the cut after the log edit. A failed publication can leave a
+  // new image on disk before the driver has moved its first index.
   ReplicaView view;
-  if (auto ec = driver->GetView(view)) {
-    return ec;
+  if (!error) {
+    error = driver->GetView(view);
+  }
+  if (error) {
+    callbacks.captured({trigger, CaptureOutcome::kFailed, std::nullopt, error});
+    return;
   }
 
-  if (view.applied - view.snapshot.index < options.snapshot_min_index_gap) {
-    return {};
+  const auto outcome = skipped ? CaptureOutcome::kSkipped : CaptureOutcome::kSaved;
+  callbacks.captured({trigger, outcome, view.snapshot, {}});
+}
+
+std::error_code LiveReplica::Impl::SaveSnapshot(TimeMs now, CaptureTrigger trigger) {
+  ReplicaView view;
+  auto error = callbacks.capture || options.driver.snapshot_backend ? driver->GetView(view) : Invalid();
+  const bool skipped = !error && view.applied - view.snapshot.index < options.snapshot_min_index_gap;
+  if (!error && !skipped) {
+    error = driver->SaveSnapshot(now, callbacks.capture);
   }
 
-  return driver->SaveSnapshot(now, callbacks.capture);
+  ReportCapture(trigger, error, skipped);
+  return error;
 }
 
 void LiveReplica::Impl::Tick() {
@@ -307,7 +322,7 @@ void LiveReplica::Impl::Tick() {
   (void)driver->Tick(now);
   if (snapshot_due && now >= *snapshot_due) {
     snapshot_due = now + options.snapshot_interval_ms;
-    (void)SaveSnapshot(now);
+    (void)SaveSnapshot(now, CaptureTrigger::kPeriodic);
   }
 
   AfterEvent();

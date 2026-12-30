@@ -20,6 +20,28 @@ trusting the manifest. Editing a linked file
 would also edit yesterday's snapshot. A link saves network traffic and
 still counts toward `max_snapshot_bytes`.
 
+## Did the timer save the fee?
+
+Set `LiveReplica::Options::snapshot_interval_ms` to schedule local saves.
+The default of zero leaves capture to the caller. A request below
+`snapshot_min_index_gap` returns success without writing a new image.
+The gap counts applied entries since the last cut, including no-ops.
+
+Use `LiveReplica::Callbacks::captured` to follow each request. It runs
+on the replica worker before the manual completion. Copy the result
+and let the worker continue. CLI requests count as manual saves.
+
+| Outcome | What the owner knows |
+| --- | --- |
+| `kSaved` | Publication and the log edit finished. `cut` names the new term and index. |
+| `kSkipped` | The gap was too small. `cut` names the current snapshot, or zero before the first save. |
+| `kFailed` | `error` records the failure. `cut` is empty. Check the files on reopen after an uncertain publication. |
+
+Suppose the first timer fires after A applies the opening entry and
+Bob's fee. The disk fills while A writes the private copy. The owner
+sees `kFailed`. Free some space and the next interval can save the fee
+at index 2. A manual request at the same index reports `kSkipped`.
+
 ## How many files can I send?
 
 Each empty file needs an inode and a request. A transfer can list up to
