@@ -66,7 +66,8 @@ final class ProbeFleetTest {
           new Host("e", "north", 0));
   private static final Set<String> WITHOUT_C = Set.of("a", "b", "d", "e");
   private static final StateMachine<Long, Long, Long> COUNT =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("sum/1", Codec.int64());
 
   private final ProbeClock clock = new ProbeClock(new SimulatedNetwork());
   private final ProbeLog log = new ProbeLog(NODES);

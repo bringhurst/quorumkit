@@ -24,7 +24,7 @@ class JournalPublicationTest {
   private static final Paxos GROUP = Paxos.majority("file", 1);
   private static final StateMachine<String, String, String> NAMES =
       StateMachine.returningNewState("Gale", Codec.utf8(), (before, name) -> name)
-          .snapshotsWith(Codec.utf8());
+          .snapshotsWith("till/1", Codec.utf8());
 
   private static final class Notebook implements Journal.Storage {
     private final Journal.Storage disk = Journal.memory();
@@ -105,7 +105,8 @@ class JournalPublicationTest {
       int header = policy instanceof VotingSets ? 116 : 105;
       for (int size : List.of(0, Paxos.MAX_STATE_BYTES)) {
         var book = new Notebook();
-        var till = NAMES.snapshotsWith(Codec.of(name -> new byte[size], bytes -> "Alice"));
+        var till =
+            NAMES.snapshotsWith("till/1", Codec.of(name -> new byte[size], bytes -> "Alice"));
         try (var peer = group.create(0, book, till)) {
           peer.prepare();
           peer.submit("Alice");

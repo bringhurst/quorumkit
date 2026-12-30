@@ -126,7 +126,7 @@ class ReplicaTest {
 
   private static void retryPage(PaxosGroup policy) throws IOException {
     var group = policy.withCheckpoints("f".repeat(255));
-    var names = NAMES.snapshotsWith(Codec.utf8());
+    var names = NAMES.snapshotsWith("f".repeat(255), Codec.utf8());
     try (var a = group.create(0, Journal.memory(), names);
         var b = group.create(1, Journal.memory(), names);
         var c = group.create(2, Journal.memory(), names)) {

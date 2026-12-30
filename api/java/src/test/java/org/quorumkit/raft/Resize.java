@@ -93,7 +93,7 @@ final class Resize {
     var group = Raft.group("registry").localPeer(local).directory(Path.of(args[2])).transport(tls);
     var edits =
         StateMachine.returningNewState("", Codec.utf8(), String::concat)
-            .snapshotsWith(Codec.utf8());
+            .snapshotsWith("names/1", Codec.utf8());
 
     if (!local.equals("a")) {
       try (var learner = group.joinAsLearner().open(edits)) {

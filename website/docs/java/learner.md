@@ -51,7 +51,7 @@ void main(String[] args) throws Exception {
   var ledger = Raft.group("ledger");
   var names =
       StateMachine.returningNewState("Dave", Codec.utf8(), (old, name) -> name)
-          .snapshotsWith(Codec.utf8());
+          .snapshotsWith("names/1", Codec.utf8());
   var wait = Duration.ofSeconds(8);
 
   var first = ledger.localPeer("1").directory(home.resolve("a")).transport(bus.link("ledger", "1"));

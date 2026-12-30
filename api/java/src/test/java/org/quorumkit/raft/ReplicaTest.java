@@ -29,7 +29,8 @@ import org.quorumkit.machine.Transition;
 class ReplicaTest {
   static final Duration WAIT = Duration.ofSeconds(5);
   static final StateMachine<Long, Long, Long> SUMS =
-      StateMachine.returningNewState(0L, Codec.int64(), Long::sum).snapshotsWith(Codec.int64());
+      StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+          .snapshotsWith("sum/1", Codec.int64());
 
   @Test
   void readsUseAQuorumWithoutWritingToTheLog() throws InterruptedException {
@@ -111,7 +112,7 @@ class ReplicaTest {
               return state;
             },
             state -> (long) state[0]);
-    var book = SUMS.snapshotsWith(codec);
+    var book = SUMS.snapshotsWith("padded/1", codec);
     try (var replica = local.bootstrap("a").open(book)) {
       var cut = replica.awaitLeadership(WAIT).submitWithPosition(7L).position();
       replica.saveSnapshot();

@@ -72,7 +72,7 @@ public final class Till {
   public static StateMachine<Till, Request, Result> machine() {
     return StateMachine.returningCustomResult(
             new Till(List.of()), Codec.of(Till::encode, Till::decode), Till::charge)
-        .snapshotsWith(Codec.of(Till::snapshot, Till::restore));
+        .snapshotsWith("till/1", Codec.of(Till::snapshot, Till::restore));
   }
 
   private Transition<Till, Result> charge(Request request) {
