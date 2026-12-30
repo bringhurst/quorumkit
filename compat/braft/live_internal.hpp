@@ -73,6 +73,7 @@ struct LiveReplica::Impl : public std::enable_shared_from_this<Impl> {
         callbacks(std::move(callbacks)),
         joined(stopped.get_future().share()) {}
 
+  void Schedule(Event event, TimeMs due = detail::LiveNow());
   bool Enqueue(Event event, bool completion = false, std::size_t rpc_bytes = 0);
   RpcEndpoint::Lease ReserveRoute(std::error_code& ec);
   std::error_code Open();
