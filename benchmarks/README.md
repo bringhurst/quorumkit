@@ -82,6 +82,35 @@ and keep their logs in memory.
 | `JointCommit/1024/1` | 155 (148–172) | 1.35 (1.33–1.57) |
 | `FollowerCatchUp/4096` | 7,387 (7,088–7,412) | 2,179 (2,102–2,256) |
 
+### How many times does the front desk read one correction?
+
+Run [WriteBurst](raft_burst.cpp) with one, three or five offices. The
+four numbers give the voter count, corrections per burst, maximum
+outstanding appends per follower and bytes per correction.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter=WriteBurst --benchmark_repetitions=5
+```
+
+In `WriteBurst/3/64/1/64` Alice corrects 64 files starting at 1042.
+Submit every change before delivering the first reply. Each follower
+gets one entry. The next heartbeat carries the other 63. Check the
+leader's application order and the work per burst:
+
+* `log_saves` counts 64 calls to replace the leader's suffix in memory.
+* `log_reads` counts 192 reads at the leader. Each entry goes to the
+  two followers and then to the local application.
+* `append_requests` counts four requests. `payload_bytes` counts 8,192
+  bytes of command data across those requests.
+* `virtual_ms` counts the 100 ms until the heartbeat. The host jumps
+  there as soon as it runs out of packets.
+
+The Time column measures elapsed time from the first submission through
+processing the last reply. The CPU column also includes opening and
+closing the group, electing the leader and applying its opening barrier.
+Every iteration starts with empty disks and the same delivery order.
+
 ## Which group has the file?
 
 Alice has 65,536 files to check at the National Goose Registry. How much

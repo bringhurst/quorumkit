@@ -14,6 +14,7 @@ add_executable(quorumkit_benchmarks
   paxos_drawing.cpp
   paxos_log.cpp
   paxos_save.cpp
+  raft_burst.cpp
   sharding.cpp
 )
 
