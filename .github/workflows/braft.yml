@@ -85,20 +85,26 @@ jobs:
           archive="quorumkit-stock-$(git rev-parse HEAD)-$(uname -m)-linux.tar.gz"
 
           # The stock tests use only part of the SDK. Build the other
-          # libraries and the offline checker before packing the archive.
+          # libraries and the offline tools before packing the archive.
           cmake --build interop-build --parallel 4 --target \
-            quorumkit-check-log quorumkit_raft_simulation quorumkit_abd_simulation quorumkit_raft_peer \
+            quorumkit-check-log quorumkit-inspect-raft raft_session \
+            quorumkit_raft_simulation quorumkit_abd_simulation quorumkit_raft_peer \
             quorumkit_abd quorumkit_paxos quorumkit_fast_paxos quorumkit_ring_paxos
           cmake --install interop-build --prefix "$stage"
           mkdir "$package" "$prefix"
           (
-            cd "$package"
+            cd "$package" || exit 1
             tar -czf "$archive" -C "$stage" .
             sha256sum "$archive" > "$archive.sha256"
             sha256sum --check "$archive.sha256"
             tar -xzf "$archive" -C "$prefix"
           )
           rm -rf -- "$stage"
+
+          # Inspect a fresh voter with the tool from the unpacked archive.
+          cmake -DTOOL="$prefix/bin/quorumkit-inspect-raft" \
+            -DFIXTURE="$PWD/interop-build/api/cpp/src/raft/peer/raft_session" \
+            -P tests/check_raft_files.cmake
 
           licenses="$prefix/share/licenses/QuorumKit/braft"
           cmp "$STOCK_SOURCE/braft/LICENSE" "$licenses/LICENSE"
