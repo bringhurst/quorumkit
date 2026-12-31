@@ -53,6 +53,11 @@ class Copy final {
   std::string ready_;
 };
 
+// Hold one reservation while writing protected retry parts alongside
+// the detached image. Release it before starting any remote operation.
+storage::File ReserveParts(const std::filesystem::path& spool, const Source& source, Budget budget, uint64_t bytes,
+                           uint64_t objects);
+
 // Read one named local copy. A private job without a ready record has
 // no result. The caller must still verify the application's saved results.
 std::optional<raft::peer::Generation> OpenReady(const std::filesystem::path& spool, const Source& expected);

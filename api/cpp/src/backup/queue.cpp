@@ -1,15 +1,14 @@
 #include "queue.hpp"
 
 #include <fcntl.h>
-#include <openssl/evp.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <array>
 #include <stdexcept>
 
+#include "protection.hpp"
 #include "proto_file.hpp"
 
 namespace quorumkit::backup {
@@ -29,9 +28,8 @@ void Check(std::error_code error) {
 void Validate(const Source& source) {
   // Only the opaque job ID enters a path. Keep the group and instance
   // in the checked record, including when a new group reuses a name.
-  constexpr auto allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
-  if (source.job.empty() || source.job.size() > 128 || source.job.find_first_not_of(allowed) != std::string::npos ||
-      !peer::ValidName(source.instance) || !peer::ValidName(source.group) || !peer::ValidName(source.format)) {
+  ValidateKey({source.instance, source.job, {}}, 0);
+  if (!peer::ValidName(source.group) || !peer::ValidName(source.format)) {
     throw std::invalid_argument("Invalid backup source or job name");
   }
 }
@@ -56,7 +54,7 @@ void Charge(uint64_t& available, uint64_t amount) {
   available -= amount;
 }
 
-void Reserve(const fs::path& spool, int directory, Budget budget) {
+void Reserve(const fs::path& spool, int directory, Budget budget, uint64_t bytes, uint64_t blocks) {
   if (!budget.queue_bytes || !budget.reserve_bytes) {
     throw std::invalid_argument("Set the queue limit and volume reserve in bytes");
   }
@@ -81,11 +79,11 @@ void Reserve(const fs::path& spool, int directory, Budget budget) {
     throw std::runtime_error("Unknown backup queue block size");
   }
 
-  // One job directory and two length-prefixed records. Include room
-  // for rounding the files and growing the parent directory. The host
+  // Allow for allocation rounding and directory growth. The host
   // reserves extra space for other writers and filesystem maintenance.
   const auto block = std::max<uint64_t>(4096, volume.f_frsize);
-  const auto maximum = peer::kImage + kMaxMarker + 8 + 4 * block;
+  if (blocks > (UINT64_MAX - bytes) / block) throw std::length_error("Backup reservation too large");
+  const auto maximum = bytes + blocks * block;
   Charge(budget.queue_bytes, maximum);
 
   if (volume.f_bavail > UINT64_MAX / volume.f_frsize) {
@@ -99,13 +97,8 @@ void Reserve(const fs::path& spool, int directory, Budget budget) {
 // This local marker catches damage to a detached job. A remote receipt
 // needs its own authentication and an independent operator inventory.
 std::string Marker(const Source& source, const peer::Generation& image) {
-  std::array<unsigned char, 64> digest;
-  size_t size = 0;
   const auto& bytes = *image.record;
-  if (EVP_Q_digest(nullptr, "SHA3-512", nullptr, bytes.data(), bytes.size(), digest.data(), &size) != 1 ||
-      size != digest.size()) {
-    throw std::runtime_error("Cannot digest backup image");
-  }
+  const auto digest = Hash(bytes);
 
   peer::Writer marker;
   marker.data = "QKBJ";
@@ -161,7 +154,18 @@ Copy::Copy(fs::path spool, Source source, Budget budget)
   if (fs::symlink_status(spool_ / source_.job).type() != fs::file_type::not_found) {
     throw std::system_error(std::make_error_code(std::errc::file_exists));
   }
-  Reserve(spool_, lease_.Get(), budget);
+  // Two length prefixes, two rounded files, job and parent directories.
+  Reserve(spool_, lease_.Get(), budget, peer::kImage + kMaxMarker + 8, 4);
+}
+
+storage::File ReserveParts(const fs::path& spool, const Source& source, Budget budget, uint64_t bytes,
+                           uint64_t objects) {
+  auto lease = Lease(spool, source, LOCK_EX);
+  // The private tree has five levels: outbox, version, instance, job,
+  // parts. Allow for a temporary file and growth of the spool directory.
+  if (objects > UINT64_MAX - 7) throw std::length_error("Too many backup objects");
+  Reserve(spool, lease.Get(), budget, bytes, objects + 7);
+  return lease;
 }
 
 bool Copy::Pin(peer::Endpoint& voter) {

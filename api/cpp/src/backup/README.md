@@ -23,8 +23,9 @@ A second attempt with the same job ID fails.
 The host provisions a private queue directory outside the voter store.
 It owns the enrollment record that binds a group lifetime to `instance`,
 the source voter, the application format and the retry policy. Give each
-job a fresh name of 1 to 128 ASCII letters, digits, hyphens or underscores.
-Never change the directory or run an independent writer underneath a job.
+job a fresh name. Use 1 to 128 lowercase ASCII letters, digits, hyphens
+or underscores for instance and job names. Never change the directory
+or run an independent writer underneath a job.
 
 1. Construct `Copy` on a worker. The directory lock covers one reservation.
    Charge existing files, including interrupted jobs. Allow for the largest
@@ -58,3 +59,66 @@ This internal queue holds plaintext on a trusted volume. The digest
 checks the local copy for damage. The application still has to check
 its saved results. A remote recovery point requires a separate protected
 upload, verification and receipt in the operator's inventory.
+
+## What if the destination loses a reply?
+
+`Destination::Create` gets the key, byte count, reader and deadline.
+The directory adapter streams into a private file and checks sync and
+close. Linux `RENAME_NOREPLACE` and macOS `RENAME_EXCL` leave a competing
+writer's object alone. Sync the parent after the rename.
+
+`StoreExact` reads the key after every create. If the name already
+exists or the reply was lost, the length and every byte must still match.
+A short read, a different byte or a missing key leaves the part unconfirmed.
+A deadline can expire while the filesystem is busy. Check the same key on
+the next attempt. The worker checks cancellation between chunks. The host
+must arrange for a blocked filesystem call to finish or report an error.
+
+`raft_destination` runs these checks on a memory provider and a private
+directory. It also lets another writer create the same key during a copy.
+Only the first complete object can win.
+
+## Which key opens the December copy?
+
+The worker borrows a 32-byte recovery key from the operator. Keep it
+separate from peer keys. Record its reference in the recovery inventory
+and keep older keys available while their backups are in use.
+
+Version 1 of `QKBP` uses OpenSSL AES-256-GCM. Each object starts with
+`QKBP`, the version byte and a fresh 12-byte random nonce. A 16-byte
+tag follows the ciphertext. The authenticated data includes the version,
+key reference, source instance, job ID and object kind. A part also names
+its zero-based part number. `Unseal` gives the caller a complete verified
+object only after the tag check succeeds.
+
+`raft_protection` reads a December part after writing a January part
+with a different key. It checks each field, a truncated object, an empty
+manifest and an 8 MiB part. Never deploy the synthetic test keys.
+
+## What reached the second directory?
+
+`Prepare` splits one checked `QKRI` record into 8 MiB parts. A short
+last part ends at the last byte of the record. Empty application state
+still has a zero length in the record. The worker saves the protected
+parts under `.outbox` in the private queue before it starts an upload.
+A restart checks the existing parts. Once the protected manifest exists,
+a missing part stops the job. Retrying with a new nonce would change the
+bytes under an existing name.
+
+The manifest starts with `QKBM` and version byte 1. It records the
+protocol `native-raft`, instance, job, group, format, key reference,
+capture time in UTC milliseconds, term, index, record length and part
+count. A four-byte count precedes each string. The part count also
+uses four bytes. The other integers use eight. All use network order.
+The SHA3-512 digest of the record comes next, followed by the digests
+of the protected parts in order. The record length fixes every range.
+The worker seals the whole manifest and puts its digest in the plan.
+
+`Upload` checks the protected bytes at each destination key and writes
+the manifest last. `Verify` needs the trusted plan, key and destination.
+It checks each object before assembling the private application image.
+`raft_archive` stalls the first upload after one part, finishes the
+second upload and loses the first manifest reply. It checks both books
+with the voter and queue gone. The two selected cuts still give 7 and 9.
+The host must keep the plan in its own inventory and check the application
+before relying on that recovery point.
