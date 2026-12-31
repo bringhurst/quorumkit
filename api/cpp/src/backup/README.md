@@ -94,3 +94,31 @@ object only after the tag check succeeds.
 `raft_protection` reads a December part after writing a January part
 with a different key. It checks each field, a truncated object, an empty
 manifest and an 8 MiB part. Never deploy the synthetic test keys.
+
+## What reached the second directory?
+
+`Prepare` splits one checked `QKRI` record into 8 MiB parts. A short
+last part ends at the last byte of the record. Empty application state
+still has a zero length in the record. The worker saves the protected
+parts under `.outbox` in the private queue before it starts an upload.
+A restart checks the existing parts. Once the protected manifest exists,
+a missing part stops the job. Retrying with a new nonce would change the
+bytes under an existing name.
+
+The manifest starts with `QKBM` and version byte 1. It records the
+protocol `native-raft`, instance, job, group, format, key reference,
+capture time in UTC milliseconds, term, index, record length and part
+count. A four-byte count precedes each string. The part count also
+uses four bytes. The other integers use eight. All use network order.
+The SHA3-512 digest of the record comes next, followed by the digests
+of the protected parts in order. The record length fixes every range.
+The worker seals the whole manifest and puts its digest in the plan.
+
+`Upload` checks the protected bytes at each destination key and writes
+the manifest last. `Verify` needs the trusted plan, key and destination.
+It checks each object before assembling the private application image.
+`raft_archive` stalls the first upload after one part, finishes the
+second upload and loses the first manifest reply. It checks both books
+with the voter and queue gone. The two selected cuts still give 7 and 9.
+The host must keep the plan in its own inventory and check the application
+before relying on that recovery point.

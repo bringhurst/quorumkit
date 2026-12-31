@@ -1,0 +1,161 @@
+// The first upload stalls after one part. A saves a newer book. Finish
+// the uploads in reverse order, then take both A and the queue offline.
+#include "archive.hpp"
+
+#include <unistd.h>
+
+#include <array>
+#include <cassert>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+
+namespace quorumkit::backup {
+namespace {
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+constexpr Budget kBudget{256 * 1024 * 1024, 1024 * 1024};
+const Source kFirst{"registry-2026", "first", "fees", "book/1", 2};
+const Source kLater{"registry-2026", "later", "fees", "book/1", 3};
+
+Deadline Wait() { return {Deadline::Clock::now() + 30s}; }
+
+template <class Action>
+void Refuses(Action action) {
+  try {
+    action();
+    assert(false);
+  } catch (const std::runtime_error&) {
+  }
+}
+
+class Link : public Destination {
+ public:
+  explicit Link(Destination& store) : store_(store) {}
+
+  bool offline = false;
+  bool lost_manifest = false;
+  unsigned read_backs = 0;
+
+  Creation Create(const Key& name, uint64_t size, const SourceRead& source, Deadline deadline) override {
+    if (offline && name.part == 1) throw std::runtime_error("Second part stalled");
+    const auto result = store_.Create(name, size, source, deadline);
+    if (!name.part && result == Creation::kCreated) {
+      lost_manifest = true;
+      return Creation::kUnknown;
+    }
+    return result;
+  }
+
+  void Open(const Key& name, uint64_t size, const Sink& sink, Deadline deadline) override {
+    store_.Open(name, size, sink, deadline);
+    if (!name.part) ++read_backs;
+  }
+
+ private:
+  Destination& store_;
+};
+
+void Save(raft::peer::Endpoint& voter, raft::TimeMs now, const fs::path& spool, const Source& source,
+          const std::string& command, const std::string& state) {
+  raft::ReplicaView before;
+  assert(!voter.driver().GetView(before));
+  raft::LogPosition position;
+  assert(!voter.driver().Submit(now, before.term, command, position));
+  assert(voter.TakeUpdates().at(0).data == command);
+  assert(!voter.SaveSnapshot(now, state));
+  Copy copy(spool, source, kBudget);
+  assert(copy.Pin(voter));
+  copy.Step();
+  copy.Step();
+  assert(copy.Next() == Copy::Phase::kReady);
+}
+
+void Recover(const fs::path& root) {
+  const auto disk = root / "voter";
+  const auto spool = root / "queue";
+  const auto site = root / "site";
+  fs::create_directory(spool);
+  fs::permissions(spool, fs::perms::owner_all);
+  fs::create_directory(site);
+  auto destination = Directory(site);
+  const std::array<unsigned char, 32> example{1, 7, 42};
+  const Protection key{"test-only", example};
+  std::string first = "7/41:7";
+  first.resize(8 * 1024 * 1024 + 13, '\0');
+  const std::string later = "9/41:7/42:9";
+
+  Plan older, newer;
+  {
+    raft::peer::Endpoint voter({"fees", "a", {{"a"}, {}}}, {}, disk, true, "book/1", 0);
+    const auto now = voter.driver().NextDeadline().value();
+    assert(!voter.driver().Tick(now));
+    Save(voter, now, spool, kFirst, "41:7", first);
+    Refuses([&] { (void)Prepare(spool, kFirst, {1024, 1}, 1000, key, Wait()); });
+    assert(!fs::exists(spool / ".outbox"));
+    older = Prepare(spool, kFirst, kBudget, 1000, key, Wait());
+    assert(older.cut.index == 2 && older.image_bytes > first.size());
+
+    Link link(*destination);
+    link.offline = true;
+    Refuses([&] { Upload(spool, older, key, link, Wait()); });
+    const auto job = site / "v1/registry-2026/first";
+    assert(fs::exists(job / "parts/0") && !fs::exists(job / "parts/1") && !fs::exists(job / "manifest"));
+    Refuses([&] { (void)Verify(older, key, *destination, Wait()); });
+
+    // A remote outage cannot hold the local voter or its next save.
+    Save(voter, now, spool, kLater, "42:2", later);
+    newer = Prepare(spool, kLater, kBudget, 2000, key, Wait());
+    assert(newer.cut.index == 3);
+  }
+  fs::remove_all(disk);
+
+  Link resumed(*destination);
+  Upload(spool, newer, key, resumed, Wait());
+  assert(resumed.lost_manifest && resumed.read_backs == 1);
+  // No new reservation is needed for an already complete retry set.
+  const auto again = Prepare(spool, kFirst, {1024, 1}, 1000, key, Wait());
+  assert(again.manifest == older.manifest);
+  Refuses([&] { (void)Prepare(spool, kFirst, kBudget, 1001, key, Wait()); });
+  Upload(spool, again, key, resumed, Wait());
+  Upload(spool, older, key, resumed, Wait());
+  assert(resumed.read_backs == 3);
+
+  const auto missing = spool / ".outbox/v1/registry-2026/first/parts/1";
+  assert(fs::remove(missing));
+  Refuses([&] { (void)Prepare(spool, kFirst, kBudget, 1000, key, Wait()); });
+  assert(!fs::exists(missing));
+  fs::remove_all(spool);
+
+  // Use only the selected plan, recovery key and destination. A late
+  // completion cannot change the book identified by the newer plan.
+  assert(Verify(newer, key, *destination, Wait()).view.state == later);
+  assert(Verify(older, key, *destination, Wait()).view.state == first);
+  auto wrong = newer;
+  wrong.manifest = older.manifest;
+  Refuses([&] { (void)Verify(wrong, key, *destination, Wait()); });
+  wrong = newer;
+  ++wrong.cut.index;
+  Refuses([&] { (void)Verify(wrong, key, *destination, Wait()); });
+
+  const auto part = site / "v1/registry-2026/first/parts/1";
+  std::fstream file(part, std::ios::binary | std::ios::in | std::ios::out);
+  const auto byte = file.get();
+  file.seekp(0);
+  file.put(static_cast<char>(byte ^ 1));
+  file.close();
+  assert(file);
+  Refuses([&] { (void)Verify(older, key, *destination, Wait()); });
+  assert(Verify(newer, key, *destination, Wait()).view.state == later);
+}
+
+}  // namespace
+}  // namespace quorumkit::backup
+
+int main() {
+  auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-archive.XXXXXX").string();
+  assert(mkdtemp(pattern.data()));
+  quorumkit::backup::Recover(pattern);
+  std::filesystem::remove_all(pattern);
+}

@@ -1,0 +1,215 @@
+#include "archive.hpp"
+
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+
+namespace quorumkit::backup {
+namespace {
+
+namespace fs = std::filesystem;
+namespace peer = raft::peer;
+constexpr uint64_t kPartBytes = 8 * 1024 * 1024;
+
+Key Object(const Source& source, std::optional<uint32_t> part = {}) { return {source.instance, source.job, part}; }
+
+uint32_t Count(const Plan& plan) {
+  if (!plan.image_bytes || plan.image_bytes > peer::kImage) throw std::length_error("Invalid image length");
+  return static_cast<uint32_t>(1 + (plan.image_bytes - 1) / kPartBytes);
+}
+
+uint64_t Size(const Plan& plan, uint32_t number) {
+  return std::min(kPartBytes, plan.image_bytes - number * kPartBytes);
+}
+
+// Version 1 has one file. The record length fixes the count and length
+// of every part. The ordered digests cover the protected objects.
+std::string Header(const Plan& plan, Protection protection) {
+  ValidateKey(Object(plan.source), 0);
+  if (!peer::ValidName(plan.source.group) || !peer::ValidName(plan.source.format) ||
+      !peer::ValidName(plan.key_reference) || plan.key_reference != protection.reference ||
+      plan.cut.index < plan.source.minimum_index || !plan.cut.term || !plan.cut.index) {
+    throw std::invalid_argument("Invalid archive selection");
+  }
+
+  peer::Writer out;
+  out.data = "QKBM";
+  out.Byte(1);
+  out.Bytes("native-raft");
+  out.Bytes(plan.source.instance);
+  out.Bytes(plan.source.job);
+  out.Bytes(plan.source.group);
+  out.Bytes(plan.source.format);
+  out.Bytes(plan.key_reference);
+  out.Long(plan.captured_ms);
+  out.Position(plan.cut);
+  out.Long(plan.image_bytes);
+  out.Count(Count(plan));
+  return std::move(out.data);
+}
+
+std::string Read(Destination& store, const Key& key, size_t length, Deadline deadline) {
+  ValidateKey(key, length);
+  deadline.Check();
+  std::string data;
+  data.reserve(length);
+  store.Open(
+      key, length,
+      [&](std::span<const char> block) {
+        if (block.size() > length - data.size()) throw std::length_error("Long archive object");
+        data.append(block.data(), block.size());
+      },
+      deadline);
+  if (data.size() != length) throw std::length_error("Short archive object");
+  return data;
+}
+
+// This directory is private to the preparer. No upload can start until
+// the entire protected set, including its manifest, is on disk.
+std::string PrepareObject(Destination& outbox, const Key& key, Protection protection, std::string_view data,
+                          Deadline deadline) {
+  try {
+    auto object = Read(outbox, key, data.size() + kOverhead, deadline);
+    if (Unseal(key, protection, object) != data) throw std::runtime_error("Conflicting archive job");
+    return object;
+  } catch (const std::system_error& error) {
+    if (error.code() != std::errc::no_such_file_or_directory) throw;
+  }
+
+  auto object = Seal(key, protection, data);
+  StoreExact(outbox, key, object, deadline);
+  return object;
+}
+
+void Append(std::string& bytes, const Digest& digest) {
+  bytes.append(reinterpret_cast<const char*>(digest.data()), digest.size());
+}
+
+struct Manifest {
+  std::string object;
+  Digest image;
+  std::vector<Digest> parts;
+};
+
+Manifest Load(Destination& store, const Plan& plan, Protection protection, Deadline deadline) {
+  const auto header = Header(plan, protection);
+  const auto count = Count(plan);
+  const auto length = header.size() + (1 + count) * Digest{}.size();
+  const auto key = Object(plan.source);
+  auto object = Read(store, key, length + kOverhead, deadline);
+  if (Hash(object) != plan.manifest) throw std::runtime_error("Wrong archive manifest");
+  const auto bytes = Unseal(key, protection, object);
+  if (bytes.size() != length || !bytes.starts_with(header)) throw std::runtime_error("Wrong archive source");
+
+  // The expected count comes from the selected image size. No length
+  // from a remote object controls an allocation or a file name.
+  Manifest manifest{std::move(object), {}, std::vector<Digest>(count)};
+  auto offset = header.size();
+  const auto take = [&](Digest& digest) {
+    std::memcpy(digest.data(), bytes.data() + offset, digest.size());
+    offset += digest.size();
+  };
+  take(manifest.image);
+  for (auto& part : manifest.parts) take(part);
+  return manifest;
+}
+
+std::string Part(Destination& store, const Plan& plan, const Manifest& manifest, uint32_t number, Deadline deadline) {
+  const auto key = Object(plan.source, number);
+  auto object = Read(store, key, Size(plan, number) + kOverhead, deadline);
+  if (Hash(object) != manifest.parts.at(number)) throw std::runtime_error("Wrong archive part");
+  return object;
+}
+
+// Once the manifest exists, every protected byte is fixed. If a part
+// has gone missing, a new nonce would give the same key different bytes.
+// Verify the original set or stop. A complete retry needs no new space.
+bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, const std::string& record, Protection protection,
+                 Deadline deadline) {
+  std::unique_ptr<Destination> outbox;
+  try {
+    outbox = Directory(spool / ".outbox");
+    plan.manifest = Hash(Read(*outbox, Object(plan.source), length, deadline));
+  } catch (const std::system_error& error) {
+    if (error.code() == std::errc::no_such_file_or_directory) return false;
+    throw;
+  }
+
+  const auto checked = Verify(plan, protection, *outbox, deadline);
+  if (*checked.record != record) throw std::runtime_error("Prepared image changed");
+  return true;
+}
+
+}  // namespace
+
+Plan Prepare(const fs::path& spool, const Source& source, Budget budget, uint64_t captured_ms, Protection protection,
+             Deadline deadline) {
+  deadline.Check();
+  auto image = OpenReady(spool, source);
+  if (!image) throw std::runtime_error("Backup job is not ready");
+  Plan plan{
+      source, std::string(protection.reference), captured_ms, image->view.snapshot.position, image->record->size(), {}};
+  auto manifest = Header(plan, protection);
+  const auto count = Count(plan);
+  const auto objects = count + 1;
+  const auto metadata = manifest.size() + objects * Digest{}.size();
+  if (RecoverPlan(spool, plan, metadata + kOverhead, *image->record, protection, deadline)) {
+    return plan;
+  }
+
+  const auto bytes = plan.image_bytes + metadata + objects * kOverhead;
+  auto lease = ReserveParts(spool, source, budget, bytes, objects);
+  if (mkdirat(lease.Get(), ".outbox", 0700) != 0 && errno != EEXIST) throw std::system_error(storage::SysError());
+  if (auto ec = storage::SyncDirectory(lease.Get())) throw std::system_error(ec);
+
+  auto outbox = Directory(spool / ".outbox");
+  Append(manifest, Hash(*image->record));
+  const std::string_view record = *image->record;
+  for (uint32_t part = 0; part < count; ++part) {
+    const auto range = record.substr(part * kPartBytes, Size(plan, part));
+    const auto object = PrepareObject(*outbox, Object(source, part), protection, range, deadline);
+    Append(manifest, Hash(object));
+  }
+
+  plan.manifest = Hash(PrepareObject(*outbox, Object(source), protection, manifest, deadline));
+  return plan;
+}
+
+void Upload(const fs::path& spool, const Plan& plan, Protection protection, Destination& destination,
+            Deadline deadline) {
+  auto outbox = Directory(spool / ".outbox");
+  const auto manifest = Load(*outbox, plan, protection, deadline);
+  for (uint32_t part = 0; part < manifest.parts.size(); ++part) {
+    const auto bytes = Part(*outbox, plan, manifest, part, deadline);
+    StoreExact(destination, Object(plan.source, part), bytes, deadline);
+  }
+
+  // A lost answer to the final create uses the same manifest and key.
+  StoreExact(destination, Object(plan.source), manifest.object, deadline);
+}
+
+peer::Generation Verify(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
+  const auto manifest = Load(destination, plan, protection, deadline);
+  std::string bytes;
+  bytes.reserve(plan.image_bytes);
+  for (uint32_t part = 0; part < manifest.parts.size(); ++part) {
+    const auto object = Part(destination, plan, manifest, part, deadline);
+    bytes += Unseal(Object(plan.source, part), protection, object);
+  }
+  if (bytes.size() != plan.image_bytes || Hash(bytes) != manifest.image) {
+    throw std::runtime_error("Wrong archive image");
+  }
+
+  auto record = std::make_shared<const std::string>(std::move(bytes));
+  auto image = peer::ReadImage(*record);
+  if (image.group != plan.source.group || image.format != plan.source.format ||
+      image.snapshot.position.term != plan.cut.term || image.snapshot.position.index != plan.cut.index) {
+    throw std::runtime_error("Archive image does not match the selected cut");
+  }
+  deadline.Check();
+  return {std::move(record), std::move(image)};
+}
+
+}  // namespace quorumkit::backup
