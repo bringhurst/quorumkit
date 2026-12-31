@@ -130,6 +130,51 @@ theorem final_answer (answer : Answer) (event : AppendWait.Event Value) :
     AppendWait.step key payload (.done answer) event = .done answer := by
   cases event <;> rfl
 
+private theorem stays_done {t : Nat} {answer : Answer}
+    (run : ∀ k, wait (k + 1) = AppendWait.step key payload (wait k) (input k))
+    (finished : wait t = .done answer) : ∀ k ≥ t, wait k = .done answer := by
+  intro k later
+  obtain ⟨delay, rfl⟩ := Nat.exists_eq_add_of_le later
+  clear later
+  induction delay with
+  | zero => exact finished
+  | succ delay prior => rw [← Nat.add_assoc, run, prior, final_answer]
+
+/-- Start the clock at admission. The writer can finish saving the frame
+at any time. Until the first reply or stop reaches Alice, her retries
+can see the old journal. Check both orders of that race, including when
+the first reply comes from a later journal after a roll or restart. -/
+theorem first_answer {before saved image : Journal Value} {item : AppendRecord Value} {t : Nat}
+    {writer : Writer segment (AppendRecord Value)} (commit : before.commit writer index = some (saved, item))
+    (later : Continues saved image) (start : wait 0 = .admitted)
+    (run : ∀ k, wait (k + 1) = AppendWait.step item.request item.value (wait k) (input k))
+    (earlier : ∀ k < t, input k = .idle ∨ input k = .result before)
+    (first : input t = .stop ∨ input t = .result image) :
+    (input t = .stop ∧ ∀ k > t, wait k = .done .unknown) ∨
+    (input t = .result image ∧ ∀ k > t, wait k = .done (.applied item.position)) := by
+  -- A successful commit used a fresh request ID. No lookup in the old
+  -- journal could have given Alice a position before this reply.
+  have fresh := (recorded (committed_frame commit).saved).2
+  have missing : before.results.find? (·.request == item.request) = none := by
+    simp [List.find?_eq_none]
+    exact fun row member => (fresh row member).1
+  have waiting (k : Nat) (within : k ≤ t) : wait k = .admitted := by
+    induction k with
+    | zero => exact start
+    | succ k ih =>
+      rw [run, ih (by omega)]
+      rcases earlier k within with idle | previous
+      · rw [idle, AppendWait.step]
+      · simp [previous, AppendWait.step, retry, missing]
+
+  rcases first with stop | reply
+  · left
+    refine ⟨stop, stays_done (t := t + 1) run ?_⟩
+    rw [run, waiting t (Nat.le_refl _), stop, AppendWait.step]
+  · right
+    refine ⟨reply, stays_done (t := t + 1) run ?_⟩
+    rw [run, waiting t (Nat.le_refl _), reply, answered commit later]
+
 /-- Once the host admits a frame, a failed disk or lost reply leaves
 an unknown outcome. A caller that times out in the queue gets a refusal. -/
 theorem deadline (run : ∀ t, wait (t + 1) = AppendWait.step key payload (wait t) (input t))
@@ -140,11 +185,6 @@ theorem deadline (run : ∀ t, wait (t + 1) = AppendWait.step key payload (wait 
     cases wait t <;> exact ⟨_, rfl⟩
 
   obtain ⟨answer, done⟩ := finished
-  refine ⟨t + 1, answer, fun k later => ?_⟩
-  obtain ⟨delay, rfl⟩ := Nat.exists_eq_add_of_le later
-  clear later
-  induction delay with
-  | zero => exact done
-  | succ delay prior => rw [← Nat.add_assoc, run, prior, final_answer]
+  exact ⟨t + 1, answer, stays_done run done⟩
 
 end QuorumKit.SegmentedLog.History

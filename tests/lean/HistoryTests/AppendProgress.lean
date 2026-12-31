@@ -20,7 +20,7 @@ private def pair := (writer.hear ⟨segment, 1, 1⟩).hear ⟨segment, 2, 1⟩
 private def ready := pair.hear ⟨segment, 3, 1⟩
 private def saved := { before with results := [item] }
 
--- Without the archive, even repeated replies leave the count at zero.
+-- Without the archive, even repeated ACKs leave the count at zero.
 -- A stalled apply worker leaves the producer waiting after all three ACKs.
 #guard (pair.hear ⟨segment, 1, 1⟩).committed == 0
 #guard (before.commit pair 0).isNone
@@ -34,6 +34,25 @@ private def wait (events : List (AppendWait.Event UInt8)) :=
 #guard wait [.admission, .idle, .stop, .result saved] == .done .unknown
 #guard wait [.admission, .result saved, .stop] == .done (.applied item.position)
 #guard wait [.admission, .result { saved with results := [{ item with value := 43 }] }] == .admitted
+#guard wait [.admission, .result before, .result saved, .stop] == .done (.applied item.position)
+#guard wait [.admission, .result before, .stop, .result saved] == .done .unknown
+
+-- Repeat each stall for any number of turns. A second copy of the
+-- north office's ACK cannot finish the append. Without a reply or a
+-- timer event the host cannot finish Alice's call either.
+example (turns : Nat) : ((List.replicate turns (Ack.mk segment 1 1)).foldl Writer.hear pair).committed = 0 := by
+  induction turns with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ]
+    exact ih
+
+example (turns : Nat) : wait (.admission :: List.replicate turns (.result before)) = .admitted := by
+  induction turns with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ]
+    exact ih
 
 -- The coordinator can neither publish without a report nor skip the
 -- metadata commit that links the new writer to the seal.
