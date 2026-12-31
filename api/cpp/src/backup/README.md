@@ -58,3 +58,21 @@ This internal queue holds plaintext on a trusted volume. The digest
 checks the local copy for damage. The application still has to check
 its saved results. A remote recovery point requires a separate protected
 upload, verification and receipt in the operator's inventory.
+
+## What if the destination loses a reply?
+
+`Destination::Create` gets the key, byte count, reader and deadline.
+The directory adapter streams into a private file and checks sync and
+close. Linux `RENAME_NOREPLACE` and macOS `RENAME_EXCL` leave a competing
+writer's object alone. Sync the parent after the rename.
+
+`StoreExact` reads the key after every create. If the name already
+exists or the reply was lost, the length and every byte must still match.
+A short read, a different byte or a missing key leaves the part unconfirmed.
+A deadline can expire while the filesystem is busy. Check the same key on
+the next attempt. The worker checks cancellation between chunks. The host
+must arrange for a blocked filesystem call to finish or report an error.
+
+`raft_destination` runs these checks on a memory provider and a private
+directory. It also lets another writer create the same key during a copy.
+Only the first complete object can win.
