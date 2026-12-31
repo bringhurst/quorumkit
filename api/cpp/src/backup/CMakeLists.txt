@@ -31,6 +31,22 @@ if(TARGET QuorumKit::Transport)
 endif()
 
 if(BUILD_TESTING)
+  find_package(Threads REQUIRED)
+  # Run the worker and SDK caller separately. Each process loads the
+  # voter protobuf descriptors once and owns its own recovery handles.
+  add_executable(raft_seed_fixture "${PROJECT_SOURCE_DIR}/tests/cpp/raft/seed_fixture.cpp")
+  target_compile_options(raft_seed_fixture PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_include_directories(raft_seed_fixture PRIVATE "${PROJECT_SOURCE_DIR}/compat/braft/tests")
+  target_link_libraries(raft_seed_fixture PRIVATE quorumkit_backup_queue)
+
+  add_executable(raft_seed_api "${PROJECT_SOURCE_DIR}/tests/c/raft/seed.c"
+    "${PROJECT_SOURCE_DIR}/tests/cpp/raft/seed_api.cpp")
+  target_compile_options(raft_seed_api PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_seed_api PRIVATE QuorumKit::RaftPeer Threads::Threads)
+  add_dependencies(raft_seed_api raft_seed_fixture)
+  add_test(NAME raft_seed_api COMMAND raft_seed_fixture $<TARGET_FILE:raft_seed_api>)
+  set_tests_properties(raft_seed_api PROPERTIES LABELS simulation TIMEOUT 30)
+
   if(TARGET quorumkit_sync_recovery)
     add_executable(raft_seed_power "${PROJECT_SOURCE_DIR}/tests/cpp/raft/seed_power.cpp")
     target_compile_options(raft_seed_power PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -64,7 +80,6 @@ if(BUILD_TESTING)
 
   if(TARGET quorumkit_archive_link)
     find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-    find_package(Threads REQUIRED)
     add_executable(raft_remote_archive "${PROJECT_SOURCE_DIR}/tests/cpp/raft/remote_archive.cpp")
     target_link_libraries(raft_remote_archive PRIVATE quorumkit_archive_link Threads::Threads)
     target_compile_options(raft_remote_archive PRIVATE -Wall -Wextra -Werror -UNDEBUG)

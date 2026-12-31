@@ -31,5 +31,9 @@ quorumkit_raft_peer_take_reply
 quorumkit_raft_peer_tick
 quorumkit_raft_peer_transfer
 quorumkit_raft_peer_wait
+quorumkit_raft_seed_close
+quorumkit_raft_seed_open
+quorumkit_raft_seed_publish
+quorumkit_raft_seed_reopen
 quorumkit_raft_write_cancel
 quorumkit_raft_write_close

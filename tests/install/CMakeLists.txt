@@ -294,6 +294,13 @@ if(TARGET QuorumKit::RaftPeer)
   add_test(NAME installed_raft_export COMMAND installed_raft_export)
   list(APPEND installed_tests installed_raft_peer installed_raft_peer_cpp installed_raft_writes installed_raft_export)
 
+  if(TEST_RAFT_SEED_WORKER)
+    add_executable(installed_raft_seed ../c/raft/seed.c ../cpp/raft/seed_api.cpp)
+    target_link_libraries(installed_raft_seed PRIVATE QuorumKit::RaftPeer Threads::Threads)
+    add_test(NAME installed_raft_seed COMMAND "${TEST_RAFT_SEED_WORKER}" $<TARGET_FILE:installed_raft_seed>)
+    list(APPEND installed_tests installed_raft_seed)
+  endif()
+
   if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME installed_raft_peer_abi COMMAND "${CMAKE_COMMAND}"
       "-DNM=${CMAKE_NM}" "-DABI=${CMAKE_CURRENT_SOURCE_DIR}/../../api/c/raft-peer-abi.txt"

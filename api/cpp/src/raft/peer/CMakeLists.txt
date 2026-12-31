@@ -19,7 +19,7 @@ set_target_properties(quorumkit_raft_host quorumkit_braft_packets quorumkit_braf
   PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 include("${PROJECT_SOURCE_DIR}/cmake/Exports.cmake")
-add_library(quorumkit_raft_peer SHARED export.cpp membership.cpp peer.cpp)
+add_library(quorumkit_raft_peer SHARED export.cpp membership.cpp peer.cpp seed_host.cpp)
 set_target_properties(quorumkit_raft_peer PROPERTIES EXPORT_NAME RaftPeer)
 target_compile_options(quorumkit_raft_peer PRIVATE -Wall -Wextra -Werror)
 target_compile_features(quorumkit_raft_peer INTERFACE cxx_std_20)
@@ -52,8 +52,10 @@ if(QUORUMKIT_INSTALL)
   install(TARGETS quorumkit_raft_peer EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(FILES "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/backup.h"
                 "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/peer.h"
+                "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/seed.h"
                 "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/backup.hpp"
                 "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/peer.hpp"
+                "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/seed.hpp"
           DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/raft")
 endif()
 
