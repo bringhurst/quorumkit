@@ -465,6 +465,7 @@ class Peer final {
   }
 
  private:
+  friend class Backup;
   using Owner = std::unique_ptr<quorumkit_raft_peer, decltype(&quorumkit_raft_peer_close)>;
 
   Peer(Options options, quorumkit_raft_start start, const std::vector<std::string>& voters, uint64_t now_ms)

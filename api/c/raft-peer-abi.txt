@@ -1,3 +1,6 @@
+quorumkit_raft_export_close
+quorumkit_raft_export_finish
+quorumkit_raft_export_reserve
 quorumkit_raft_peer_add_voter
 quorumkit_raft_peer_begin_read
 quorumkit_raft_peer_check_applied
@@ -13,6 +16,7 @@ quorumkit_raft_peer_inspect
 quorumkit_raft_peer_leadership
 quorumkit_raft_peer_next
 quorumkit_raft_peer_open
+quorumkit_raft_peer_pin
 quorumkit_raft_peer_prepared
 quorumkit_raft_peer_progress
 quorumkit_raft_peer_queue_write

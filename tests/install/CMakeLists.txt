@@ -279,7 +279,10 @@ if(TARGET QuorumKit::RaftPeer)
   target_compile_features(installed_raft_writes PRIVATE c_std_11)
   target_link_libraries(installed_raft_writes PRIVATE QuorumKit::RaftPeer Threads::Threads)
   add_test(NAME installed_raft_writes COMMAND installed_raft_writes)
-  list(APPEND installed_tests installed_raft_peer installed_raft_peer_cpp installed_raft_writes)
+  add_executable(installed_raft_export ../cpp/raft/export.cpp)
+  target_link_libraries(installed_raft_export PRIVATE QuorumKit::RaftPeer Threads::Threads)
+  add_test(NAME installed_raft_export COMMAND installed_raft_export)
+  list(APPEND installed_tests installed_raft_peer installed_raft_peer_cpp installed_raft_writes installed_raft_export)
 
   if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME installed_raft_peer_abi COMMAND "${CMAKE_COMMAND}"

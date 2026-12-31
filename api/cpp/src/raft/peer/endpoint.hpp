@@ -53,6 +53,7 @@ class Endpoint final {
   Endpoint& operator=(const Endpoint&) = delete;
 
   const ReplicaConfig& config() const { return config_; }
+  const std::string& Format() const { return store_->Format(); }
   Driver& driver();
   void Restart(TimeMs now);
   const Candidate* Pending() const { return candidate_ ? &*candidate_ : nullptr; }

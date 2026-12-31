@@ -19,12 +19,19 @@ set_target_properties(quorumkit_raft_host quorumkit_braft_packets quorumkit_braf
   PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 include("${PROJECT_SOURCE_DIR}/cmake/Exports.cmake")
-add_library(quorumkit_raft_peer SHARED membership.cpp peer.cpp)
+add_library(quorumkit_raft_peer SHARED export.cpp membership.cpp peer.cpp)
 set_target_properties(quorumkit_raft_peer PROPERTIES EXPORT_NAME RaftPeer)
 target_compile_options(quorumkit_raft_peer PRIVATE -Wall -Wextra -Werror)
 target_compile_features(quorumkit_raft_peer INTERFACE cxx_std_20)
 target_include_directories(quorumkit_raft_peer INTERFACE "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/api/cpp/include>")
-target_link_libraries(quorumkit_raft_peer PRIVATE quorumkit_raft_host PUBLIC QuorumKit::RaftC)
+target_link_libraries(quorumkit_raft_peer PUBLIC QuorumKit::RaftC)
+
+if(QUORUMKIT_BUILD_BACKUP)
+  target_compile_definitions(quorumkit_raft_peer PUBLIC QUORUMKIT_RAFT_BACKUP=1)
+  target_link_libraries(quorumkit_raft_peer PRIVATE quorumkit_backup_queue)
+else()
+  target_link_libraries(quorumkit_raft_peer PRIVATE quorumkit_raft_host)
+endif()
 
 if(TARGET QuorumKit::Transport)
   target_sources(quorumkit_raft_peer PRIVATE link.cpp)
@@ -43,7 +50,9 @@ if(QUORUMKIT_INSTALL)
   endif()
 
   install(TARGETS quorumkit_raft_peer EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-  install(FILES "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/peer.h"
+  install(FILES "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/backup.h"
+                "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/peer.h"
+                "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/backup.hpp"
                 "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/peer.hpp"
           DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/raft")
 endif()
@@ -83,6 +92,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host ZLIB::ZLIB)
 
   find_package(Threads REQUIRED)
+  add_executable(raft_export "${PROJECT_SOURCE_DIR}/tests/cpp/raft/export.cpp")
+  target_compile_options(raft_export PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_export PRIVATE QuorumKit::RaftPeer Threads::Threads)
+  add_test(NAME raft_export COMMAND raft_export)
+  set_tests_properties(raft_export PROPERTIES LABELS simulation TIMEOUT 30)
+
   add_executable(raft_peer_c "${PROJECT_SOURCE_DIR}/tests/c/raft/peer.c")
   target_compile_features(raft_peer_c PRIVATE c_std_11)
   target_compile_options(raft_peer_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)

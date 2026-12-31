@@ -43,6 +43,7 @@ class Copy final {
   // then publish the ready record. No step calls the voter again.
   void Step();
   Phase Next() const { return phase_; }
+  raft::LogPosition Position() const { return image_.value().view.snapshot.position; }
 
  private:
   std::filesystem::path spool_;
