@@ -84,6 +84,10 @@ def expire [DecidableEq Value] (book : Journal Value) (expected : Segment)
   let .sealed records (some next) := entry | none
   guard (expected = book.first ∧ next.lineage = expected.lineage ∧ next.number = expected.number + 1)
   guard (next.start = expected.start + records.length ∧ next.start ≤ book.results.length)
+  -- The host reads the committed link. Check the assignment carried by
+  -- that link against the one we installed if it reaches the active end.
+  guard (next.valid ∧ next.generation = expected.generation)
+  guard (next.number = book.active.number → next = book.active)
   guard (next.number ≤ book.active.number ∧ records.isPrefixOf book.live)
   return { book with first := next }
 

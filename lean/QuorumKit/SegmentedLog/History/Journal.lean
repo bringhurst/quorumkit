@@ -83,9 +83,20 @@ theorem expire_prefix (step : book.expire segment entry = some next) :
     | none => simp [Journal.expire] at step
     | some successor =>
       simp [Journal.expire, guard, Option.bind_eq_some_iff] at step
-      obtain ⟨⟨rfl, origin, _⟩, ⟨start, fits⟩, _, rfl⟩ := step
+      obtain ⟨⟨rfl, origin, _⟩, ⟨start, fits⟩, _, _, _, rfl⟩ := step
       refine ⟨rfl, origin, by simp [start], fits, ?_⟩
       simp [Journal.live, start, List.drop_drop]
+
+/-- Reaching the active segment requires its exact assignment. An
+older link at the same log offset cannot replace its writer or roster. -/
+theorem expire_assignment (step : book.expire segment entry = some next) :
+    next.first.valid ∧ next.first.generation = book.first.generation ∧
+    (next.first.number = book.active.number → next.first = book.active) := by
+  unfold Journal.expire at step
+  split at step <;> try contradiction
+  simp [guard, Option.bind_eq_some_iff] at step
+  obtain ⟨⟨rfl, _⟩, _, ⟨valid, same⟩, current, _, rfl⟩ := step
+  exact ⟨valid, same, current⟩
 
 /-- A partition that installed the successor refuses even a delayed
 frame with the next unused offset and the correct log ID. -/

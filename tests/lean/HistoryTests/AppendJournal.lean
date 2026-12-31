@@ -69,4 +69,43 @@ private def recover : Option (Journal (List UInt8)) := do
 #guard save.isSome
 #guard recover.isSome
 
+-- Lose the reply for 42, recover the roll and commit 43. The reader's
+-- cursor moves past 42. A retry still gets its saved position.
+private def readAcrossRoll : Option Bool := do
+  let (saved, decision) ← save
+  let moved ← saved.roll first decision
+  let leader : Writer second Item := {}
+  let (sent, frame) ← moved.issue leader 2 43 [43]
+  let a : Disk second 2 Item := {}
+  let b : Disk second 3 Item := {}
+  let left := (← a.stage 2 frame).flush
+  let right := (← b.stage 2 frame).flush
+  let heard := (sent.hear left.ack).hear right.ack
+  let (committed, item) ← moved.commit heard 0
+  guard (item.position = ⟨7, 2⟩)
+  guard (moved.applyFrame second 0 frame.record = some committed)
+
+  let old ← Page.sealed first decision saved.live
+  let current ← Page.fresh second .active heard left
+  let .records pair := read first [old, current] 1 2 | none
+  guard (pair.map AppendRecord.request = [42, 43])
+  let expired ← committed.expire first decision
+  guard (read expired.first [current] 1 2 = .expired 2)
+  guard (read expired.first [current] 2 1 = .records [item])
+  return retry expired.results (some 42) [42, 0, 255] == .committed ⟨7, 1⟩
+
+#guard readAcrossRoll == some true
+
+-- A delayed message can carry the right number and offset with a
+-- different successor. Never move the log start to that assignment.
+private def staleLink (change : Segment → Segment) : Option Bool := do
+  let (saved, decision) ← save
+  let moved ← saved.roll first decision
+  let .sealed records (some next) := decision | none
+  return (moved.expire first (.sealed records (some (change next)))).isNone
+
+#guard staleLink (fun s => { s with generation := 2 }) == some true
+#guard staleLink (fun s => { s with writer := 3 }) == some true
+#guard staleLink (fun s => { s with copies := [2, 2] }) == some true
+
 end HistoryTests.AppendJournal
