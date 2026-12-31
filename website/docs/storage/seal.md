@@ -208,6 +208,45 @@ the installed assignment when the log start reaches the active segment.
 [journal]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Journal.lean
 [results]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Journal.lean
 
+## When can Alice stop waiting?
+
+Alice asks the south office to append request 42. The north office
+acknowledges the write twice. The archive stays silent. Can Alice get
+a position for the record?
+
+Run these checks from the checkout root:
+
+```sh
+lake build HistoryTests.AppendProgress HistoryTests.RepairProgress
+```
+
+In [the first run][wait-run], the committed count stays at zero. Give
+the writer a covering acknowledgment from each disk. With the same
+leader and assignment, [Receives.all_saved][wait-proof] takes the last
+of those arrival times. Every later count covers the record. A majority
+of the partition group must be able to communicate, apply the next
+journal update and save the result before the service can reply.
+
+Keep the service running and fire Alice's timer. A deadline before
+admission gives her a refusal. A deadline after admission leaves the
+outcome unknown if the reply has yet to arrive. [first_answer][wait-proof]
+checks both orders. A late reply leaves Alice's first answer alone.
+If neither the timer nor the reply arrives, she can wait forever.
+
+In [the repair run][repair-run], the archive grants the sender credit
+for one record and two bytes. The next record needs three bytes. Grant
+the extra byte and watch it reach disk. [Service.catches_up][repair-proof]
+starts after the last restart. It needs a live source for the fixed seal,
+credit, scheduled sends, delivery after retries, a working disk, a return
+path for acknowledgments and a metadata quorum to publish progress.
+The run stops each service in turn. After the last publication the
+sender can wake up without sending another packet.
+
+[wait-run]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/AppendProgress.lean
+[wait-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/AppendProgress.lean
+[repair-run]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/RepairProgress.lean
+[repair-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/RepairProgress.lean
+
 ## Can the archive delete the old file now?
 
 Bob still has the first segment open. The archive also has it open to
