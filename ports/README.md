@@ -144,6 +144,11 @@ Include `quorumkit/raft/backup.hpp`. Reserve space on a worker, call
 The resulting copy stays on the local volume. Keep it until the remote
 worker has verified the archive and saved its receipt.
 
+Run `tools/quorumkit/quorumkit-archive --help` under the installed triplet.
+CMake names the worker `QuorumKit::Archive`. Follow the [recovery
+drill](../website/docs/raft/recover-book.md) to check both saved replies
+with `quorumkit/raft/seed.hpp` after removing the queue.
+
 For the braft adapter, choose `merged-meta` if several groups share
 term and vote records in LevelDB. This also enables `braft`. Both
 features bring in protobuf and expose the same adapter target:

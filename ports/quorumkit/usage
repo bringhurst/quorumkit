@@ -32,6 +32,8 @@ Deploy the Lean shared library next to the QuorumKit shared library.
 With the backup feature, link QuorumKit::RaftPeer and include
 quorumkit/raft/backup.hpp. Pin a published snapshot on the voter.
 Finish the local copy on a worker. Ship the OpenSSL crypto library.
+Run tools/quorumkit/quorumkit-archive --help for publication and recovery.
+Check an isolated seed with quorumkit/raft/seed.hpp.
 
 With the braft feature, run a live voter with QuorumKit::RaftPeer.
 Include quorumkit/raft/peer.h and ship the voter shared library.

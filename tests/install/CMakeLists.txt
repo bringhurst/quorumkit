@@ -270,6 +270,14 @@ if(TEST_RAFT_BACKUP)
   if(NOT "QUORUMKIT_RAFT_BACKUP=1" IN_LIST peer_features)
     message(FATAL_ERROR "The installed voter has no backup queue")
   endif()
+
+  # Run a new voter process after removing the original voter and queue.
+  add_executable(installed_archive_book ../../api/cpp/examples/raft/book.cpp)
+  target_link_libraries(installed_archive_book PRIVATE QuorumKit::RaftPeer)
+  add_test(NAME installed_archive_operator COMMAND "${CMAKE_COMMAND}"
+    "-DTOOL=$<TARGET_FILE:QuorumKit::Archive>" "-DBOOK=$<TARGET_FILE:installed_archive_book>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_archive.cmake")
+  list(APPEND installed_tests installed_archive_book)
 endif()
 
 if(TARGET QuorumKit::RaftPeer)
