@@ -29,9 +29,33 @@ private def run (events : List Event) := events.foldlM (Replica.step 7) start
 private theorem aligned : Aligned 7 start := by
   exact ⟨rfl, initial, [], [], by decide, rfl, rfl, by simp, .done⟩
 
--- Each disk has acknowledged the two frames. Only the first command
--- has reached this replica's local snapshot so far.
-private def writer : Writer segment Record := { issued := [first, change], counts := fun _ => 2 }
+-- The partition snapshot covers only the first command. Each data
+-- replica already has both frames. Receive one ACK per assigned disk.
+private def issued : Writer segment Record := { issued := [first, change] }
+private def writer := ((issued.hear ⟨segment, 1, 2⟩).hear ⟨segment, 2, 2⟩).hear ⟨segment, 3, 2⟩
+private def sent (peer : Nat) : List Ack := if peer ∈ segment.copies then [⟨segment, peer, 2⟩] else []
+
+private theorem heard : History.Backed writer (fun ack => ack ∈ sent ack.sender) := by
+  have empty : History.Backed issued (fun ack => ack ∈ sent ack.sender) := fun _ => .inl rfl
+  exact ((empty.hear (ack := ⟨segment, 1, 2⟩) (by decide)).hear (ack := ⟨segment, 2, 2⟩)
+    (by decide)).hear (ack := ⟨segment, 3, 2⟩) (by decide)
+
+private def data (peer : Nat) : Disk segment peer Record := { saved := [first, change] }
+
+private theorem delivery {peer : Nat} (member : peer ∈ segment.copies) :
+    History.Run writer.issued (data peer) (sent peer) [] := by
+  -- Both frames arrive before the first flush. Restart the disk after
+  -- it sends the cumulative ACK. The writer can still count that ACK.
+  have valid : segment.valid := by decide
+  have one : History.Run writer.issued ({ pending := [first] } : Disk segment peer Record) [] [] :=
+    .stage (sender := 1) (frame := ⟨segment, 0, first⟩) .start rfl
+      (by simp [Disk.stage, valid, member, show segment.writer = 1 from rfl])
+  have two : History.Run writer.issued ({ pending := [first, change] } : Disk segment peer Record) [] [] :=
+    .stage (sender := 1) (frame := ⟨segment, 1, change⟩) one rfl
+      (by simp [Disk.stage, valid, member, show segment.writer = 1 from rfl])
+  simp only [sent, member, ↓reduceIte]
+  exact two.flush.ack.restart
+
 private theorem chosen : Chosen initial command corrected := by
   have savedFrame : initial.book.commit writer 1 = some (corrected.book, change) := by decide
   exact .append rfl savedFrame
@@ -48,17 +72,34 @@ example : ∃ entries, Run initial entries corrected := (cut.project aligned).2
 private def frozen : State := { corrected with applied := 3, fenced := true }
 private def retired : Replica := ⟨{ saved with log := [command, stop], committed := 3 }, frozen, .idle⟩
 
--- Lose the callback a second time, now at the stop. Derive the retry
--- result and the bytes Bob reads from the contract for this execution.
-private theorem contract : QuorumKit.Specification.AppendGuarantee (History.result change) change.value
-    (History.view corrected.book) (History.view frozen.book) := by
+-- Lose the callback a second time, now at the stop.
+private theorem stoppedRun : Execution 7 finish [.deliver stop, .saved, .restart true] retired := by
   let writing := { finish with phase := Phase.writing stop }
   let waiting : Replica := ⟨retired.disk, corrected, .awaitingApply stop⟩
-  have stoppedRun : Execution 7 finish [.deliver stop, .saved, .restart true] retired :=
-    .step (t := writing) trivial (by decide +revert)
-      (.step (t := waiting) ⟨frozen, .stop⟩ rfl (.step trivial (by decide +revert) .done))
+  exact .step (t := writing) trivial (by decide +revert)
+    (.step (t := waiting) ⟨frozen, .stop⟩ rfl (.step trivial (by decide +revert) .done))
+
+private def files (peer : Nat) : Batch.Files :=
+  ⟨⟨segment, peer, 2, 68, false⟩, Batch.frame first ++ Batch.frame change, [0, 33]⟩
+
+-- Use any of the three disk histories. The bytes at offset 1 and the
+-- reply after restart must come from the same acknowledged frame.
+private theorem from_copy {peer : Nat} (member : peer ∈ segment.copies) (tail : Batch.Bytes) (index : List Nat) :
+    (∃ loaded offsets, Batch.recover segment peer
+      { files peer with data := (files peer).data ++ tail, index } = some (loaded, offsets) ∧
+      loaded.saved[1]? = some change) ∧
+    QuorumKit.Specification.AppendGuarantee (History.result change) change.value
+      (History.view corrected.book) (History.view frozen.book) := by
   have savedFrame : initial.book.commit writer 1 = some (finish.state.book, change) := by decide
-  exact stoppedRun.guarantee (cut.project aligned).1 savedFrame
+  have synced : Batch.prepare (data peer) = some (files peer) := by
+    simp only [Batch.prepare, Batch.belongs, member, decide_true]
+    rfl
+  exact (stoppedRun.from_disk member (delivery member) heard synced tail index savedFrame
+    (cut.project aligned).1).2
+
+private theorem contract : QuorumKit.Specification.AppendGuarantee (History.result change) change.value
+    (History.view corrected.book) (History.view frozen.book) :=
+  (from_copy (peer := 3) (by decide) [255] [0, 100]).2
 
 example : (History.view frozen.book).lookup 42 [42, 0, 255] = some ⟨7, 1⟩ :=
   (contract.retry _ _).mpr ⟨rfl, rfl⟩

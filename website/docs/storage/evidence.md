@@ -47,6 +47,37 @@ progress or recover a missing event.
 | Stream credits survive a smaller offer | [Safe.replay, keep_credit, in_order, admitted][stream] | [Two in-flight records](stream.md). Cutting the byte edge strands the second frame. Compare two windows on 24 records. | D flushes the repair before sending its ACK. Authenticate the generation and reopen the same sealed feed. Check source admission at each request. |
 | A reconnect can recover a known request | [original_position, prior_result, unique_records, position_taken][requests] | [One lost reply](stream.md). A stream sequence alone leaves the outcome unknown. | All three services return `(7,1)` for Bob. Transfer the results and restore them before serving after a crash. |
 
+## What if the application callback never ran?
+
+Alice sends correction 42 for file 1042. Each of three disks saves
+records 41 and 42, acknowledges both and restarts. The partition group
+commits the correction in slot 2. Cut power to the archive after it
+saves that slot and before it applies the command. Can Bob still read
+Alice's bytes at offset 1?
+
+Run `lake build HistoryTests.PartitionHost` from the checkout root.
+In [from_copy][callback-run], choose any of the three data disks. Give
+it an unfinished tail and an old byte index. [Execution.from_disk][from-disk]
+connects the frame it reopens to [Alice's saved result][contract].
+A retry with `[42, 0, 255]` returns `(7, 1)`. Bob reads those same bytes.
+A different payload cannot recover that position under request 42.
+
+Follow the archive through [two restarts][callback-run]. The first one
+applies the command from disk. The second one leaves the result alone.
+Move the crash before the save and the group has to send the command
+again. [Execution.project][callbacks] proves which partition decisions
+the host model applies, including during [snapshot recovery](seal.md#which-snapshot-survives-a-power-cut).
+
+The host authenticates acknowledgments and committed commands. It saves
+each partition slot and its commit marker together. It drains callbacks
+before restarting. A fresh read needs all the live pages at one barrier.
+The proof covers this model under those assumptions.
+
+[callback-run]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/PartitionHost.lean
+[contract]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Append.lean
+[callbacks]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Host.lean
+[from-disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Append.lean
+
 ## How far did the searches get?
 
 Each breadth-first search keeps the first path to a state. Depth is
