@@ -37,4 +37,9 @@ struct Preview {
 // credentials or deletion rights are needed for a preview.
 Preview PreviewExpiry(const Inventory& inventory, std::string_view group, const Retention& policy);
 
+namespace detail {
+Preview Select(const Inventory& inventory, std::string_view group, const Retention& policy,
+               std::vector<Receipt> receipts);
+}  // namespace detail
+
 }  // namespace quorumkit::backup

@@ -16,6 +16,7 @@ namespace detail {
 // The recovery decision includes the exact record from the inventory.
 std::string EncodeReceipt(const Receipt& receipt);
 Receipt DecodeReceipt(std::string_view bytes);
+bool Newer(const Receipt& left, const Receipt& right);
 }  // namespace detail
 
 using CheckApplication = std::function<void(const raft::peer::ImageView&)>;
@@ -53,6 +54,8 @@ struct Inventory {
  private:
   friend class CheckpointArchive;
   friend class FileArchive;
+  friend class Removal;
+  std::vector<Receipt> LockedList(std::string_view group, const storage::File& lease) const;
   Receipt Record(const Plan& plan) const;
 };
 

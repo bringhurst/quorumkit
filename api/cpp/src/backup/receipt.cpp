@@ -104,16 +104,27 @@ std::optional<Receipt> Read(const Inventory& inventory, const std::string& job) 
   return receipt;
 }
 
+}  // namespace
+
 // A wall clock can move backwards. Compare only covered positions in
 // the same enrollment. Use one stable tie break for all readers.
-bool Newer(const Receipt& left, const Receipt& right) {
+bool detail::Newer(const Receipt& left, const Receipt& right) {
   if (left.plan.Through() != right.plan.Through()) return left.plan.Through() > right.plan.Through();
   return left.plan.source.job < right.plan.source.job;
 }
 
+namespace {
+
+// Expiry can stop after fencing the object keys and before retiring
+// the receipt. Reconcile the saved decision before using it again.
+void RequireActive(const Inventory& inventory, const std::string& job) {
+  if (detail::ReadPrivate(inventory.path, ("expire-" + job).c_str(), 16384)) {
+    throw std::runtime_error("Archive removal in progress");
+  }
+}
+
 template <class Visit>
-void Scan(const Inventory& inventory, std::string_view group, Visit visit) {
-  const auto lock = Lock(inventory, "inventory", LOCK_SH);
+void Scan(const Inventory& inventory, std::string_view group, const storage::File& lock, Visit visit) {
   for (const auto& entry : std::filesystem::directory_iterator(inventory.path)) {
     const auto name = entry.path().filename().string();
     if (!name.starts_with("receipt-") || name.ends_with(".quorumkit.tmp")) continue;
@@ -146,6 +157,7 @@ std::optional<Receipt> Inventory::Find(const std::string& job) const {
   const auto lock = Lock(*this, job, LOCK_SH);
   const auto receipt = Read(*this, job);
   if (receipt) {
+    RequireActive(*this, job);
     if (auto error = storage::SyncDirectory(lock.Get())) throw std::system_error(error);
   }
   return receipt;
@@ -153,19 +165,28 @@ std::optional<Receipt> Inventory::Find(const std::string& job) const {
 
 std::optional<Receipt> Inventory::Latest(std::string_view group) const {
   std::optional<Receipt> best;
-  Scan(*this, group, [&](Receipt found) {
-    if (!best || Newer(found, *best)) best = std::move(found);
+  const auto lock = Lock(*this, "inventory", LOCK_SH);
+  Scan(*this, group, lock, [&](Receipt found) {
+    if (!best || detail::Newer(found, *best)) best = std::move(found);
   });
+  if (best) RequireActive(*this, best->plan.source.job);
   return best;
 }
 
 std::vector<Receipt> Inventory::List(std::string_view group) const {
+  const auto lease = Lock(*this, "inventory", LOCK_SH);
+  auto receipts = LockedList(group, lease);
+  for (const auto& receipt : receipts) RequireActive(*this, receipt.plan.source.job);
+  return receipts;
+}
+
+std::vector<Receipt> Inventory::LockedList(std::string_view group, const storage::File& lease) const {
   std::vector<Receipt> result;
-  Scan(*this, group, [&](Receipt found) {
+  Scan(*this, group, lease, [&](Receipt found) {
     if (result.size() == 16384) throw std::length_error("Inventory exceeds the review limit");
     result.push_back(std::move(found));
   });
-  std::ranges::sort(result, Newer);
+  std::ranges::sort(result, detail::Newer);
   return result;
 }
 
@@ -190,6 +211,9 @@ Receipt Inventory::Record(const Plan& plan) const {
   if (now < 0) throw std::runtime_error("Missing UTC confirmation time");
 
   const auto lock = Lock(*this, plan.source.job, LOCK_EX);
+  // A late verification cannot bring a retired generation back into
+  // discovery, even if its old publisher kept every protected byte.
+  RequireActive(*this, plan.source.job);
   if (auto previous = Read(*this, plan.source.job)) {
     if (auto error = storage::SyncDirectory(lock.Get())) throw std::system_error(error);
     // A lost reply never changes the time of the first confirmation.

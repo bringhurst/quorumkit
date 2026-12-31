@@ -2,7 +2,7 @@
 find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
 add_library(quorumkit_backup_queue STATIC
   archive.cpp controller.cpp controller_store.cpp cut.cpp delivery.cpp destination.cpp expiry.cpp protection.cpp
-  queue.cpp receipt.cpp recovery.cpp schedule.cpp seed.cpp
+  queue.cpp receipt.cpp recovery.cpp removal.cpp schedule.cpp seed.cpp
 )
 set_target_properties(quorumkit_backup_queue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(quorumkit_backup_queue PRIVATE -Wall -Wextra -Werror)
@@ -72,7 +72,7 @@ if(BUILD_TESTING)
     set_tests_properties(raft_remote_archive PROPERTIES TIMEOUT 30)
   endif()
 
-  foreach(test archive backup_queue destination expiry protection backup_schedule recovery_claim seed recovery_steps seed_handoff)
+  foreach(test archive backup_queue destination expiry protection backup_schedule recovery_claim removal seed recovery_steps seed_handoff)
     add_executable(raft_${test} "${PROJECT_SOURCE_DIR}/tests/cpp/raft/${test}.cpp")
     target_link_libraries(raft_${test} PRIVATE quorumkit_backup_queue)
     target_compile_options(raft_${test} PRIVATE -Wall -Wextra -Werror -UNDEBUG)

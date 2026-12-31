@@ -58,6 +58,13 @@ File Parent(int root, const Key& key, bool create) {
   auto version = Child(root, "v1", create);
   auto instance = Child(version.Get(), key.instance.c_str(), create);
   auto job = Child(instance.Get(), key.job.c_str(), create);
+
+  // A stale writer cannot recreate a deleted part under its old key.
+  struct stat retired{};
+  if (fstatat(job.Get(), "retired", &retired, AT_SYMLINK_NOFOLLOW) == 0) {
+    throw std::system_error(std::make_error_code(std::errc::operation_not_permitted));
+  }
+  if (errno != ENOENT) throw std::system_error(storage::SysError());
   if (key.part) return Child(job.Get(), "parts", create);
   return job;
 }
@@ -129,7 +136,9 @@ class Stage {
 class Folder final : public Destination {
  public:
   explicit Folder(const std::filesystem::path& path) : root_(open(path.c_str(), kDirectory)) {
-    if (root_.Get() < 0) throw std::system_error(storage::SysError());
+    // Restores and publishers share a site lease. Offline maintenance
+    // requires every handle to close, including the remote gateway's.
+    if (root_.Get() < 0 || root_.Lock(LOCK_SH | LOCK_NB) < 0) throw std::system_error(storage::SysError());
   }
 
   Creation Create(const Key& key, uint64_t length, const SourceRead& read, Deadline deadline) override {

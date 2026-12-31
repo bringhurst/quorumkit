@@ -64,12 +64,16 @@ Digest Review(const Inventory& inventory, std::string_view group, const Retentio
 }  // namespace
 
 Preview PreviewExpiry(const Inventory& inventory, std::string_view group, const Retention& policy) {
+  return detail::Select(inventory, group, policy, inventory.List(group));
+}
+
+Preview detail::Select(const Inventory& inventory, std::string_view group, const Retention& policy,
+                       std::vector<Receipt> receipts) {
   const auto hour = policy.as_of_ms / kHourMs;
   Windows hours{hour, policy.hours};
   Windows days{hour / 24, policy.days};
   Windows weeks{Week(hour / 24), policy.weeks};
 
-  auto receipts = inventory.List(group);
   std::vector<Selection> entries;
   // Keep pointers valid until both protection lists have been checked.
   entries.reserve(receipts.size());

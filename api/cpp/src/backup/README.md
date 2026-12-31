@@ -374,6 +374,47 @@ retries the first job once and finds one newer request at index 5.
 Only a verified receipt advances coverage. A late ticket from the old
 owner cannot finish a new attempt.
 
+## Which copies could leave the archive?
+
+The worker never starts deletion on a timer. `PreviewExpiry` reads one
+operator inventory. It reports the job, covered position and every reason
+to keep it. A candidate has no reason left. Review at most 16,384 receipts
+at once. An incomplete or damaged inventory stops the review.
+
+Use a UTC review time in milliseconds since the Unix epoch. Keep the
+highest verified position in each of the last 24 hours, 14 days and eight
+weeks by default. Include the current partial window. Days start at
+midnight and weeks start on Monday. A repeated cut counts once. The job
+name breaks ties. The latest verified position at this destination stays
+protected even with all three counts at zero. Add operator holds and
+active restores by job name. Missing protected jobs require investigation.
+
+`Removal` covers one named job on an offline directory destination. Give
+the maintenance owner the original receipt, preview digest and reference
+to the operator's approval. Keep the recovery key with the recovery owner.
+
+1. Fence other writers and operators. Freeze the hold and restore lists.
+   Stop the gateway and close every reader and publisher. The maintenance
+   owner locks the private inventory and site directories. Keep this
+   offline window in force across any restart.
+2. Recompute the preview. Check the selected and latest manifest digests
+   and the length of every part in the latest copy. Schedule full restore
+   drills separately. Only the recovery reader can check the application.
+3. Sync `expire-<job>` in the inventory. `Step` fences old uploads with a
+   permanent `retired` directory and moves the receipt to `expired-<job>`.
+   The next step removes the manifest. Each remaining step removes one
+   numbered part. Sync the parent after each removal.
+4. On failure reopen with the same decision and check each name again.
+   A changed preview or hold stops removal. Keep the site offline for
+   review. Never reuse the job name or remove the retirement records.
+
+`raft_expiry` checks both sides of a Monday boundary. `raft_removal`
+interrupts every step, holds a restore reader open and replaces a part
+with a link. The latest copy must still give 9. An abandoned upload has
+no receipt to review here. Leave it alone until the owner can prove the
+publisher has stopped, the grace period passed and the manifest is absent
+at its exact key. A directory listing cannot establish those facts.
+
 ## Which upload counts?
 
 Keep a private operator directory per source instance and destination
