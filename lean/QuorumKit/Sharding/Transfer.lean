@@ -102,7 +102,7 @@ def Task.pauses (task : Task size) (row : Row size) : Bool :=
 
 /-- Freeze only after saving every source's retirement. From that point
 recovery finishes forward. The image includes final offsets, data and
-request results. Verify the complete copy before asking for a decision. -/
+request results. Verify the complete copy before publishing the map. -/
 def Task.advance (task : Task size) (revision : Nat) (command : Command) : Option Stage :=
   match task.stage, command with
   | .intent, .abort => some .aborted

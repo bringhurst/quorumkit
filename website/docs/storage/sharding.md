@@ -311,3 +311,43 @@ consistent map and refresh its cache when an assignment changes.
 Each process exits after printing its answer. No voter or map file
 survives. Remove the `build/route-*` directories you created and your
 copy of `Route.java` when you finish.
+
+## Can the old office start serving again?
+
+A stopped assignment stays closed across elections and restarts. Each
+SDK checks a route against the row, the group's current term and a stop
+bit. The host reads those values from the receiving group's committed
+state. It must serialize that check with the write. Removing a row from
+the directory leaves the old office's disk untouched.
+
+[Try a merge](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/PartitionStops.lean)
+on a 16-key ring. The north office handles `[12,0)`. The south office
+handles `[0,4)`. The coordinator loses power after the north office saves
+its stop. Can the south office still take a correction at key 1?
+
+```sh
+lake build HistoryTests.PartitionStops
+```
+
+`partialMerge` checks that the south office can take the correction.
+Key 14 has no writer. In `oneGroup` a single group owns both ranges.
+It votes once on the merge. It still has to stop each range separately.
+
+This model takes the decision before the first local stop. A commit
+obliges the coordinator to finish the move. A new coordinator finds
+the [next missing
+stop](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Handoff.lean)
+by reading the operation and both groups' logs. After both stops, seal
+the source data, verify the copy and publish the map. Each new owner saves
+its grant before accepting requests.
+
+`transferred` loses the reply after every save during a split, a merge
+and a move to the archive. At the end, four old grants remain on disk.
+Only group 10 can write keys 14 and 1. The neighbor still serves key 5.
+
+[Run.ownership](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Handoff.lean)
+counts every installed grant, including those absent from the current map.
+[Run.reserved and Run.fence_origin](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Reservation.lean)
+connect publication to the original assignments and each group's stop.
+The model assumes the host authenticates the decision and reads the latest
+committed state of each group. The SDK leaves that work to the host.
