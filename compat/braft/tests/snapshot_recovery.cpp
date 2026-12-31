@@ -18,6 +18,7 @@
 #include "../packets.hpp"
 #include "../peer_endpoint.hpp"
 #include "../snapshot_chunks.hpp"
+#include "../snapshot_cursor.hpp"
 #include "../snapshot_payload.hpp"
 #include "../storage/proto_file.hpp"
 #include "memory_storage.hpp"
@@ -72,6 +73,22 @@ void ReadSparsePayload() {
   calls = 0;
   pieces = 0;
   assert(stream.ReadFile("payload", 7, write, size) == std::errc::file_too_large && calls == 3 && pieces == 1);
+
+  // Schedule a retry ourselves. The first failed fetch must leave the
+  // first range due. The second range is a hole through the end of file.
+  calls = 0;
+  pieces = 0;
+  const compat::StagedSnapshot::WaitForRetry no_retry;
+  const compat::detail::SnapshotChunks scheduled(7, options, fetch, no_retry);
+  compat::detail::SnapshotChunks::Position position;
+  assert(scheduled.ReadRange("payload", 8, write, position) == std::errc::resource_unavailable_try_again);
+  assert(position.offset == 0 && !position.eof && calls == 1 && pieces == 0);
+  assert(!scheduled.ReadRange("payload", 8, write, position));
+  assert(position.offset == 4 && !position.eof && calls == 2 && pieces == 1);
+  assert(!scheduled.ReadRange("payload", 8, write, position));
+  assert(position.offset == 8 && position.eof && calls == 3 && pieces == 1);
+  assert(scheduled.ReadRange("payload", 8, write, position) == std::errc::invalid_argument);
+  assert(calls == 3);
 }
 
 void RejectMetadataAsPayload() {
@@ -908,6 +925,64 @@ void RemoveOnlyAbandonedSnapshots() {
   std::filesystem::remove_all(root);
 }
 
+void DownloadInSteps(const std::filesystem::path& target, const compat::SnapshotManifest& manifest,
+                     const compat::SnapshotFiles& reader) {
+  using Cursor = compat::detail::SnapshotCursor;
+  using Phase = Cursor::Phase;
+  std::filesystem::create_directory(target);
+
+  // Three four-byte files each need open, two ranges and close. Add
+  // the manifest, one EAGAIN and the final seal. Cancel at every step.
+  constexpr unsigned steps = 15;
+  for (unsigned stop = 0; stop <= steps; ++stop) {
+    assert(std::filesystem::is_empty(target));
+    Cursor cursor(target, &manifest, 1, {.chunk_bytes = 3, .max_snapshot_bytes = 12});
+    std::string retry;
+    bool delayed = false;
+    unsigned calls = 0;
+    const auto fetch = [&](const auto& request, auto& reply) {
+      ++calls;
+      if (!retry.empty()) {
+        assert(request.body == retry);
+        retry.clear();
+      } else if (!delayed && cursor.FileIndex() == 1 && cursor.Offset() == 3) {
+        retry = request.body;
+        delayed = true;
+        return std::make_error_code(std::errc::resource_unavailable_try_again);
+      }
+      return reader.GetFile(request, reply);
+    };
+
+    for (unsigned step = 0; step < stop; ++step) {
+      assert(!cursor.Take());
+      const auto before = calls;
+      const auto phase = cursor.Next();
+      const auto ec = cursor.Step(fetch);
+      assert(calls == before + (phase == Phase::kRange || phase == Phase::kManifest));
+      if (ec) {
+        assert(ec == std::errc::resource_unavailable_try_again && !retry.empty());
+        assert(cursor.Next() == Phase::kRange && cursor.FileIndex() == 1 && cursor.Offset() == 3);
+      }
+    }
+
+    if (stop < steps) {
+      assert(cursor.Next() != Phase::kReady && !cursor.Take());
+      continue;
+    }
+
+    assert(calls == 8 && delayed && retry.empty() && cursor.Next() == Phase::kReady);
+    auto stage = cursor.Take();
+    assert(stage && !stage->Published() && !cursor.Take());
+    assert(cursor.Step(fetch) == std::errc::operation_not_permitted);
+    for (const auto& file : manifest.files) {
+      std::ifstream in(stage->Directory() / file.name);
+      std::string value;
+      assert(in >> value && value == (file.name == "nested/state" ? "same" : "next"));
+    }
+  }
+  assert(std::filesystem::is_empty(target));
+}
+
 void ReuseUnchangedFiles() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-reuse.XXXXXX").string();
   assert(mkdtemp(pattern.data()) != nullptr);
@@ -939,6 +1014,7 @@ void ReuseUnchangedFiles() {
   const auto current = capture(source, 2, "next");
   auto reader = compat::SnapshotFiles::Open(current->Directory(), {.reader_id = 1}, ec);
   assert(reader && !ec);
+  DownloadInSteps(root / "scheduled", current->Manifest(), *reader);
   int calls = 0;
   const auto download = [&](compat::SnapshotDownloadOptions options) {
     calls = 0;

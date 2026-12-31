@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-#include "storage/file.hpp"
-#include "snapshot_chunks.hpp"
+#include "snapshot_cursor.hpp"
 #include "snapshot_names.hpp"
 #include "snapshot_payload.hpp"
+#include "storage/file.hpp"
 
 namespace quorumkit::braft {
 namespace {
@@ -26,7 +26,9 @@ constexpr int kReadDirectory = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
 constexpr std::string_view kStagePrefix = "stage.";
 constexpr std::string_view kStageSuffix = "XXXXXX";
 
-class LocalSnapshotFiles final {
+}  // namespace
+
+class detail::SnapshotCursor::LocalFiles final {
  public:
   void Open(const std::filesystem::path& storage) {
     std::optional<PublishedSnapshot> latest;
@@ -72,37 +74,7 @@ class LocalSnapshotFiles final {
   std::map<std::string, std::string> checksums_;
 };
 
-std::error_code FetchFile(const detail::SnapshotChunks& reader, const std::string& name,
-                          const std::filesystem::path& path, uint64_t& budget) {
-  const detail::File file(open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
-  if (file.Get() < 0) {
-    return detail::SysError();
-  }
-
-  const auto limit = std::min(budget, static_cast<uint64_t>(std::numeric_limits<off_t>::max()));
-  uint64_t size = 0;
-  if (auto ec = reader.ReadFile(
-          name, limit,
-          [&](FilePiece piece) {
-            return detail::WriteAt(file.Get(), static_cast<off_t>(piece.offset),
-                                   {piece.data.data(), piece.data.size()});
-          },
-          size)) {
-    return ec;
-  }
-
-  // Holes can extend past the last piece in the reply.
-  if (ftruncate(file.Get(), static_cast<off_t>(size)) < 0) {
-    return detail::SysError();
-  }
-
-  if (auto ec = detail::SyncFile(file.Get())) {
-    return ec;
-  }
-
-  budget -= size;
-  return {};
-}
+namespace {
 
 std::error_code SyncDirectories(const std::set<std::filesystem::path>& directories) {
   for (auto it = directories.rbegin(); it != directories.rend(); ++it) {
@@ -309,69 +281,192 @@ std::unique_ptr<StagedSnapshot> StagedSnapshot::Download(const std::filesystem::
                                                          const SnapshotManifest* expected, int64_t reader_id,
                                                          SnapshotDownloadOptions options, const Fetch& fetch,
                                                          std::error_code& ec, const WaitForRetry& retry) {
-  if (!fetch || reader_id == 0 || options.chunk_bytes == 0 || options.chunk_bytes > kMaxSnapshotManifestBytes ||
-      (expected && (expected->index <= 0 || expected->term <= 0))) {
-    ec = std::make_error_code(std::errc::invalid_argument);
-    return {};
-  }
-
-  const detail::SnapshotChunks reader(reader_id, options, fetch, retry);
-  SnapshotManifest manifest;
-  if ((ec = reader.ReadManifest(manifest))) {
-    return {};
-  }
-
-  if (expected && !SameSnapshotMetadata(manifest, *expected)) {
-    ec = std::make_error_code(std::errc::illegal_byte_sequence);
-    return {};
-  }
-
-  auto stage = BeginLocal(storage, ec);
-  if (!stage) {
-    return {};
-  }
-
-  stage->manifest_ = std::move(manifest);
-  LocalSnapshotFiles local_files;
-  if (options.reuse_local_files) {
-    local_files.Open(storage);
-  }
-
-  std::set<std::filesystem::path> directories{stage->directory_};
-  uint64_t budget = options.max_snapshot_bytes;
-  for (const auto& file : stage->manifest_.files) {
-    const auto path = stage->directory_ / file.name;
-    const auto parent_path = path.parent_path();
-    std::filesystem::create_directories(parent_path, ec);
+  detail::SnapshotCursor cursor(storage, expected, reader_id, std::move(options));
+  while (cursor.Next() != detail::SnapshotCursor::Phase::kReady) {
+    ec = cursor.Step(fetch, retry);
     if (ec) {
       return {};
     }
+  }
+  return cursor.Take();
+}
 
-    auto dir = parent_path;
-    while (directories.insert(dir).second) {
-      dir = dir.parent_path();
-    }
+namespace detail {
 
-    if (!local_files.Link(file, path, budget)) {
-      ec = FetchFile(reader, file.name, path, budget);
-      if (ec) {
-        return {};
-      }
-    }
+SnapshotCursor::SnapshotCursor(std::filesystem::path storage, const SnapshotManifest* expected, int64_t reader_id,
+                               SnapshotDownloadOptions options)
+    : storage_(std::move(storage)),
+      reader_id_(reader_id),
+      options_(std::move(options)),
+      remaining_(options_.max_snapshot_bytes) {
+  // A scheduled transfer can outlive the offer. Only the source
+  // manifest names the payload files to fetch.
+  if (expected) {
+    expected_ = SnapshotManifest{expected->index, expected->term, expected->peers, expected->old_peers, {}};
+  }
+}
+
+SnapshotCursor::~SnapshotCursor() = default;
+
+std::error_code SnapshotCursor::Manifest(const SnapshotChunks& reader) {
+  if (reader_id_ == 0 || options_.chunk_bytes == 0 || options_.chunk_bytes > kMaxSnapshotManifestBytes ||
+      (expected_ && (expected_->index <= 0 || expected_->term <= 0))) {
+    return std::make_error_code(std::errc::invalid_argument);
   }
 
-  ec = SaveSnapshotManifest(stage->directory_, stage->manifest_);
-  if (!ec) {
-    ec = SyncDirectories(directories);
+  SnapshotManifest manifest;
+  if (auto ec = reader.ReadManifest(manifest)) {
+    return ec;
+  }
+  if (expected_ && !SameSnapshotMetadata(manifest, *expected_)) {
+    return std::make_error_code(std::errc::illegal_byte_sequence);
   }
 
+  std::error_code ec;
+  stage_ = StagedSnapshot::BeginLocal(storage_, ec);
+  if (!stage_) {
+    return ec;
+  }
+
+  stage_->manifest_ = std::move(manifest);
+  directories_.insert(stage_->directory_);
+  if (options_.reuse_local_files) {
+    local_ = std::make_unique<LocalFiles>();
+    local_->Open(storage_);
+  }
+  NextFile();
+  return {};
+}
+
+void SnapshotCursor::NextFile() {
+  position_ = {};
+  phase_ = file_ == stage_->manifest_.files.size() ? Phase::kSeal : Phase::kOpen;
+}
+
+std::error_code SnapshotCursor::Open() {
+  const auto& file = stage_->manifest_.files[file_];
+  const auto path = stage_->directory_ / file.name;
+  auto dir = path.parent_path();
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
   if (ec) {
+    return ec;
+  }
+
+  // The set already includes the stage root. Remember every new
+  // directory so the seal syncs each child before its parent.
+  while (directories_.insert(dir).second) {
+    dir = dir.parent_path();
+  }
+  if (local_ && local_->Link(file, path, remaining_)) {
+    ++file_;
+    NextFile();
     return {};
   }
 
-  stage->state_ = State::kReady;
-  return stage;
+  output_ = File(open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
+  if (output_.Get() < 0) {
+    return SysError();
+  }
+  phase_ = Phase::kRange;
+  return {};
 }
+
+std::error_code SnapshotCursor::Range(const SnapshotChunks& reader) {
+  const auto limit = std::min(remaining_, static_cast<uint64_t>(std::numeric_limits<off_t>::max()));
+  const auto write = [&](FilePiece piece) {
+    return WriteAt(output_.Get(), static_cast<off_t>(piece.offset), {piece.data.data(), piece.data.size()});
+  };
+  if (auto ec = reader.ReadRange(stage_->manifest_.files[file_].name, limit, write, position_)) {
+    return ec;
+  }
+  if (position_.eof) {
+    phase_ = Phase::kClose;
+  }
+  return {};
+}
+
+std::error_code SnapshotCursor::Close() {
+  // Holes can extend past the last piece in the reply. Charge the full
+  // logical length once when the receiver closes this file.
+  if (ftruncate(output_.Get(), static_cast<off_t>(position_.offset)) < 0) {
+    return SysError();
+  }
+  if (auto ec = SyncFile(output_.Get())) {
+    return ec;
+  }
+  // A delayed write error can still arrive on close. Never mark that
+  // file complete or let the manifest name it in a published image.
+  if (auto ec = output_.CloseWriter()) {
+    return ec;
+  }
+
+  remaining_ -= position_.offset;
+  ++file_;
+  NextFile();
+  return {};
+}
+
+std::error_code SnapshotCursor::Seal() {
+  if (auto ec = SaveSnapshotManifest(stage_->directory_, stage_->manifest_)) {
+    return ec;
+  }
+  if (auto ec = SyncDirectories(directories_)) {
+    return ec;
+  }
+
+  stage_->state_ = StagedSnapshot::State::kReady;
+  phase_ = Phase::kReady;
+  local_.reset();
+  return {};
+}
+
+std::error_code SnapshotCursor::Step(const StagedSnapshot::Fetch& fetch, const StagedSnapshot::WaitForRetry& retry) {
+  const SnapshotChunks reader(reader_id_, options_, fetch, retry);
+  std::error_code error;
+  switch (phase_) {
+    case Phase::kManifest:
+    case Phase::kRange:
+      if (!fetch) {
+        error = std::make_error_code(std::errc::invalid_argument);
+      } else {
+        error = phase_ == Phase::kManifest ? Manifest(reader) : Range(reader);
+        if (error == std::errc::resource_unavailable_try_again) {
+          return error;
+        }
+      }
+      break;
+    case Phase::kOpen:
+      error = Open();
+      break;
+    case Phase::kClose:
+      error = Close();
+      break;
+    case Phase::kSeal:
+      error = Seal();
+      break;
+    default:
+      return std::make_error_code(std::errc::operation_not_permitted);
+  }
+
+  if (error) {
+    phase_ = Phase::kFailed;
+    output_ = File(-1);
+    local_.reset();
+    stage_.reset();
+  }
+  return error;
+}
+
+std::unique_ptr<StagedSnapshot> SnapshotCursor::Take() {
+  if (phase_ != Phase::kReady) {
+    return {};
+  }
+  phase_ = Phase::kTaken;
+  return std::move(stage_);
+}
+
+}  // namespace detail
 
 std::error_code StagedSnapshot::Publish() {
   if (state_ != State::kReady) {

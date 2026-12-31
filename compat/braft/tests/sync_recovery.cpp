@@ -14,6 +14,7 @@
 
 #include "../configuration_record.hpp"
 #include "../segment_records.hpp"
+#include "../snapshot_cursor.hpp"
 #include "../storage/segment_storage.hpp"
 #include "child_process.hpp"
 #include "quorumkit/braft/append_entries.hpp"
@@ -22,6 +23,7 @@
 #include "quorumkit/braft/log_metadata.hpp"
 #include "quorumkit/braft/segment_log.hpp"
 #include "quorumkit/braft/snapshot_download.hpp"
+#include "quorumkit/braft/snapshot_files.hpp"
 #include "quorumkit/braft/snapshot_rpc.hpp"
 
 namespace {
@@ -387,6 +389,50 @@ void CheckCut(const char* binary, int number, bool after) {
   std::filesystem::remove_all(directory);
 }
 
+// A failed close on the temporary marker must leave both the previous
+// marker and every log entry available on the next open.
+void FailMarkerClose() {
+  const auto directory = TempDirectory();
+  const compat::SegmentLog::Options options{.segment_bytes = 1};
+  const std::array records{compat::LogRecord{1, compat::EntryType::kData, "7"},
+                           compat::LogRecord{2, compat::EntryType::kData, "2"}};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec && !log->ReplaceSuffix(0, records));
+
+  const auto marker = directory / "log_meta.quorumkit.tmp";
+  assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", marker.c_str(), 1) == 0);
+  assert(log->CompactPrefix(2) == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
+  log.reset();
+
+  assert(!std::filesystem::exists(marker));
+  for (int restart = 0; restart < 2; ++restart) {
+    log = compat::SegmentLog::Open(directory, options, ec);
+    assert(log && !ec && log->FirstIndex() == 1 && log->LastIndex() == 2);
+    compat::StoredLogRecord record;
+    assert(!log->Read(1, record) && record.term == 1 && record.payload == "7");
+    assert(!log->Read(2, record) && record.term == 2 && record.payload == "2");
+    log.reset();
+  }
+  std::filesystem::remove_all(directory);
+}
+
+void FailVoteClose() {
+  const auto directory = TempDirectory();
+  const std::string voter = "127.0.0.1:5000:0";
+  assert(!compat::SaveHardState(directory, {.term = 1, .voted_for = voter}));
+
+  const auto pending = directory / "raft_meta.quorumkit.tmp";
+  assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", pending.c_str(), 1) == 0);
+  assert(compat::SaveHardState(directory, {.term = 2, .voted_for = {}}) == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
+  assert(!std::filesystem::exists(pending));
+  compat::HardState vote;
+  assert(!compat::LoadHardState(directory, vote) && vote.term == 1 && vote.voted_for == voter);
+  std::filesystem::remove_all(directory);
+}
+
 // A segment can straddle the cut. Keep all its bytes until the last
 // entry in it falls below the durable first index.
 void KeepOverlappingPrefix() {
@@ -531,6 +577,50 @@ void SyncVoteBeforeReopen() {
   assert(!compat::LoadHardState(metadata, vote) && vote.term == 2 && vote.voted_for == peer);
   driver.reset();
   std::filesystem::remove_all(directory);
+}
+
+// A final range can arrive in full and still fail to reach the file.
+// The receiver must discard that stage before another download starts.
+void FailPayloadClose() {
+  using Cursor = compat::detail::SnapshotCursor;
+  const auto root = TempDirectory();
+  const auto source = root / "source";
+  const auto target = root / "target";
+  std::filesystem::create_directory(source);
+  std::filesystem::create_directory(target);
+  std::error_code ec;
+  auto image = compat::StagedSnapshot::CaptureLocal(
+      source, {.index = 2, .term = 1, .peers = {"127.0.0.1:5000:0"}},
+      [](const auto& directory, auto& files) {
+        std::ofstream(directory / "fees") << "7/41:7";
+        files.push_back({.name = "fees", .user_meta = {}, .source = {}, .checksum = {}});
+        return std::error_code{};
+      },
+      ec);
+  assert(image && !ec && !image->Publish());
+  auto reader = compat::SnapshotFiles::Open(image->Directory(), {.reader_id = 1}, ec);
+  assert(reader && !ec);
+  const auto fetch = [&](const auto& request, auto& reply) { return reader->GetFile(request, reply); };
+
+  Cursor cursor(target, &image->Manifest(), 1, {.chunk_bytes = 4});
+  assert(!cursor.Step(fetch) && cursor.Next() == Cursor::Phase::kOpen);
+  assert(!cursor.Step(fetch) && cursor.Next() == Cursor::Phase::kRange);
+  assert(!cursor.Step(fetch) && cursor.Offset() == 4);
+  assert(!cursor.Step(fetch) && cursor.Next() == Cursor::Phase::kClose && cursor.Offset() == 6);
+  assert(!cursor.Take());
+
+  const auto payload = std::filesystem::directory_iterator(target)->path() / "fees";
+  assert(std::filesystem::file_size(payload) == 6);
+  assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", payload.c_str(), 1) == 0);
+  assert(cursor.Step(fetch) == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
+  assert(cursor.Next() == Cursor::Phase::kFailed && !cursor.Take() && std::filesystem::is_empty(target));
+  assert(cursor.Step(fetch) == std::errc::operation_not_permitted);
+
+  auto retry = compat::StagedSnapshot::Download(target, image->Manifest(), 1, {.chunk_bytes = 4}, fetch, ec);
+  assert(retry && !ec && !retry->Publish());
+  reader.reset();
+  std::filesystem::remove_all(root);
 }
 
 void SyncSnapshotBeforeRecovery() {
@@ -765,10 +855,13 @@ int main(int argc, char** argv) {
   for (unsigned survivors = 0; survivors < 8; ++survivors) {
     InterruptedPrefix(survivors);
   }
+  FailMarkerClose();
+  FailVoteClose();
   KeepOverlappingPrefix();
   CheckBeforeCleanup();
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
+  FailPayloadClose();
   SyncSnapshotBeforeRecovery();
   RecoverAfterInterruptedSnapshotCut(2);
   RecoverAfterInterruptedSnapshotCut(3);

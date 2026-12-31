@@ -333,7 +333,9 @@ void Cluster::RunClientHistory() {
   Check(history_.Linearizable(), "client register history is not linearizable");
 }
 
-void Cluster::RunSnapshotCatchUp() {
+void Cluster::RunSnapshotCatchUp(CatchUp mode) {
+  schedule_ranges_ = mode == CatchUp::kRanges;
+  const bool restart_before_reply = mode != CatchUp::kInline;
   const std::vector<std::string> initial{peers_[0], peers_[1], peers_[2]};
   for (std::size_t i = 0; i < initial.size(); ++i) {
     Open(i, initial);
@@ -378,11 +380,11 @@ void Cluster::RunSnapshotCatchUp() {
   auto target = initial;
   target[leader] = peers_[learner];
   std::ranges::sort(target);
-  hold_next_snapshot_ = true;
+  completion_.Arm(learner);
   Check(nodes_[leader].driver->ChangeVoters(now_, View(leader).status.hard_state.term, target),
         "start snapshot catch-up");
   Send(leader);
-  Until([&] { return static_cast<bool>(held_snapshot_); });
+  Until([&] { return completion_.ready(); });
   Check(View(learner).snapshot.index == 0 && nodes_[learner].restores == 0, "the learner installed the held snapshot");
   const auto old_term = View(leader).status.hard_state.term;
   const auto old_index = View(leader).snapshot.index;
@@ -395,21 +397,52 @@ void Cluster::RunSnapshotCatchUp() {
   CaptureSnapshot(successor);
   const auto newer = View(successor).snapshot.index;
   Check(newer > old_index, "the retry did not use a newer snapshot");
+  if (restart_before_reply) {
+    install_reply_.Arm(learner);
+  }
   Check(nodes_[successor].driver->ChangeVoters(now_, View(successor).status.hard_state.term, target),
         "retry snapshot catch-up");
   Send(successor);
+
+  if (restart_before_reply) {
+    Until([&] { return install_reply_.ready(); });
+    Check(nodes_[learner].restores == 1 && View(learner).snapshot.index == newer, "reply before activation");
+    Check(View(successor).changing_voters, "promotion finished before the install reply");
+
+    // The learner has published this cut. Its reply belongs to the
+    // sender's original call and survives a restart of the learner.
+    Stop(learner);
+    Open(learner, {});
+    Check(nodes_[learner].restores == 2 && View(learner).snapshot.index == newer, "lost cut on restart");
+    Trace(learner, "release install reply at " + std::to_string(newer));
+    install_reply_.Release();
+  }
+
   Until([&] {
     const auto view = View(successor);
     return view.voters.peers == target && !view.changing_voters;
   });
-  Check(!held_snapshot_ && View(learner).snapshot.index == newer && nodes_[learner].restores == 1 &&
+  const unsigned restores = restart_before_reply ? 2 : 1;
+  Check(!completion_.pending() && !install_reply_.pending(), "snapshot event still held");
+  if (schedule_ranges_) {
+    Check(range_readers_.size() == 2 &&
+              std::ranges::all_of(range_readers_, [](const auto& pin) { return pin.expired(); }),
+          "a completed download still pins its reader");
+    const auto storage = root_ / peers_[learner] / "snapshot";
+    std::optional<raft::PublishedSnapshot> active;
+    Check(raft::LoadLatestSnapshot(storage, active), "inspect the learner snapshot");
+    Check(active && std::cmp_equal(active->manifest.index, newer) &&
+              std::ranges::distance(std::filesystem::directory_iterator(storage)) == 1,
+          "expected only the newer published image");
+  }
+  Check(View(learner).snapshot.index == newer && nodes_[learner].restores == restores &&
             Applied("before snapshot", learner) && Applied("during snapshot catch-up", learner),
         "the learner did not restore the newer snapshot exactly once");
 
   Stop(learner);
   Open(learner, {});
-  Check(View(learner).snapshot.index == newer && nodes_[learner].restores == 2 && Applied("before snapshot", learner) &&
-            Applied("during snapshot catch-up", learner),
+  Check(View(learner).snapshot.index == newer && nodes_[learner].restores == restores + 1 &&
+            Applied("before snapshot", learner) && Applied("during snapshot catch-up", learner),
         "reopen did not restore the installed snapshot");
   Submit(successor, "after snapshot");
   Until([&] { return Applied("after snapshot", learner); });
@@ -450,8 +483,8 @@ int main(int argc, char** argv) {
   uint32_t seed = 1;
   bool print_trace = false;
   bool pipeline = false;
-  constexpr std::array<std::string_view, 6> modes{"--faults",  "--cut",      "--snapshot",
-                                                  "--clients", "--disjoint", "--competing"};
+  constexpr std::array<std::string_view, 8> modes{"--faults", "--cut",     "--snapshot", "--held-reply",
+                                                  "--ranges", "--clients", "--disjoint", "--competing"};
   std::string_view mode;
   bool have_seed = false;
   for (int i = 1; i < argc; ++i) {
@@ -474,7 +507,8 @@ int main(int argc, char** argv) {
     const auto result = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
     if (have_seed || result.ec != std::errc{} || result.ptr != arg.data() + arg.size()) {
       std::cerr << "Usage: quorumkit_driver_simulation [seed]"
-                   " [--faults | --cut | --snapshot | --clients | --disjoint | --competing] [--pipeline] [--trace]\n";
+                   " [--faults | --cut | --snapshot | --held-reply | --ranges | --clients | --disjoint | --competing]"
+                   " [--pipeline] [--trace]\n";
       return 2;
     }
 
@@ -490,7 +524,11 @@ int main(int argc, char** argv) {
     if (mode == "--faults") {
       cluster.RunFaults();
     } else if (mode == "--snapshot") {
-      cluster.RunSnapshotCatchUp();
+      cluster.RunSnapshotCatchUp(simulation::Cluster::CatchUp::kInline);
+    } else if (mode == "--held-reply") {
+      cluster.RunSnapshotCatchUp(simulation::Cluster::CatchUp::kHeldReply);
+    } else if (mode == "--ranges") {
+      cluster.RunSnapshotCatchUp(simulation::Cluster::CatchUp::kRanges);
     } else if (mode == "--clients") {
       cluster.RunClientHistory();
     } else if (mode == "--disjoint") {

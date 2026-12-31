@@ -26,6 +26,7 @@
 #include "quorumkit/braft/driver.hpp"
 #include "quorumkit/braft/snapshot_files.hpp"
 #include "register_history.hpp"
+#include "snapshot_ranges.hpp"
 
 namespace simulation {
 
@@ -45,6 +46,36 @@ inline void Check(std::error_code ec, const char* what) {
 
 using History = raft::test::RegisterHistory;
 
+// A held event owns its packet or stage. Arming a gate spends no random
+// draws. Releasing it consumes the event before running any callbacks.
+class Hold {
+ public:
+  void Arm(std::size_t peer) {
+    Check(!pending(), "previous event still held");
+    peer_ = peer;
+  }
+
+  bool Matches(std::size_t peer) const { return peer_ == peer; }
+  bool ready() const { return static_cast<bool>(event_); }
+  bool pending() const { return peer_ || ready(); }
+
+  void Capture(std::size_t peer, std::function<void()> event) {
+    Check(Matches(peer) && !ready(), "unexpected held event");
+    peer_.reset();
+    event_ = std::move(event);
+  }
+
+  void Release() {
+    Check(ready(), "missing held event");
+    auto event = std::exchange(event_, {});
+    event();
+  }
+
+ private:
+  std::optional<std::size_t> peer_;
+  std::function<void()> event_;
+};
+
 class Cluster {
  public:
   Cluster(uint32_t seed, std::vector<std::string>& trace, bool interrupt_cut, bool pipeline, bool disjoint)
@@ -62,7 +93,8 @@ class Cluster {
   }
 
   ~Cluster() {
-    held_snapshot_ = {};
+    completion_ = {};
+    install_reply_ = {};
     events_.clear();
     for (auto& node : nodes_) {
       node.driver.reset();
@@ -76,7 +108,8 @@ class Cluster {
   void RunDisjointVoterHandoff();
   void RunCompetingVoterChanges();
   void RunClientHistory();
-  void RunSnapshotCatchUp();
+  enum class CatchUp { kInline, kHeldReply, kRanges };
+  void RunSnapshotCatchUp(CatchUp mode);
   void RunFaults();
 
  private:
@@ -759,15 +792,56 @@ class Cluster {
 
     const auto reader = std::static_pointer_cast<const raft::SnapshotFiles>(request.token.snapshot_reader);
     Check(static_cast<bool>(reader), "missing snapshot file reader");
+    const auto staged = [this, i, id = task->id, send_reply](std::shared_ptr<raft::StagedSnapshot> stage) {
+      Staged(i, id, std::move(stage), send_reply);
+    };
+    if (schedule_ranges_) {
+      range_readers_.push_back(reader);
+      ScheduleRange(i, std::make_shared<Ranges>(*task, reader), staged);
+      return;
+    }
+
     const auto fetch = [&](const auto& call, auto& result) { return reader->GetFile(call, result); };
     std::error_code ec;
-    std::shared_ptr<raft::StagedSnapshot> stage =
-        raft::StagedSnapshot::Download(task->storage, task->expected, task->reader.reader_id, {}, fetch, ec);
+    auto stage = raft::StagedSnapshot::Download(task->storage, task->expected, task->reader.reader_id, {}, fetch, ec);
     Check(ec, "stage snapshot files");
+    staged(std::move(stage));
+  }
+
+  using StageReady = std::function<void(std::shared_ptr<raft::StagedSnapshot>)>;
+
+  void ScheduleRange(std::size_t peer, std::shared_ptr<Ranges> job, StageReady staged) {
+    // Charge two virtual milliseconds per step. A lost range adds ten
+    // milliseconds. Other voters keep their original timers and delays.
+    const auto due = now_ + (job->Missing() ? 12 : 2);
+    events_.emplace(due, [this, peer, generation = nodes_[peer].generation, job = std::move(job),
+                          staged = std::move(staged)]() mutable {
+      if (!nodes_[peer].driver || nodes_[peer].generation != generation) {
+        return;
+      }
+
+      Trace(peer, job->Event());
+      const auto error = job->Step();
+      if (job->Missing()) {
+        Check(error == std::errc::resource_unavailable_try_again, "lost range advanced the cursor");
+        Trace(peer, "lose reply at offset 8");
+      } else {
+        Check(error, "copy snapshot range");
+      }
+
+      if (auto stage = job->Take()) {
+        staged(std::move(stage));
+      } else {
+        ScheduleRange(peer, std::move(job), std::move(staged));
+      }
+    });
+  }
+
+  void Staged(std::size_t i, uint64_t id, std::shared_ptr<raft::StagedSnapshot> stage, const SendReply& send_reply) {
     Check(static_cast<bool>(stage), "missing staged snapshot");
-    Trace(i, "stage snapshot at " + std::to_string(task->expected.index));
-    const bool hold = std::exchange(hold_next_snapshot_, false);
-    auto finish = [this, i, generation = node.generation, id = task->id, stage = std::move(stage), send_reply, hold] {
+    Trace(i, "stage snapshot at " + std::to_string(stage->Manifest().index));
+    const bool hold = completion_.Matches(i);
+    auto finish = [this, i, generation = nodes_[i].generation, id, stage = std::move(stage), send_reply, hold] {
       auto& node = nodes_[i];
       if (!node.driver || node.generation != generation) {
         return;
@@ -784,16 +858,22 @@ class Cluster {
       Check(static_cast<uint64_t>(result.term) == View(i).status.hard_state.term, "snapshot reply used the old term");
       Trace(i, result.success ? "accept completed snapshot" : "reject old snapshot completion");
       Send(i);
+      if (result.success && install_reply_.Matches(i)) {
+        Trace(i, "hold install reply at " + std::to_string(View(i).snapshot.index));
+        install_reply_.Capture(i, [send_reply, reply = std::move(reply)]() mutable { send_reply(std::move(reply)); });
+        return;
+      }
       send_reply(std::move(reply));
     };
     if (hold) {
-      held_snapshot_ = std::move(finish);
+      completion_.Capture(i, std::move(finish));
       return;
     }
 
-    if (held_snapshot_) {
-      auto old = std::exchange(held_snapshot_, {});
-      old();
+    // The next offer has already claimed this learner. A delayed
+    // completion must check the old ticket against the new one.
+    if (completion_.ready()) {
+      completion_.Release();
     }
 
     events_.emplace(now_ + Delay(), std::move(finish));
@@ -921,8 +1001,10 @@ class Cluster {
   raft::TimeMs now_ = 0;
   uint64_t rpc_id_ = 0;
   int64_t reader_id_ = 0;
-  bool hold_next_snapshot_ = false;
-  std::function<void()> held_snapshot_;
+  Hold completion_;
+  Hold install_reply_;
+  bool schedule_ranges_ = false;
+  std::vector<std::weak_ptr<const raft::SnapshotFiles>> range_readers_;
   std::filesystem::path root_;
 };
 

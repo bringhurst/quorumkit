@@ -109,16 +109,19 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
     add_test(NAME quorumkit-simulation-${seed} COMMAND quorumkit_driver_simulation ${seed})
     add_test(NAME quorumkit-simulation-faults-${seed} COMMAND quorumkit_driver_simulation ${seed} --faults)
     add_test(NAME quorumkit-simulation-snapshot-${seed} COMMAND quorumkit_driver_simulation ${seed} --snapshot)
+    add_test(NAME quorumkit-simulation-held-reply-${seed} COMMAND quorumkit_driver_simulation ${seed} --held-reply)
+    add_test(NAME quorumkit-simulation-ranges-${seed} COMMAND quorumkit_driver_simulation ${seed} --ranges)
     add_test(NAME quorumkit-simulation-clients-${seed} COMMAND quorumkit_driver_simulation ${seed} --clients)
     add_test(NAME quorumkit-simulation-disjoint-${seed} COMMAND quorumkit_driver_simulation ${seed} --disjoint)
     add_test(NAME quorumkit-simulation-competing-${seed} COMMAND quorumkit_driver_simulation ${seed} --competing)
     set_tests_properties(quorumkit-simulation-${seed} quorumkit-simulation-faults-${seed}
-      quorumkit-simulation-snapshot-${seed} quorumkit-simulation-clients-${seed}
+      quorumkit-simulation-snapshot-${seed} quorumkit-simulation-held-reply-${seed}
+      quorumkit-simulation-ranges-${seed} quorumkit-simulation-clients-${seed}
       quorumkit-simulation-disjoint-${seed} quorumkit-simulation-competing-${seed}
       PROPERTIES LABELS simulation TIMEOUT 20)
   endforeach()
 
-  foreach(mode faults snapshot clients disjoint competing)
+  foreach(mode faults snapshot held-reply ranges clients disjoint competing)
     add_test(NAME quorumkit-simulation-pipeline-${mode}
       COMMAND quorumkit_driver_simulation 42 --${mode} --pipeline)
     set_tests_properties(quorumkit-simulation-pipeline-${mode} PROPERTIES LABELS simulation TIMEOUT 20)
@@ -152,9 +155,9 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
       add_test(NAME quorumkit-sync-recovery COMMAND ${sync_fault_env} $<TARGET_FILE:quorumkit_sync_recovery>)
     else()
       target_sources(quorumkit_sync_recovery PRIVATE tests/sync_fault.c)
-      target_link_options(quorumkit_sync_recovery PRIVATE -Wl,--wrap=fsync)
+      target_link_options(quorumkit_sync_recovery PRIVATE -Wl,--wrap=fsync -Wl,--wrap=close)
       target_sources(quorumkit_driver_simulation PRIVATE tests/sync_fault.c)
-      target_link_options(quorumkit_driver_simulation PRIVATE -Wl,--wrap=fsync)
+      target_link_options(quorumkit_driver_simulation PRIVATE -Wl,--wrap=fsync -Wl,--wrap=close)
       add_test(NAME quorumkit-sync-recovery COMMAND quorumkit_sync_recovery)
     endif()
 

@@ -33,6 +33,63 @@ download finally completes, it mustn't displace the new one. The
 learner restores the new image once, joins the group, reopens, and
 applies another write.
 
+## Which reply survives D's restart?
+
+Stop learner D after it saves the new image and before the reply
+reaches the sender. D restarts with a fresh application. How many
+times will it load the same image?
+
+```sh
+./build/quorumkit_driver_simulation 42 --held-reply --pipeline --trace
+```
+
+Look for these events in the trace. The first column counts virtual
+milliseconds. Events with the same time run in the order shown.
+
+```text
+483 d reject old snapshot completion
+488 d restore snapshot at 5
+488 d hold install reply at 5
+488 d restore snapshot at 5
+488 d open generation 2
+488 d release install reply at 5
+518 d restore snapshot at 5
+518 d open generation 3
+```
+
+D rejects the old download at 483. It activates the newer cut once on
+each open. The reply was already on its way when D stopped. The sender
+still has the original call, so it can count that reply. After the
+voter change D reopens a second time and applies the next write.
+
+## Which range does D ask for twice?
+
+Run the same two downloads one range at a time. D uses the file reader
+and stage writer from the live worker. Lose the second reply for each
+copy of `commands`. Which byte starts the next request?
+
+```sh
+./build/quorumkit_driver_simulation 42 --ranges --pipeline --trace
+```
+
+The simulator asks for eight bytes per range. It charges two virtual
+milliseconds for each step and ten more before a retry. The other voters
+can run during the wait. Look for the first lost reply:
+
+```text
+276 d fetch offset 0
+278 d fetch offset 8
+278 d lose reply at offset 8
+290 d retry offset 8
+292 d fetch offset 16
+```
+
+Offsets start at zero. D asks for byte 8 again and checks the reply
+against the lost copy before advancing to 16. The two files end at 42
+and 67 bytes. D closes each file before sealing its directory. At 583
+D rejects the first download. After promotion the simulator checks
+that both readers have closed and only the newer image remains on D.
+
 ## Pick your disaster
 
 Keep the seed and replace `--snapshot` with one of the flags below.
