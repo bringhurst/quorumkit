@@ -125,6 +125,41 @@ struct Checkpoint {
   std::string state;
 };
 
+// A portable copy covers application state through cut and saved results
+// from results_from through cut, both inclusive. Check the application's
+// retry table before relying on that range. This record cannot vote.
+struct SavedBook {
+  Slot cut;
+  Slot results_from;
+  std::string state;
+};
+
+// Share the immutable checkpoint under a fixed policy. A worker can
+// encode it after a newer save or after the driver and journal close.
+class CheckpointCopy final {
+ public:
+  [[nodiscard]] Slot Cut() const { return Image().cut; }
+  [[nodiscard]] const std::string& State() const { return Image().state; }
+
+  // The host names one lifetime of the group and certifies the first
+  // covered result. Protect the record separately for remote storage.
+  [[nodiscard]] std::string Encode(std::string_view instance, Slot results_from) const;
+
+  // Check the whole record against the enrollment and expected policy.
+  // The peer field of the options never enters the portable copy.
+  [[nodiscard]] static SavedBook Read(Options group, std::string_view instance, std::string_view record);
+  [[nodiscard]] static SavedBook Read(FamilyOptions group, std::string_view instance, std::string_view record);
+
+ private:
+  friend class Driver;
+  CheckpointCopy(std::shared_ptr<const Checkpoint> checkpoint, std::string policy, std::string format);
+  const Checkpoint& Image() const;
+
+  std::shared_ptr<const Checkpoint> checkpoint_;
+  std::string policy_;
+  std::string format_;
+};
+
 struct Step {
   Slot submitted = 0;  // A slot assignment alone gives no receipt.
   std::vector<Packet> outgoing;
@@ -204,6 +239,10 @@ class Driver {
 
   [[nodiscard]] Status GetStatus() const;
   [[nodiscard]] std::optional<Checkpoint> GetCheckpoint() const;
+
+  // Call after applying the entire step. Return no copy until the saved
+  // cut covers minimum. Full-log groups have no checkpoint to export.
+  [[nodiscard]] std::optional<CheckpointCopy> PinCheckpoint(Slot minimum = 0) const;
 
   // Save a complete applied prefix of this group in its checkpoint format.
   // The host certifies the state at cut. The driver checks that cut advances

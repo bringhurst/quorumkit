@@ -200,17 +200,27 @@ cmake --build build/fees --target fees
 Bob pays 7 under request 41 and loses the reply. The driver saves a
 checkpoint. Bob pays 2 under request 42. A second driver opens the
 same memory journal and prepares a new ballot. Can Bob still recover
-his first answer?
+his first answer? A worker still has a pin on the first book. Which
+total can it recover after the new leader saves 9?
 
 ```text
 Cut 1, slots left 65535 -> 65536
 Request 41: 7, total 9
+Pinned slot 1, total 7
 ```
 
 The first charge lives in the checkpoint. The next vote brings back
 the second charge. The book stores one byte each for the request number,
 amount and original total. It rejects another amount under request 41.
-All data disappears when the process exits.
+
+`PinCheckpoint(1)` asks for a published checkpoint covering at least
+slot 1. The pin keeps that book alive across a new save and a restart.
+`Encode("district-2026", 1)` records this group's instance and the first
+slot covered by the retry table. `CheckpointCopy::Read` checks the
+instance, voting policy, format and checksum. `Book::Restore` checks
+every receipt. Keep the original journal to restart the voter. The
+[offline book](../paxos/checkpoint.md#which-book-did-the-worker-copy)
+has no promise or votes. All data disappears when this process exits.
 
 ## Can C use a late page if the checksum matches?
 

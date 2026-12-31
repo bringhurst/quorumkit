@@ -97,6 +97,37 @@ receipt while it waits for B's promise. C now has every receipt B
 offers. `quorumkit_paxos_checkpoint_source` returns the row count.
 C can skip the download.
 
+## Which book did the worker copy?
+
+A worker pins the checkpoint at slot 1. A saves another checkpoint
+and closes. The worker can still [recover Bob's original result](../java/checkpoint.md#what-does-bob-get-on-a-retry)
+from the first copy. Allow space for both books while a worker holds a pin.
+
+Call `Driver::PinCheckpoint` between steps, after applying all delivered
+commands. A full-log group refuses. A checkpoint group returns an empty
+optional until its saved cut reaches the requested slot. The worker
+can call `CheckpointCopy::Encode` without holding the driver or journal.
+Give the worker a unique instance name for this group lifetime and the
+first slot whose results the application still promises to callers.
+The range includes both that slot and the cut. Check the application
+state and saved results before counting the copy as a recovery point.
+
+Version 1 starts with `QKPC` and the byte 1. The instance, policy and
+format each start with a four-byte length. Use 1 to 128 lowercase ASCII
+letters, digits, hyphens or underscores for the instance. The policy
+starts with tag 1 for counts or 2 for named sets. It contains the
+group name with a four-byte length, group size and the prepare and
+accept rules. Each rule is one count or a four-byte length in masks
+followed by the ordered masks. The cut and first covered slot come
+next, then a four-byte state length and up to 8 MiB of state. The last
+field holds the Adler-32 checksum of all preceding bytes. All integers
+use eight bytes in network order unless a different width appears above.
+
+A checksum detects accidental damage. The operator protects the copy
+and its enrollment against replacement. A normal restart needs this
+voter's latest journal, including the promise and votes above the cut.
+Keep this application record out of the journal.
+
 ## What if every voter erases the vote?
 
 Run `lake build HistoryTests.Compaction`. In [this run][erased],

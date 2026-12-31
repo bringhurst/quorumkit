@@ -151,16 +151,18 @@ add_executable(installed_paxos ../cpp/paxos/driver_smoke.cpp)
 target_link_libraries(installed_paxos PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_paxos COMMAND installed_paxos)
 
-foreach(name catch_up compact grid limits read rollback)
+foreach(name catch_up checkpoint_copy compact grid limits read rollback)
   add_executable(installed_paxos_${name} ../cpp/paxos/${name}.cpp)
   target_link_libraries(installed_paxos_${name} PRIVATE QuorumKit::Paxos)
   add_test(NAME installed_paxos_${name} COMMAND installed_paxos_${name})
 endforeach()
 
+target_link_libraries(installed_paxos_checkpoint_copy PRIVATE Threads::Threads)
+
 add_executable(installed_fees ../../api/cpp/examples/paxos/fees.cpp)
 target_link_libraries(installed_fees PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_fees COMMAND installed_fees)
-set_tests_properties(installed_fees PROPERTIES PASS_REGULAR_EXPRESSION "Cut 1, slots left 65535 -> 65536[\r\n]+Request 41: 7, total 9")
+set_tests_properties(installed_fees PROPERTIES PASS_REGULAR_EXPRESSION "Cut 1, slots left 65535 -> 65536[\r\n]+Request 41: 7, total 9[\r\n]+Pinned slot 1, total 7")
 
 add_executable(installed_takeover ../../api/cpp/examples/paxos/takeover.cpp)
 target_link_libraries(installed_takeover PRIVATE QuorumKit::Paxos)
@@ -173,7 +175,7 @@ set(installed_tests vote correction_c correction_cpp installed_c
     installed_abd_c installed_abd_peer installed_abd installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
     installed_ring_c installed_ring_cpp
-    installed_paxos installed_paxos_catch_up
+    installed_paxos installed_paxos_catch_up installed_paxos_checkpoint_copy
     installed_paxos_compact installed_paxos_grid installed_paxos_limits installed_paxos_read
     installed_paxos_rollback installed_takeover installed_fees installed_core
     installed_abd_simulation installed_abd_simulation_cpp installed_raft_simulation installed_raft_simulation_cpp
