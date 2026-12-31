@@ -49,6 +49,7 @@ class TestGuide:
             ("routes.md", "sharding/Routes"),
             ("transfer.md", "sharding/Transfer"),
             ("seal.md", "segmented-log/Seal"),
+            ("lost-reply.md", "segmented-log/Archive"),
             ("stream.md", "segmented-log/Stream"),
             ("decision.md", "atomic-commit/Decision"),
             ("stores.md", "placement/Stores"),

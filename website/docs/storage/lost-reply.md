@@ -207,6 +207,53 @@ sources and one append at a time. The [host proof](evidence.md#what-if-the-appli
 covers the Lean worker's storage and callback rules. Checking another
 service requires its own mapping from real events to the recording.
 
+## Can an old callback finish a new save?
+
+The archive starts job 1 to save Alice's correction. It loses power.
+The group resends the command after restart. The archive calls this
+save job 1 too. Now the first job reports success. Which slot can Bob
+read?
+
+Run the [archive worker][archive] from the checkout root:
+
+```sh
+lake build QuorumKit.SegmentedLog.History.Synced
+lake env lean --run lean/examples/segmented-log/Archive.lean
+```
+
+```text
+old callback: disk 1, applied 1
+new callback: disk 2, applied 1
+snapshot 1: applied 2, request 42 at (7, 1)
+snapshot 2: applied 2, request 42 at (7, 1)
+```
+
+Bob's local copy still ends at slot 1. The [worker][worker] gives each
+open a new number. Job `(1, 1)` cannot complete job `(2, 1)`. After the
+second save, cut power before application. On restart the archive applies
+slot 2 from disk. It takes a snapshot and loses power again just after
+the rename. Either manifest recovers Alice's position.
+
+[Dispatch.duplicate][tickets] shows why a second notification for a
+finished job has no effect. [Dispatch.project][dispatch] maps each
+accepted input to a partition event and drops stale notifications.
+
+[Dispatch.synced_append][synced] follows both deliveries and the crash
+between them. The second packet identifies the frame and the writer
+whose acknowledgments cover it. The disk callback carries just a ticket.
+`Worker.after_sync` follows that frame through application or restart.
+Every later idle worker can answer Alice's retry.
+
+The host must route notifications to the right partition and check the
+group decision when a packet arrives. Keep tickets unique across restarts.
+Stop before a counter wraps. Wait for old writes to stop changing the disk
+before reopening it. Their notifications can arrive later.
+
+[archive]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/segmented-log/Archive.lean
+[worker]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Callbacks.lean
+[dispatch]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Callbacks.lean
+[tickets]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Tickets.lean
+[synced]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Synced.lean
 [host]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/history/lost_reply.cpp
 [model]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/segmented-log/LostReply.lean
 [compare]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_lost_reply.py
