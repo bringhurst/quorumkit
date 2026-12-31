@@ -23,6 +23,15 @@ struct Budget {
   uint64_t reserve_bytes;  // Must still be available after this copy.
 };
 
+// The numbers refer to the same queue or volume at the reservation
+// check. Required includes space for allocation rounding.
+struct InsufficientSpace final : std::system_error {
+  InsufficientSpace(uint64_t need, uint64_t left)
+      : std::system_error(std::make_error_code(std::errc::no_space_on_device)), required(need), available(left) {}
+  uint64_t required;
+  uint64_t available;
+};
+
 // One writer per private spool. Provision the spool outside the voter
 // directory and coordinate other users of the same volume separately.
 class Copy final {

@@ -14,6 +14,15 @@ add_library(quorumkit_checkpoint_archive STATIC checkpoint.cpp)
 target_compile_options(quorumkit_checkpoint_archive PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(quorumkit_checkpoint_archive PUBLIC quorumkit_backup_queue QuorumKit::Paxos)
 
+if(QUORUMKIT_BUILD_BRAFT_COMPAT)
+  # Use the stock file reader and application manifest only on the archive worker.
+  add_library(quorumkit_file_archive STATIC file_copy.cpp file_restore.cpp file_table.cpp)
+  target_include_directories(quorumkit_file_archive PRIVATE "${PROJECT_SOURCE_DIR}/compat/braft")
+  target_compile_options(quorumkit_file_archive PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(quorumkit_file_archive PUBLIC quorumkit_backup_queue quorumkit_braft_snapshot
+    PRIVATE OpenSSL::Crypto)
+endif()
+
 if(TARGET QuorumKit::Transport)
   # The optional gateway is a worker dependency. A voter never links it.
   add_library(quorumkit_archive_link STATIC remote.cpp)
@@ -22,6 +31,14 @@ if(TARGET QuorumKit::Transport)
 endif()
 
 if(BUILD_TESTING)
+  if(TARGET quorumkit_file_archive)
+    add_executable(braft_archive "${PROJECT_SOURCE_DIR}/compat/braft/tests/archive.cpp")
+    target_compile_options(braft_archive PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_link_libraries(braft_archive PRIVATE quorumkit_file_archive)
+    add_test(NAME braft_archive COMMAND braft_archive)
+    set_tests_properties(braft_archive PROPERTIES LABELS simulation TIMEOUT 60)
+  endif()
+
   add_executable(paxos_archive "${PROJECT_SOURCE_DIR}/tests/cpp/paxos/archive.cpp")
   target_compile_options(paxos_archive PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(paxos_archive PRIVATE quorumkit_checkpoint_archive)

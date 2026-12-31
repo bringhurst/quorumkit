@@ -23,7 +23,20 @@ struct CheckpointCut {
   Digest policy;
 };
 
-using Cut = std::variant<raft::LogPosition, CheckpointCut>;
+// A stock file set keeps its own roster, names and lengths. The mapping
+// precedes the concatenated payloads in the authenticated byte stream.
+inline constexpr uint64_t kFilePayload = uint64_t{1} << 40;
+inline constexpr uint64_t kFileMapping = 17 << 20;
+
+struct FileCut {
+  uint64_t term;
+  uint64_t index;
+  uint64_t payload_bytes;
+  uint32_t files;
+  Digest mapping;
+};
+
+using Cut = std::variant<raft::LogPosition, CheckpointCut, FileCut>;
 
 struct Plan {
   Source source;

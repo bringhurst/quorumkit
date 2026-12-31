@@ -51,7 +51,7 @@ storage::File Lease(const fs::path& path, const Source& source, int mode) {
 }
 
 void Charge(uint64_t& available, uint64_t amount) {
-  if (available < amount) throw std::system_error(std::make_error_code(std::errc::no_space_on_device));
+  if (available < amount) throw InsufficientSpace(amount, available);
   available -= amount;
 }
 
@@ -163,6 +163,43 @@ void detail::WriteRecord(const fs::path& spool, const Source& source, const stor
   if (mkdirat(lease.Get(), source.job.c_str(), 0700) < 0) throw std::system_error(storage::SysError());
   Check(storage::SyncDirectory(lease.Get()));
   Check(files::WriteProtoFile(spool / source.job, "image", record).error);
+}
+
+storage::File detail::StartStream(const storage::File& lease, const Source& source) {
+  if (mkdirat(lease.Get(), source.job.c_str(), 0700) < 0) throw std::system_error(storage::SysError());
+  Check(storage::SyncDirectory(lease.Get()));
+  storage::File job(openat(lease.Get(), source.job.c_str(), kDirectory));
+  if (job.Get() < 0) throw std::system_error(storage::SysError());
+  storage::File file(openat(job.Get(), "stream", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
+  if (file.Get() < 0) throw std::system_error(storage::SysError());
+  return file;
+}
+
+detail::OpenStream detail::ReadStream(const storage::File& lease, const Source& source) {
+  storage::File job(openat(lease.Get(), source.job.c_str(), kDirectory));
+  if (job.Get() < 0) throw std::system_error(storage::SysError());
+  storage::File file(openat(job.Get(), "stream", O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW));
+  if (file.Get() < 0) throw std::system_error(storage::SysError());
+  struct stat info{};
+  if (fstat(file.Get(), &info) < 0) throw std::system_error(storage::SysError());
+  if (!S_ISREG(info.st_mode) || info.st_nlink != 1 || info.st_size <= 0) {
+    throw std::runtime_error("Expected a private archive stream");
+  }
+
+  // Reopen the closed payload before publishing its marker. A second
+  // open after a crash also syncs the marker and its parent.
+  Check(storage::SyncDirectory(job.Get()));
+  Check(storage::SyncDirectory(lease.Get()));
+  return {std::move(file), static_cast<uint64_t>(info.st_size), {}};
+}
+
+detail::OpenStream detail::ReadyStream(const fs::path& spool, const Source& source) {
+  const auto lease = Lease(spool, source, LOCK_SH);
+  auto stream = ReadStream(lease, source);
+  auto marker = ReadFile(spool / source.job, "ready", kMaxMarker);
+  if (!marker) throw std::runtime_error("Missing archive stream marker");
+  stream.marker = std::move(*marker);
+  return stream;
 }
 
 std::string detail::ReadRecord(const fs::path& directory, size_t maximum) {
