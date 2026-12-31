@@ -43,6 +43,10 @@ check_guide(readings_cpp cpp/examples/history/readings.cpp storage/readings.md)
 add_test(NAME installed_check_log COMMAND "${CMAKE_COMMAND}"
   "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckLog>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_log.cmake")
 
+add_test(NAME installed_election_replay COMMAND "${CMAKE_COMMAND}"
+  "-DELECTION=$<TARGET_FILE:election>" "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckLog>"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_election.cmake")
+
 add_executable(installed_history_c ../c/history/log.c)
 target_compile_features(installed_history_c PRIVATE c_std_11)
 target_link_libraries(installed_history_c PRIVATE QuorumKit::HistoryC)
@@ -187,7 +191,7 @@ add_test(NAME installed_takeover COMMAND installed_takeover)
 set_tests_properties(installed_takeover PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bob reads: Steve")
 
 set(installed_tests vote correction_c correction_cpp installed_c
-    installed_history_c installed_history_cpp readings_c readings_cpp
+    installed_history_c installed_history_cpp readings_c readings_cpp election
     installed_sharding_c installed_sharding_cpp route_c route_cpp check_lookup
     installed_abd_c installed_abd_peer installed_abd installed_abd_rollback installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp

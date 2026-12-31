@@ -29,6 +29,7 @@ lake env lean -DwarningAsError=true lean/examples/paxos/Drawing.lean
 lake env lean -DwarningAsError=true --run lean/examples/paxos/Grid.lean
 lake env lean -DwarningAsError=true --run lean/examples/paxos/Fast.lean
 lake env lean -DwarningAsError=true --run lean/examples/placement/Stores.lean
+lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Election.lean
 lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Seal.lean
 lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Returning.lean
 lake env lean -DwarningAsError=true --run lean/examples/segmented-log/Stream.lean
