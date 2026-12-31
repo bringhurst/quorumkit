@@ -35,3 +35,16 @@ replay("${saved}${retry}" 2 "incomplete: missing event 7")
 
 replay("1 owners\n2 grant 1042 -7 2 90\n3 end\n" 3 "event 2: invalid input")
 replay("1 owners\n2 end\n3 accept 1042 7 2 90\n" 3 "event 3: invalid input")
+
+# Disk 30 takes over for 10. Host 2 answers both rounds of inventory,
+# then restarts before unlink. Its old report cannot justify the delete.
+set(start "1 copies 7 0 4 2 0 255\n2 member 10 1\n3 member 20 2\n")
+set(added "${start}4 inventory 4 30 3 0 255\n5 publish 4 30 3\n")
+set(removed "${added}6 inventory 5 20 2 0 255\n7 inventory 5 30 3 0 255\n8 retire 5 10 1\n")
+set(ready "${removed}9 inventory 6 20 2 0 255\n10 inventory 6 30 3 0 255\n")
+set(back "${ready}11 down 2\n12 up 2\n")
+replay("${ready}11 delete 6 10 1 0 0\n12 end\n" 0 "ok")
+replay("${back}13 delete 6 10 1 0 0\n14 end\n" 1 "event 13: unsafe deletion")
+replay("${back}14 delete 6 10 1 0 0\n15 end\n" 2 "incomplete: missing event 13")
+replay("${back}13 inventory 6 20 2 0 255\n14 delete 6 10 1 0 0\n15 end\n" 0 "ok")
+replay("${start}4 inventory 4 30 3 256\n5 end\n" 3 "event 4: invalid input")

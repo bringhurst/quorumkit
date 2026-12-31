@@ -121,6 +121,73 @@ event 35: reply changed position
 event 30: writer before link
 ```
 
+## Can the archive delete the old copy?
+
+The Registry keeps two copies of each sealed segment on different
+machines. Copy 30 has replaced copy 10. Bob has just checked copies 20
+and 30 when host 2 loses power. Can he use its last report after it
+restarts?
+
+Try this in the same shell. Log 8, segment 3 has a two-byte seal, `0 255`.
+The directory starts at revision 4. Each `member` names a disk and its
+host. Publishing the spare advances the revision to 5. Retiring copy 10
+advances it to 6.
+
+```sh
+repair="$work/repair.events"
+cat > "$repair" <<'EOF'
+1 copies 8 3 4 2 0 255
+2 member 10 1
+3 member 20 2
+4 inventory 4 30 3 0 255
+5 publish 4 30 3
+6 inventory 5 20 2 0 255
+7 inventory 5 30 3 0 255
+8 retire 5 10 1
+9 inventory 6 20 2 0 255
+10 inventory 6 30 3 0 255
+11 down 2
+12 up 2
+13 inventory 6 20 2 0 255
+14 delete 6 10 1 0 0
+15 end
+EOF
+"$check" < "$repair"
+awk 'NR == 13 {$0 = "13 inventory 6 30 3 0 255"} {print}' "$repair" | "$check" || test "$?" = 1
+awk 'NR == 13 {$5 = 4} {print}' "$repair" | "$check" || test "$?" = 1
+awk 'NR != 13' "$repair" | "$check" || test "$?" = 2
+```
+
+```text
+ok
+event 14: unsafe deletion
+event 13: copy changed host
+incomplete: missing event 13
+```
+
+The second run gives Bob two reports from host 3. He needs a fresh
+reading from host 2. The third run puts disk 20 on host 4. Each disk ID
+names one host throughout the recording. A replacement disk needs a new
+ID even at the same address. The last run loses the observation itself.
+
+Start `copies` with the log ID, segment number, directory revision,
+required copy count and all bytes of the sealed file. Record exactly
+that many initial members. Each `inventory` gives the revision, disk,
+host and bytes read from disk. `down` and `up` name one host.
+
+Record `publish`, `retire` and `delete` with the revision, disk and host.
+On `delete`, also record the number of readers and repairs using that
+file. Both counts must be zero. Check the disk ID, revision, open files
+and surviving copies under the same lock as deletion. Keep the verified
+files intact through the operation.
+
+[The model](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Reclamation.lean)
+counts readable files after deletion. [The checker](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/Repair.lean)
+finds the retirement and a current inventory row for each surviving copy.
+Both use the [same placement and data contract](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Replicas.lean).
+The recorder must identify the committed seal, directory and actual hosts.
+This check covers one replacement in a live segment.
+
 ## Compare the two hosts
 
 Run the [Lean example][model] on the same requests. `cmp` should print
