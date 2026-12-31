@@ -79,6 +79,39 @@ copy the checker finds the same conflict at offset 1.
 | 2 | The prior records must cover exactly `[0, first offset)` for each reader. |
 | 3 | The checker could not run. Check standard error for malformed input, different logs or a runtime error. |
 
+## Did the old office still take a write?
+
+Use the same SDK to [check a numbered recording](evidence.md#which-line-is-missing).
+The directory moves file 1042 from group 7 to group 9. Group 7 last
+served generation 2 in term 90. Group 9 starts generation 3 in term 1.
+The directory calls this move 8.
+
+```sh
+history_check="$sdk/bin/quorumkit-check-history"
+printf '%s\n' '1 owners' '2 grant 1042 7 2 90' \
+  '3 retire 8 1042 7 2 90 9 3 1' '4 publish 8 1042 7 2 90 9 3 1' \
+  '5 activate 8 1042 7 2 90 9 3 1' > "$work/move"
+printf '%s\n' '6 accept 1042 9 3 1' '7 end' > "$work/new"
+printf '%s\n' '6 accept 1042 7 2 90' '7 end' > "$work/old"
+cat "$work/move" "$work/new" | "$history_check"
+cat "$work/move" "$work/old" | "$history_check" || test "$?" = 1
+"$history_check" < "$work/move" || test "$?" = 2
+```
+
+The new office gets `ok`. The old office gets `event 6: write without authority`.
+The last run stops at `incomplete: missing event 6`. An `end` marker
+closes a recording only after the recorder has drained. Keep the
+original numbers when a row goes missing.
+
+The command returns 0 for agreement, 1 for a conflict, 2 for a gap
+and 3 for malformed input or a runtime failure. The same reader takes
+a numbered append recording starting with `open`. C callers pass the
+whole UTF-8 buffer to `quorumkit_check_history`. C++ callers use
+`quorumkit::history::CheckHistory`. The [native check][native-history]
+uses the full byte count, including any embedded zero.
+
+[native-history]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/Native.lean
+
 ## Compare the bytes in a program
 
 Pick one language. The programs below use the same four pairs in order.
