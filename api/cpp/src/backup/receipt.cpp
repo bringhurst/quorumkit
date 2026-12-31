@@ -4,11 +4,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
 #include "proto_file.hpp"
 #include "record.hpp"
+#include "spool.hpp"
 
 namespace quorumkit::backup {
 namespace {
@@ -89,11 +91,8 @@ Receipt detail::DecodeReceipt(std::string_view data) {
 
 namespace {
 
-std::optional<Receipt> Read(const Inventory& inventory, int directory, const std::string& job) {
-  std::optional<std::string> data;
-  if (auto error = files::ReadProtoFile(inventory.path, Name(job).c_str(), kMaxReceipt, data)) {
-    throw std::system_error(error);
-  }
+std::optional<Receipt> Read(const Inventory& inventory, const std::string& job) {
+  const auto data = detail::ReadPrivate(inventory.path, Name(job).c_str(), kMaxReceipt);
   if (!data) return std::nullopt;
 
   auto receipt = detail::DecodeReceipt(*data);
@@ -102,9 +101,33 @@ std::optional<Receipt> Read(const Inventory& inventory, int directory, const std
     throw std::runtime_error("Wrong recovery receipt");
   }
 
-  // A crash can lose the reply after rename and before directory sync.
-  if (auto error = storage::SyncDirectory(directory)) throw std::system_error(error);
   return receipt;
+}
+
+// A wall clock can move backwards. Compare only covered positions in
+// the same enrollment. Use one stable tie break for all readers.
+bool Newer(const Receipt& left, const Receipt& right) {
+  if (left.plan.Through() != right.plan.Through()) return left.plan.Through() > right.plan.Through();
+  return left.plan.source.job < right.plan.source.job;
+}
+
+template <class Visit>
+void Scan(const Inventory& inventory, std::string_view group, Visit visit) {
+  const auto lock = Lock(inventory, "inventory", LOCK_SH);
+  for (const auto& entry : std::filesystem::directory_iterator(inventory.path)) {
+    const auto name = entry.path().filename().string();
+    if (!name.starts_with("receipt-") || name.ends_with(".quorumkit.tmp")) continue;
+
+    const auto job = name.substr(std::string_view("receipt-").size());
+    ValidateKey({inventory.instance, job, {}}, 0);
+    auto found = Read(inventory, job);
+    if (!found || found->plan.source.group != group) throw std::runtime_error("Inconsistent backup inventory");
+    visit(std::move(*found));
+  }
+
+  // One sync covers every visible receipt under the same lease, even
+  // after a writer died between a rename and the directory sync.
+  if (auto error = storage::SyncDirectory(lock.Get())) throw std::system_error(error);
 }
 
 }  // namespace
@@ -121,29 +144,29 @@ bool Inventory::Matches(const Plan& plan) const {
 
 std::optional<Receipt> Inventory::Find(const std::string& job) const {
   const auto lock = Lock(*this, job, LOCK_SH);
-  return Read(*this, lock.Get(), job);
+  const auto receipt = Read(*this, job);
+  if (receipt) {
+    if (auto error = storage::SyncDirectory(lock.Get())) throw std::system_error(error);
+  }
+  return receipt;
 }
 
 std::optional<Receipt> Inventory::Latest(std::string_view group) const {
-  const auto lock = Lock(*this, "inventory", LOCK_SH);
   std::optional<Receipt> best;
-  for (const auto& entry : std::filesystem::directory_iterator(path)) {
-    const auto name = entry.path().filename().string();
-    if (!name.starts_with("receipt-") || name.ends_with(".quorumkit.tmp")) continue;
-
-    const auto job = name.substr(std::string_view("receipt-").size());
-    ValidateKey({instance, job, {}}, 0);
-    auto found = Read(*this, lock.Get(), job);
-    if (!found || found->plan.source.group != group) throw std::runtime_error("Inconsistent backup inventory");
-
-    // Use the job name to break ties between copies of the same cut.
-    // Neither directory order nor wall time can establish coverage.
-    const auto through = found->plan.Through();
-    if (!best || through > best->plan.Through() || (through == best->plan.Through() && job < best->plan.source.job)) {
-      best = std::move(found);
-    }
-  }
+  Scan(*this, group, [&](Receipt found) {
+    if (!best || Newer(found, *best)) best = std::move(found);
+  });
   return best;
+}
+
+std::vector<Receipt> Inventory::List(std::string_view group) const {
+  std::vector<Receipt> result;
+  Scan(*this, group, [&](Receipt found) {
+    if (result.size() == 16384) throw std::length_error("Inventory exceeds the review limit");
+    result.push_back(std::move(found));
+  });
+  std::ranges::sort(result, Newer);
+  return result;
 }
 
 Receipt Inventory::Confirm(const Plan& plan, Protection protection, Destination& remote, Deadline deadline,
@@ -167,7 +190,8 @@ Receipt Inventory::Record(const Plan& plan) const {
   if (now < 0) throw std::runtime_error("Missing UTC confirmation time");
 
   const auto lock = Lock(*this, plan.source.job, LOCK_EX);
-  if (auto previous = Read(*this, lock.Get(), plan.source.job)) {
+  if (auto previous = Read(*this, plan.source.job)) {
+    if (auto error = storage::SyncDirectory(lock.Get())) throw std::system_error(error);
     // A lost reply never changes the time of the first confirmation.
     if (detail::EncodeReceipt(*previous) != detail::EncodeReceipt({plan, destination, previous->confirmed_ms})) {
       throw std::runtime_error("Conflicting recovery receipt");

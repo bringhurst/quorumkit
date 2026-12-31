@@ -41,6 +41,10 @@ struct Inventory {
   // cover an older position. Never skip a damaged inventory record.
   std::optional<Receipt> Latest(std::string_view group) const;
 
+  // Read one consistent inventory in decreasing coverage order. Refuse
+  // an oversized review before collecting more than 16,384 receipts.
+  std::vector<Receipt> List(std::string_view group) const;
+
   // Read every part from this destination, then ask the caller to check
   // state and saved results. A failure must throw before recording success.
   Receipt Confirm(const Plan& plan, Protection protection, Destination& remote, Deadline deadline,
