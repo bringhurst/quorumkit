@@ -3,6 +3,8 @@
 // can confirm publication at the destination.
 #pragma once
 
+#include <vector>
+
 #include "protection.hpp"
 #include "queue.hpp"
 
@@ -21,6 +23,30 @@ struct Plan {
 // same job checks the saved objects and reuses their exact nonces.
 Plan Prepare(const std::filesystem::path& spool, const Source& source, Budget budget, uint64_t captured_ms,
              Protection protection, Deadline deadline);
+
+// One owner drives a transfer. The destination must live through all
+// steps. Check cancellation between creates. If the final create may
+// have reached the destination, reconciliation can only read that key.
+class Transfer {
+ public:
+  enum class Phase { kParts, kManifest, kUncertain, kReconcile, kPublished, kCanceled };
+
+  Transfer(const std::filesystem::path& spool, Plan plan, Protection protection, Destination& destination,
+           Deadline deadline);
+  void Step(Deadline deadline);
+  void Cancel();
+  Phase Next() const { return phase_; }
+  uint32_t VerifiedParts() const { return verified_; }
+
+ private:
+  Plan plan_;
+  Destination& destination_;
+  std::unique_ptr<Destination> outbox_;
+  std::vector<Digest> parts_;
+  std::string manifest_;
+  uint32_t verified_ = 0;
+  Phase phase_ = Phase::kParts;
+};
 
 // Reopen the prepared objects and create the manifest last. Keep the
 // job until the operator has saved its receipt outside this volume.

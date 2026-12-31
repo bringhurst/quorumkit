@@ -37,10 +37,19 @@ class Link : public Destination {
   bool offline = false;
   bool lost_manifest = false;
   unsigned read_backs = 0;
+  enum class Interrupt { kNone, kBefore, kAfter };
+  Interrupt interrupt = Interrupt::kNone;
+  unsigned publications = 0;
 
   Creation Create(const Key& name, uint64_t size, const SourceRead& source, Deadline deadline) override {
     if (offline && name.part == 1) throw std::runtime_error("Second part stalled");
+    if (!name.part) {
+      ++publications;
+      if (interrupt == Interrupt::kBefore) throw std::runtime_error("Lost before create");
+    }
+
     const auto result = store_.Create(name, size, source, deadline);
+    if (!name.part && interrupt == Interrupt::kAfter) throw std::runtime_error("Lost after create");
     if (!name.part && result == Creation::kCreated) {
       lost_manifest = true;
       return Creation::kUnknown;
@@ -70,6 +79,46 @@ void Save(raft::peer::Endpoint& voter, raft::TimeMs now, const fs::path& spool, 
   copy.Step();
   copy.Step();
   assert(copy.Next() == Copy::Phase::kReady);
+}
+
+void CancelPublication(const fs::path& root, const fs::path& spool, const Plan& plan, Protection key) {
+  using Phase = Transfer::Phase;
+  for (const auto point : {Link::Interrupt::kNone, Link::Interrupt::kBefore, Link::Interrupt::kAfter}) {
+    const auto path = root / std::to_string(static_cast<int>(point));
+    fs::create_directory(path);
+    auto site = Directory(path);
+    Link link(*site);
+    Transfer job(spool, plan, key, link, Wait());
+    assert(job.Next() == Phase::kParts && job.VerifiedParts() == 0);
+    job.Step(Wait());
+    assert(job.Next() == Phase::kManifest && job.VerifiedParts() == 1);
+    if (point == Link::Interrupt::kNone) {
+      job.Cancel();
+      assert(job.Next() == Phase::kCanceled && !link.publications);
+      try {
+        job.Step(Wait());
+        assert(false);
+      } catch (const std::logic_error&) {
+        assert(!link.publications);
+      }
+      continue;
+    }
+
+    link.interrupt = point;
+    Refuses([&] { job.Step(Wait()); });
+    assert(job.Next() == Phase::kUncertain);
+    job.Cancel();
+    assert(job.Next() == Phase::kReconcile);
+    link.interrupt = Link::Interrupt::kNone;
+    if (point == Link::Interrupt::kBefore) {
+      Refuses([&] { job.Step(Wait()); });
+      assert(job.Next() == Phase::kReconcile && link.read_backs == 0);
+    } else {
+      job.Step(Wait());
+      assert(job.Next() == Phase::kPublished && link.read_backs == 1);
+    }
+    assert(link.publications == 1);
+  }
 }
 
 void Recover(const fs::path& root) {
@@ -114,6 +163,7 @@ void Recover(const fs::path& root) {
   }
   fs::remove_all(disk);
 
+  CancelPublication(root, spool, newer, key);
   Link resumed(*destination);
   Upload(spool, newer, key, resumed, Wait());
   assert(resumed.lost_manifest && resumed.read_backs == 1);

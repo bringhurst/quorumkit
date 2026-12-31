@@ -121,6 +121,13 @@ It checks each object before assembling the private application image.
 second upload and loses the first manifest reply. It checks both books
 with the voter and queue gone. The two selected cuts still give 7 and 9.
 
+`Transfer::Step` sends one part or the manifest. `VerifiedParts` counts
+complete read-backs on this attempt. If the owner cancels before the
+manifest call, it leaves any parts private to the job. A cancellation
+after an uncertain call permits only a read of that manifest key. A
+missing object leaves the transfer in `kReconcile`. The owner must keep
+that decision across restarts before scheduling any more work.
+
 ## Which upload counts?
 
 Keep a private operator directory per source instance and destination
