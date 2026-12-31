@@ -15,21 +15,23 @@ namespace QuorumKit.SegmentedLog.Stream
 /-- Index steps from zero. `state t` precedes `event t`. A working
 retry timer and scheduler keep the sender running. The source retries
 missing frames, the receiver flushes and repeats its latest ACK, and
-the metadata quorum eventually processes each publication request. -/
+the metadata quorum eventually processes each publication request.
+Only a gap between cursors calls for work. Once the last publication
+finishes, the whole stream can go quiet. -/
 structure Service (feed : Feed) (state : Nat → Flow) (event : Nat → Event) : Prop where
   initial : Safe feed (state 0)
   step : ∀ t, state (t + 1) = (state t).step feed (event t)
   stable : ∀ t, event t ≠ .restart
-  credit : ∀ t i, i < feed.records.length → i ≤ (state t).durable →
+  credit : ∀ t i, i < feed.records.length → i ≤ (state t).durable → (state t).sent = i →
     ∃ k ≥ t, i < (state k).edge.records ∧ feed.bytes (i + 1) ≤ (state k).edge.bytes
-  send : ∀ t, ∃ k ≥ t, event k = .send
-  frame : ∀ t i (h : i < feed.records.length), i < (state t).sent →
+  send : ∀ t, (state t).sent < feed.records.length → ∃ k ≥ t, event k = .send
+  frame : ∀ t i (h : i < feed.records.length), i < (state t).sent → (state t).received = i →
     ∃ k ≥ t, event k = .receive feed.id i feed.records[i]
-  flush : ∀ t, ∃ k ≥ t, event k = .flush
-  ack : ∀ t, ∃ k ≥ t, ∃ count window, (state t).durable ≤ count ∧ count ≤ (state k).durable ∧
-    event k = .ack feed.id count window
-  publish : ∀ t, ∃ k ≥ t, ∃ count, (state t).acknowledged ≤ count ∧ count ≤ (state k).acknowledged ∧
-    event k = .commit count
+  flush : ∀ t, (state t).durable < (state t).received → ∃ k ≥ t, event k = .flush
+  ack : ∀ t, (state t).acknowledged < (state t).durable →
+    ∃ k ≥ t, ∃ count window, (state t).durable ≤ count ∧ count ≤ (state k).durable ∧ event k = .ack feed.id count window
+  publish : ∀ t, (state t).committed < (state t).acknowledged →
+    ∃ k ≥ t, ∃ count, (state t).acknowledged ≤ count ∧ count ≤ (state k).acknowledged ∧ event k = .commit count
 
 namespace Service
 variable {feed : Feed} {state : Nat → Flow} {event : Nat → Event}
@@ -77,8 +79,15 @@ private theorem later (run : Service feed state event) {t k : Nat} (le : t ≤ k
 private theorem sent (run : Service feed state event) {t i : Nat}
     (ready : i ≤ (state t).durable) (fits : i < feed.records.length) :
     ∃ k ≥ t, i < (state k).sent := by
-  obtain ⟨a, ta, records, bytes⟩ := run.credit t i fits ready
-  obtain ⟨b, ab, send⟩ := run.send a
+  -- A pipeline may already have sent this frame, or it may finish
+  -- sending while we wait for credit. Neither case needs a new send.
+  by_cases sent : i < (state t).sent
+  · exact ⟨t, Nat.le_refl _, sent⟩
+  have reached := Nat.le_trans (Nat.le_trans ready (run.safe t).staged) (run.safe t).delivered
+  obtain ⟨a, ta, records, bytes⟩ := run.credit t i fits ready (by omega)
+  by_cases issued : i < (state a).sent
+  · exact ⟨a, ta, issued⟩
+  obtain ⟨b, ab, send⟩ := run.send a (by omega)
   refine ⟨b + 1, by omega, ?_⟩
   have safe := run.safe b
   have saved := Nat.le_trans ready (run.later (Nat.le_trans ta ab)).durable
@@ -95,34 +104,50 @@ private theorem sent (run : Service feed state event) {t i : Nat}
     simp [same, within, credit, space]
   · split <;> (try dsimp only) <;> omega
 
+private theorem received (run : Service feed state event) {t i : Nat}
+    (sent : i < (state t).sent) (fits : i < feed.records.length) (prior : i ≤ (state t).durable) :
+    ∃ k ≥ t, i < (state k).received := by
+  by_cases delivered : i < (state t).received
+  · exact ⟨t, Nat.le_refl _, delivered⟩
+  have staged := Nat.le_trans prior (run.safe t).staged
+  obtain ⟨a, ta, frame⟩ := run.frame t i fits sent (by omega)
+  have reached := Nat.le_trans (Nat.le_trans prior (run.later ta).durable) (run.safe a).staged
+  have issued := Nat.lt_of_lt_of_le sent (run.later ta).sent
+  refine ⟨a + 1, by omega, ?_⟩
+  rw [run.step, frame, Flow.step]
+  by_cases next : i = (state a).received
+  · simp [← next, issued, fits]
+  · simp [next, Nat.lt_of_le_of_ne reached next]
+
 private theorem saved (run : Service feed state event) {t i : Nat}
     (sent : i < (state t).sent) (fits : i < feed.records.length) (prior : i ≤ (state t).durable) :
     ∃ k ≥ t, i < (state k).durable := by
-  obtain ⟨a, ta, frame⟩ := run.frame t i fits sent
-  have reached := Nat.le_trans (Nat.le_trans prior (run.later ta).durable) (run.safe a).staged
-  have issued := Nat.lt_of_lt_of_le sent (run.later ta).sent
-  have received : i < (state (a + 1)).received := by
-    rw [run.step, frame, Flow.step]
-    by_cases next : i = (state a).received
-    · simp [← next, issued, fits]
-    · simp [next, Nat.lt_of_le_of_ne reached next]
-
-  obtain ⟨b, ab, sync⟩ := run.flush (a + 1)
+  obtain ⟨a, ta, delivered⟩ := run.received sent fits prior
+  by_cases flushed : i < (state a).durable
+  · exact ⟨a, ta, flushed⟩
+  obtain ⟨b, ab, sync⟩ := run.flush a (by omega)
   refine ⟨b + 1, by omega, ?_⟩
   rw [run.step, sync, Flow.step]
-  exact Nat.lt_of_lt_of_le received (run.later ab).received
+  exact Nat.lt_of_lt_of_le delivered (run.later ab).received
+
+private theorem heard (run : Service feed state event) {t i : Nat}
+    (saved : i < (state t).durable) : ∃ k ≥ t, i < (state k).acknowledged := by
+  by_cases known : i < (state t).acknowledged
+  · exact ⟨t, Nat.le_refl _, known⟩
+  obtain ⟨a, ta, count, window, covers, fits, ack⟩ := run.ack t (by omega)
+  refine ⟨a + 1, by omega, ?_⟩
+  rw [run.step, ack, Flow.step]
+  -- A late ACK can fail the order check only if the sender has
+  -- already heard about a longer durable prefix.
+  simp only [true_and, fits, and_true]
+  split <;> (try dsimp only) <;> omega
 
 private theorem published (run : Service feed state event) {t i : Nat}
     (saved : i < (state t).durable) : ∃ k ≥ t, i < (state k).committed := by
-  obtain ⟨a, ta, count, window, covers, fits, ack⟩ := run.ack t
-  have heard : i < (state (a + 1)).acknowledged := by
-    rw [run.step, ack, Flow.step]
-    -- A late ACK can fail the order check only if the sender has
-    -- already heard about a longer durable prefix.
-    simp only [true_and, fits, and_true]
-    split <;> (try dsimp only) <;> omega
-
-  obtain ⟨b, ab, last, reported, known, publish⟩ := run.publish (a + 1)
+  obtain ⟨a, ta, heard⟩ := run.heard saved
+  by_cases done : i < (state a).committed
+  · exact ⟨a, ta, done⟩
+  obtain ⟨b, ab, last, reported, known, publish⟩ := run.publish a (by omega)
   refine ⟨b + 1, by omega, ?_⟩
   rw [run.step, publish, Flow.step]
   split <;> (try dsimp only) <;> omega
