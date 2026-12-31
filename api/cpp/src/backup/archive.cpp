@@ -6,6 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "digest.hpp"
 #include "record.hpp"
 
 namespace quorumkit::backup {
@@ -124,7 +125,7 @@ std::string Part(Destination& store, const Plan& plan, const Digest& digest, uin
 // Once the manifest exists, every protected byte is fixed. If a part
 // has gone missing, a new nonce would give the same key different bytes.
 // Verify the original set or stop. A complete retry needs no new space.
-bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, std::string_view record, Protection protection,
+bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, const detail::Stream& stream, Protection protection,
                  Deadline deadline) {
   std::unique_ptr<Destination> outbox;
   try {
@@ -135,9 +136,15 @@ bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, std::string_v
     throw;
   }
 
-  if (detail::VerifyRecord(plan, protection, *outbox, deadline) != record) {
-    throw std::runtime_error("Prepared image changed");
-  }
+  uint64_t offset = 0;
+  const auto match = [&](std::span<const char> block) {
+    if (stream.read(offset, block.size()) != std::string_view(block.data(), block.size())) {
+      throw std::runtime_error("Prepared image changed");
+    }
+    offset += block.size();
+  };
+  const auto digest = detail::VerifyStream(plan, protection, *outbox, deadline, match);
+  if (stream.expected && digest != *stream.expected) throw std::runtime_error("Changed archive source");
   return true;
 }
 
@@ -157,12 +164,19 @@ Plan detail::PrepareRecord(const fs::path& spool, Plan plan, std::string_view re
                            Protection protection, Deadline deadline) {
   deadline.Check();
   if (record.size() != plan.image_bytes) throw std::invalid_argument("Wrong archive record length");
+  const auto read = [record](uint64_t offset, size_t size) { return record.substr(offset, size); };
+  return PrepareStream(spool, std::move(plan), {read, {}}, budget, protection, deadline);
+}
+
+Plan detail::PrepareStream(const fs::path& spool, Plan plan, const Stream& stream, Budget budget, Protection protection,
+                           Deadline deadline) {
+  deadline.Check();
   const auto& source = plan.source;
   auto manifest = Header(plan, protection);
   const auto count = Count(plan);
   const auto objects = count + 1;
   const auto metadata = manifest.size() + objects * Digest{}.size();
-  if (RecoverPlan(spool, plan, metadata + kOverhead, record, protection, deadline)) {
+  if (RecoverPlan(spool, plan, metadata + kOverhead, stream, protection, deadline)) {
     return plan;
   }
 
@@ -172,13 +186,25 @@ Plan detail::PrepareRecord(const fs::path& spool, Plan plan, std::string_view re
   if (auto ec = storage::SyncDirectory(lease.Get())) throw std::system_error(ec);
 
   auto outbox = Directory(spool / ".outbox");
-  Append(manifest, Hash(record));
+  // Leave room for the whole-stream digest ahead of the part table.
+  // A failed read may leave parts but must never publish a manifest.
+  DigestStream hash;
+  const auto offset = manifest.size();
+  manifest.reserve(metadata);
+  manifest.resize(offset + Digest{}.size());
   for (uint32_t part = 0; part < count; ++part) {
-    const auto range = record.substr(part * kPartBytes, Size(plan, part));
+    deadline.Check();
+    const auto size = Size(plan, part);
+    const auto range = stream.read(part * kPartBytes, size);
+    if (range.size() != size) throw std::runtime_error("Wrong archive range length");
+    hash.Add(range);
     const auto object = PrepareObject(*outbox, Object(source, part), protection, range, deadline);
     Append(manifest, Hash(object));
   }
 
+  const auto digest = hash.Finish();
+  if (stream.expected && digest != *stream.expected) throw std::runtime_error("Changed archive source");
+  std::memcpy(manifest.data() + offset, digest.data(), digest.size());
   plan.manifest = Hash(PrepareObject(*outbox, Object(source), protection, manifest, deadline));
   return plan;
 }
@@ -245,19 +271,32 @@ void Upload(const fs::path& spool, const Plan& plan, Protection protection, Targ
   }
 }
 
-std::string detail::VerifyRecord(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
+Digest detail::VerifyStream(const Plan& plan, Protection protection, Destination& destination, Deadline deadline,
+                            const Sink& stage) {
   const auto manifest = Load(destination, plan, protection, deadline);
-  std::string bytes;
-  bytes.reserve(plan.image_bytes);
+  DigestStream hash;
+  uint64_t total = 0;
   for (uint32_t part = 0; part < manifest.parts.size(); ++part) {
     const auto object = Part(destination, plan, manifest.parts[part], part, deadline);
-    bytes += Unseal(Object(plan.source, part), protection, object);
+    const auto block = Unseal(Object(plan.source, part), protection, object);
+    if (block.size() != Size(plan, part)) throw std::runtime_error("Wrong archive range");
+    hash.Add(block);
+    total += block.size();
+    deadline.Check();
+    stage(block);
   }
-  if (bytes.size() != plan.image_bytes || Hash(bytes) != manifest.image) {
-    throw std::runtime_error("Wrong archive image");
-  }
-
+  if (total != plan.image_bytes || hash.Finish() != manifest.image) throw std::runtime_error("Wrong archive image");
   deadline.Check();
+  return manifest.image;
+}
+
+std::string detail::VerifyRecord(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
+  plan.Check();
+  if (plan.image_bytes > peer::kImage) throw std::length_error("Archive requires a streaming reader");
+  std::string bytes;
+  bytes.reserve(plan.image_bytes);
+  VerifyStream(plan, protection, destination, deadline,
+               [&](std::span<const char> block) { bytes.append(block.data(), block.size()); });
   return bytes;
 }
 

@@ -9,6 +9,7 @@
 #include <fstream>
 
 #include "receipt.hpp"
+#include "record.hpp"
 
 namespace quorumkit::backup {
 namespace {
@@ -165,6 +166,43 @@ void CancelPublication(const fs::path& root, const fs::path& spool, const Plan& 
   assert(!link.publications && !link.read_backs);
 }
 
+// A stalled source truncates the second range. Reuse the first part
+// after a retry, then compare the read-back with an independent digest.
+void StreamParts(const fs::path& spool, Protection key) {
+  constexpr size_t page = 8 * 1024 * 1024;
+  const auto image = OpenReady(spool, kFirst);
+  assert(image && image->record->size() > page);
+  const std::string_view record = *image->record;
+  const auto digest = Hash(record);
+  const Plan plan{kFirst, "test-only", 1000, image->view.snapshot.position, record.size(), {}};
+  const auto path = spool / ".outbox/v1/registry-2026/first";
+
+  bool short_read = true;
+  const auto read = [&](uint64_t offset, size_t size) {
+    assert((offset == 0 && size == page) || (offset == page && size == record.size() - page));
+    return record.substr(offset, short_read && offset ? size - 1 : size);
+  };
+  const auto prepare = [&](Digest expected) {
+    return detail::PrepareStream(spool, plan, {read, expected}, kBudget, key, Wait());
+  };
+  Refuses([&] { (void)prepare(digest); });
+  assert(fs::is_regular_file(path / "parts/0") && !fs::exists(path / "manifest"));
+  short_read = false;
+  Refuses([&] { (void)prepare({}); });
+  assert(fs::is_regular_file(path / "parts/1") && !fs::exists(path / "manifest"));
+  const auto ready = prepare(digest);
+  Refuses([&] { (void)prepare({}); });
+  assert(prepare(digest).manifest == ready.manifest);
+
+  auto files = Directory(spool / ".outbox");
+  uint64_t bytes = 0;
+  const auto check = [&](std::span<const char> block) {
+    assert(std::string_view(block.data(), block.size()) == record.substr(bytes, block.size()));
+    bytes += block.size();
+  };
+  assert(detail::VerifyStream(ready, key, *files, Wait(), check) == digest && bytes == record.size());
+}
+
 void Recover(const fs::path& root) {
   const auto disk = root / "voter";
   const auto spool = root / "queue";
@@ -190,6 +228,7 @@ void Recover(const fs::path& root) {
     Save(voter, now, spool, kFirst, "41:7", first);
     Refuses([&] { (void)Prepare(spool, kFirst, {1024, 1}, 1000, key, Wait()); });
     assert(!fs::exists(spool / ".outbox"));
+    StreamParts(spool, key);
     older = Prepare(spool, kFirst, kBudget, 1000, key, Wait());
     assert(std::get<raft::LogPosition>(older.cut).index == 2 && older.image_bytes > first.size());
 
