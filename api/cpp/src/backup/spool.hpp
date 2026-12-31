@@ -18,6 +18,17 @@ struct Detached {
   std::string marker;
 };
 
+// A braft file set can exceed the four-byte length of a single image.
+// Use its checked marker and the size of the pinned regular file instead.
+struct OpenStream {
+  storage::File file;
+  uint64_t size;
+  std::string marker;
+};
+storage::File StartStream(const storage::File& lease, const Source& source);
+OpenStream ReadStream(const storage::File& lease, const Source& source);
+OpenStream ReadyStream(const std::filesystem::path& spool, const Source& source);
+
 // Both strings are private copies. Check the marker against the original
 // enrollment and the complete record before using the application state.
 std::optional<Detached> OpenRecord(const std::filesystem::path& spool, const Source& source, size_t maximum);
