@@ -120,5 +120,59 @@ It checks each object before assembling the private application image.
 `raft_archive` stalls the first upload after one part, finishes the
 second upload and loses the first manifest reply. It checks both books
 with the voter and queue gone. The two selected cuts still give 7 and 9.
-The host must keep the plan in its own inventory and check the application
-before relying on that recovery point.
+
+`Transfer::Step` handles one part or the manifest. `VerifiedParts` counts
+complete read-backs saved in `delivery-<destination>` for this job.
+On restart check every earlier part by key. Then resume at the first
+part without a saved result. Each destination has its own record. A
+worker holds the job directory lock through the attempt and releases
+the queue lock before each provider call.
+
+The worker saves intent before the manifest call. If the owner cancels
+before intent, the parts stay private to the job. A cancellation after
+an uncertain call permits only a read of that manifest key. A missing
+object leaves the transfer in `kReconcile`. Reopening a canceled job
+cannot issue another create. Keep the delivery records and operator
+inventory safe from deletion and rollback.
+
+## How many jobs can a slow site accumulate?
+
+Use one `Schedule` per enrolled group and destination. Leave the interval
+off for manual requests only. `Observe` samples the desired cut on the
+owner's monotonic clock. Pass the published index to copy existing images
+or the applied index to request a local save when the voter falls behind.
+A stable offset spreads the checks across the interval.
+
+The owner can run one job and keep one newer requested index. A retry
+keeps the original job's deadline and minimum cut. Exponential backoff
+uses a separate random stream and stops at the configured ceiling.
+Expiry asks the owner to stop waiting. Finish or fence the work before
+releasing its ticket. On restart recover the job and confirmation records,
+then start a new clock with one overdue check.
+
+`raft_backup_schedule` holds a job through three more intervals. It
+retries the first job once and finds one newer request at index 5.
+Only a verified receipt advances coverage. A late ticket from the old
+owner cannot finish a new attempt.
+
+## Which upload counts?
+
+Keep a private operator directory per source instance and destination
+outside the failed site. `Inventory::Confirm` reads every part from the
+destination and asks the application to check its state and saved results.
+After both checks, sync one receipt for the job. A second confirmation of
+the same plan returns the original confirmation time.
+
+`Inventory::Latest` compares indexes within that one instance. A late
+upload at 2 leaves coverage at 3. A damaged receipt stops the scan.
+Keep the selected receipt and the key reference in independent recovery
+records. If the named object is missing, check the loss before choosing
+an older recovery point.
+
+The version 1 `QKBR` record names the destination, instance, job, group,
+format and recovery key reference. The instance and job identify the
+manifest at `v1/<instance>/<job>/manifest`. The record includes the term,
+index, capture time, confirmation time, image length and SHA3-512 digest
+of the protected manifest. The final SHA3-512 checksum covers the receipt
+body, including its version. The operator protects this directory from
+unauthorized changes and rollback.

@@ -1,0 +1,172 @@
+#include "receipt.hpp"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cstring>
+#include <stdexcept>
+
+#include "proto_file.hpp"
+
+namespace quorumkit::backup {
+namespace {
+
+namespace peer = raft::peer;
+namespace files = braft::detail;
+constexpr std::string_view kHeader = "QKBR\x01";
+constexpr size_t kMaxReceipt = 4096;
+
+storage::File Lock(const Inventory& inventory, const std::string& job, int mode) {
+  ValidateKey({inventory.instance, job, {}}, 0);
+  if (!peer::ValidName(inventory.destination)) throw std::invalid_argument("Invalid destination");
+
+  storage::File directory(open(inventory.path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+  if (directory.Get() < 0 || directory.Lock(mode | LOCK_NB) < 0) throw std::system_error(storage::SysError());
+  struct stat info{};
+  if (fstat(directory.Get(), &info) < 0) throw std::system_error(storage::SysError());
+  if (info.st_uid != geteuid() || (info.st_mode & 0077)) throw std::invalid_argument("Use a private inventory");
+  return directory;
+}
+
+std::string Name(const std::string& job) { return "receipt-" + job; }
+
+void Append(std::string& data, const Digest& digest) {
+  data.append(reinterpret_cast<const char*>(digest.data()), digest.size());
+}
+
+std::string Encode(const Receipt& receipt) {
+  const auto& plan = receipt.plan;
+  peer::Writer out;
+  out.data = kHeader;
+  out.Bytes(receipt.destination);
+  out.Bytes(plan.source.instance);
+  out.Bytes(plan.source.job);
+  out.Bytes(plan.source.group);
+  out.Bytes(plan.source.format);
+  out.Bytes(plan.key_reference);
+  out.Position(plan.cut);
+  out.Long(plan.captured_ms);
+  out.Long(receipt.confirmed_ms);
+  out.Long(plan.image_bytes);
+  Append(out.data, plan.manifest);
+  Append(out.data, Hash(out.data));
+  if (out.data.size() > kMaxReceipt) throw std::length_error("Receipt too large");
+  return std::move(out.data);
+}
+
+Receipt Decode(std::string_view data) {
+  // The operator protects this inventory. Its checksum detects accidental
+  // damage. The recovery key authenticates the selected remote objects.
+  Digest checksum;
+  if (!data.starts_with(kHeader) || data.size() < kHeader.size() + checksum.size()) throw peer::InvalidPacket();
+  std::memcpy(checksum.data(), data.data() + data.size() - checksum.size(), checksum.size());
+  data.remove_suffix(checksum.size());
+  if (Hash(data) != checksum) throw peer::InvalidPacket();
+
+  peer::Reader in(data.substr(kHeader.size()));
+  Receipt receipt{};
+  receipt.destination = in.Name();
+  auto& plan = receipt.plan;
+  plan.source.instance = in.Name();
+  plan.source.job = in.Name();
+  plan.source.group = in.Name();
+  plan.source.format = in.Name();
+  plan.key_reference = in.Name();
+  plan.cut = in.Position();
+  // A recovered receipt covers its actual cut. A caller's lower bound
+  // on the original request no longer participates in verification.
+  plan.source.minimum_index = plan.cut.index;
+  plan.captured_ms = in.Number();
+  receipt.confirmed_ms = in.Number();
+  plan.image_bytes = in.Number();
+  if (!plan.cut.index || !plan.cut.term || !plan.image_bytes || plan.image_bytes > peer::kImage ||
+      in.data.size() != plan.manifest.size()) {
+    throw peer::InvalidPacket();
+  }
+  std::memcpy(plan.manifest.data(), in.data.data(), plan.manifest.size());
+  return receipt;
+}
+
+std::optional<Receipt> Read(const Inventory& inventory, int directory, const std::string& job) {
+  std::optional<std::string> data;
+  if (auto error = files::ReadProtoFile(inventory.path, Name(job).c_str(), kMaxReceipt, data)) {
+    throw std::system_error(error);
+  }
+  if (!data) return std::nullopt;
+
+  auto receipt = Decode(*data);
+  if (receipt.destination != inventory.destination || receipt.plan.source.instance != inventory.instance ||
+      receipt.plan.source.job != job) {
+    throw std::runtime_error("Wrong recovery receipt");
+  }
+
+  // A crash can lose the reply after rename and before directory sync.
+  if (auto error = storage::SyncDirectory(directory)) throw std::system_error(error);
+  return receipt;
+}
+
+}  // namespace
+
+std::optional<Receipt> Inventory::Find(const std::string& job) const {
+  const auto lock = Lock(*this, job, LOCK_SH);
+  return Read(*this, lock.Get(), job);
+}
+
+std::optional<Receipt> Inventory::Latest(std::string_view group) const {
+  const auto lock = Lock(*this, "inventory", LOCK_SH);
+  std::optional<Receipt> best;
+  for (const auto& entry : std::filesystem::directory_iterator(path)) {
+    const auto name = entry.path().filename().string();
+    if (!name.starts_with("receipt-") || name.ends_with(".quorumkit.tmp")) continue;
+
+    const auto job = name.substr(std::string_view("receipt-").size());
+    ValidateKey({instance, job, {}}, 0);
+    auto found = Read(*this, lock.Get(), job);
+    if (!found || found->plan.source.group != group) throw std::runtime_error("Inconsistent backup inventory");
+
+    // Use the job name to break ties between copies of the same cut.
+    // Neither directory order nor wall time can establish coverage.
+    const auto cut = found->plan.cut;
+    if (!best || cut.index > best->plan.cut.index ||
+        (cut.index == best->plan.cut.index && job < best->plan.source.job)) {
+      best = std::move(found);
+    }
+  }
+  return best;
+}
+
+Receipt Inventory::Confirm(const Plan& plan, Protection protection, Destination& remote, Deadline deadline,
+                           const CheckApplication& application) const {
+  if (!application || plan.source.instance != instance || !peer::ValidName(destination)) {
+    throw std::invalid_argument("Check the inventory and application verifier");
+  }
+
+  // Leave the inventory available to operators while the provider and
+  // the application run. Acquire the writer lock only for publication.
+  const auto image = Verify(plan, protection, remote, deadline);
+  application(image.view);
+  deadline.Check();
+  const auto time = std::chrono::system_clock::now().time_since_epoch();
+  const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(time).count();
+  if (now < 0) throw std::runtime_error("Missing UTC confirmation time");
+
+  const auto lock = Lock(*this, plan.source.job, LOCK_EX);
+  if (auto previous = Read(*this, lock.Get(), plan.source.job)) {
+    // A lost reply never changes the time of the first confirmation.
+    if (Encode(*previous) != Encode({plan, destination, previous->confirmed_ms})) {
+      throw std::runtime_error("Conflicting recovery receipt");
+    }
+    return *previous;
+  }
+
+  Receipt receipt{plan, destination, static_cast<uint64_t>(now)};
+  receipt.plan.source.minimum_index = plan.cut.index;
+  const auto name = Name(plan.source.job);
+  if (auto error = files::WriteProtoFile(path, name.c_str(), Encode(receipt)).error) {
+    throw std::system_error(error);
+  }
+  return receipt;
+}
+
+}  // namespace quorumkit::backup

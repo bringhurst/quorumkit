@@ -3,6 +3,8 @@
 // can confirm publication at the destination.
 #pragma once
 
+#include <vector>
+
 #include "protection.hpp"
 #include "queue.hpp"
 
@@ -22,9 +24,44 @@ struct Plan {
 Plan Prepare(const std::filesystem::path& spool, const Source& source, Budget budget, uint64_t captured_ms,
              Protection protection, Deadline deadline);
 
+struct Target {
+  std::string name;
+  Destination& objects;
+  Budget budget;
+};
+
+// One owner drives a transfer. The destination must live through all
+// steps. Check cancellation between creates. If the final create may
+// have reached the destination, reconciliation can only read that key.
+class Transfer {
+ public:
+  enum class Phase { kParts = 1, kManifest, kUncertain, kReconcile, kPublished, kCanceled, kStopped };
+
+  Transfer(const std::filesystem::path& spool, Plan plan, Protection protection, Target target, Deadline deadline);
+  void Step(Deadline deadline);
+  void Cancel();
+  Phase Next() const { return phase_; }
+  uint32_t VerifiedParts() const { return verified_; }
+
+ private:
+  void Resume();
+  void Save(Phase next, uint32_t parts);
+
+  std::filesystem::path spool_;
+  Plan plan_;
+  Target target_;
+  storage::File owner_{-1};
+  std::unique_ptr<Destination> outbox_;
+  std::vector<Digest> parts_;
+  std::string manifest_;
+  uint32_t verified_ = 0;
+  uint32_t rechecked_ = 0;
+  Phase phase_ = Phase::kParts;
+};
+
 // Reopen the prepared objects and create the manifest last. Keep the
 // job until the operator has saved its receipt outside this volume.
-void Upload(const std::filesystem::path& spool, const Plan& plan, Protection protection, Destination& destination,
+void Upload(const std::filesystem::path& spool, const Plan& plan, Protection protection, Target target,
             Deadline deadline);
 
 // Restore into private memory using a trusted plan. No voter or source

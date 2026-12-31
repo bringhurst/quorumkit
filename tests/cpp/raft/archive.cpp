@@ -1,7 +1,5 @@
 // The first upload stalls after one part. A saves a newer book. Finish
 // the uploads in reverse order, then take both A and the queue offline.
-#include "archive.hpp"
-
 #include <unistd.h>
 
 #include <array>
@@ -9,6 +7,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+
+#include "receipt.hpp"
 
 namespace quorumkit::backup {
 namespace {
@@ -37,10 +37,19 @@ class Link : public Destination {
   bool offline = false;
   bool lost_manifest = false;
   unsigned read_backs = 0;
+  enum class Interrupt { kNone, kBefore, kAfter };
+  Interrupt interrupt = Interrupt::kNone;
+  unsigned publications = 0;
 
   Creation Create(const Key& name, uint64_t size, const SourceRead& source, Deadline deadline) override {
     if (offline && name.part == 1) throw std::runtime_error("Second part stalled");
+    if (!name.part) {
+      ++publications;
+      if (interrupt == Interrupt::kBefore) throw std::runtime_error("Lost before create");
+    }
+
     const auto result = store_.Create(name, size, source, deadline);
+    if (!name.part && interrupt == Interrupt::kAfter) throw std::runtime_error("Lost after create");
     if (!name.part && result == Creation::kCreated) {
       lost_manifest = true;
       return Creation::kUnknown;
@@ -72,10 +81,76 @@ void Save(raft::peer::Endpoint& voter, raft::TimeMs now, const fs::path& spool, 
   assert(copy.Next() == Copy::Phase::kReady);
 }
 
+void CancelPublication(const fs::path& root, const fs::path& spool, const Plan& plan, Protection key) {
+  using Phase = Transfer::Phase;
+  for (const auto point : {Link::Interrupt::kNone, Link::Interrupt::kBefore, Link::Interrupt::kAfter}) {
+    const auto path = root / std::to_string(static_cast<int>(point));
+    fs::create_directory(path);
+    auto site = Directory(path);
+    Link link(*site);
+    const Target target{"site-" + path.filename().string(), link, kBudget};
+    {
+      Transfer job(spool, plan, key, target, Wait());
+      assert(job.Next() == Phase::kParts && job.VerifiedParts() == 0);
+      Refuses([&] { Transfer other(spool, plan, key, target, Wait()); });
+      job.Step(Wait());
+      assert(job.Next() == Phase::kManifest && job.VerifiedParts() == 1);
+      if (point != Link::Interrupt::kNone) {
+        link.interrupt = point;
+        Refuses([&] { job.Step(Wait()); });
+        assert(job.Next() == Phase::kUncertain);
+      }
+      job.Cancel();
+    }
+
+    // The new owner must recover the cancellation before calling the
+    // provider. A lost manifest reply allows reads of the original key.
+    Transfer job(spool, plan, key, target, Wait());
+    if (point == Link::Interrupt::kNone) {
+      assert(job.Next() == Phase::kCanceled && !link.publications);
+      try {
+        job.Step(Wait());
+        assert(false);
+      } catch (const std::logic_error&) {
+        assert(!link.publications);
+      }
+      continue;
+    }
+
+    assert(job.Next() == Phase::kReconcile && job.VerifiedParts() == 1);
+    link.interrupt = Link::Interrupt::kNone;
+    job.Step(Wait());  // Check the saved part before reading the manifest.
+    if (point == Link::Interrupt::kBefore) {
+      Refuses([&] { job.Step(Wait()); });
+      assert(job.Next() == Phase::kReconcile && link.read_backs == 0);
+    } else {
+      job.Step(Wait());
+      assert(job.Next() == Phase::kPublished && link.read_backs == 1);
+    }
+    assert(link.publications == 1);
+  }
+
+  // A completed destination's record cannot grant the canceled one
+  // permission to publish. Reject an incomplete decision as well.
+  auto canceled = Directory(root / "0");
+  Link link(*canceled);
+  const Target target{"site-0", link, kBudget};
+  const auto records = spool / plan.source.job;
+  const auto progress = records / "delivery-site-0";
+  fs::copy_file(records / "delivery-site-2", progress, fs::copy_options::overwrite_existing);
+  Refuses([&] { Transfer job(spool, plan, key, target, Wait()); });
+  fs::resize_file(progress, 8);
+  Refuses([&] { Transfer job(spool, plan, key, target, Wait()); });
+  assert(!link.publications && !link.read_backs);
+}
+
 void Recover(const fs::path& root) {
   const auto disk = root / "voter";
   const auto spool = root / "queue";
   const auto site = root / "site";
+  const Inventory inventory{root / "receipts", "west", kFirst.instance};
+  fs::create_directory(inventory.path);
+  fs::permissions(inventory.path, fs::perms::owner_all);
   fs::create_directory(spool);
   fs::permissions(spool, fs::perms::owner_all);
   fs::create_directory(site);
@@ -99,7 +174,7 @@ void Recover(const fs::path& root) {
 
     Link link(*destination);
     link.offline = true;
-    Refuses([&] { Upload(spool, older, key, link, Wait()); });
+    Refuses([&] { Upload(spool, older, key, {"west", link, kBudget}, Wait()); });
     const auto job = site / "v1/registry-2026/first";
     assert(fs::exists(job / "parts/0") && !fs::exists(job / "parts/1") && !fs::exists(job / "manifest"));
     Refuses([&] { (void)Verify(older, key, *destination, Wait()); });
@@ -111,16 +186,36 @@ void Recover(const fs::path& root) {
   }
   fs::remove_all(disk);
 
+  CancelPublication(root, spool, newer, key);
   Link resumed(*destination);
-  Upload(spool, newer, key, resumed, Wait());
+  const Target west{"west", resumed, kBudget};
+  Upload(spool, newer, key, west, Wait());
   assert(resumed.lost_manifest && resumed.read_backs == 1);
+  assert(!inventory.Find("later") && !inventory.Latest("fees"));
+  Refuses([&] {
+    (void)inventory.Confirm(newer, key, *destination, Wait(),
+                            [](const auto&) { throw std::runtime_error("Missing result for request 41"); });
+  });
+  assert(!inventory.Find("later"));
+  const auto check_later = [&](const auto& image) { assert(image.state == later); };
+  const auto confirmed = inventory.Confirm(newer, key, *destination, Wait(), check_later);
+  const auto retried = inventory.Confirm(newer, key, *destination, Wait(), check_later);
+  assert(confirmed.confirmed_ms == retried.confirmed_ms && confirmed.plan.manifest == retried.plan.manifest);
+
   // No new reservation is needed for an already complete retry set.
   const auto again = Prepare(spool, kFirst, {1024, 1}, 1000, key, Wait());
   assert(again.manifest == older.manifest);
   Refuses([&] { (void)Prepare(spool, kFirst, kBudget, 1001, key, Wait()); });
-  Upload(spool, again, key, resumed, Wait());
-  Upload(spool, older, key, resumed, Wait());
+  {
+    Transfer restarted(spool, again, key, west, Wait());
+    assert(restarted.Next() == Transfer::Phase::kParts && restarted.VerifiedParts() == 1);
+    while (restarted.Next() != Transfer::Phase::kPublished) restarted.Step(Wait());
+  }
+  Upload(spool, older, key, west, Wait());
   assert(resumed.read_backs == 3);
+  const auto late =
+      inventory.Confirm(again, key, *destination, Wait(), [&](const auto& image) { assert(image.state == first); });
+  assert(late.plan.cut.index == 2 && inventory.Find("later")->plan.cut.index == 3);
 
   const auto missing = spool / ".outbox/v1/registry-2026/first/parts/1";
   assert(fs::remove(missing));
@@ -130,8 +225,11 @@ void Recover(const fs::path& root) {
 
   // Use only the selected plan, recovery key and destination. A late
   // completion cannot change the book identified by the newer plan.
-  assert(Verify(newer, key, *destination, Wait()).view.state == later);
-  assert(Verify(older, key, *destination, Wait()).view.state == first);
+  const Inventory independent{root / "receipts", "west", "registry-2026"};
+  const auto selected = independent.Latest("fees");
+  assert(selected && selected->confirmed_ms == confirmed.confirmed_ms);
+  assert(Verify(selected->plan, key, *destination, Wait()).view.state == later);
+  assert(Verify(independent.Find("first")->plan, key, *destination, Wait()).view.state == first);
   auto wrong = newer;
   wrong.manifest = older.manifest;
   Refuses([&] { (void)Verify(wrong, key, *destination, Wait()); });
@@ -148,6 +246,16 @@ void Recover(const fs::path& root) {
   assert(file);
   Refuses([&] { (void)Verify(older, key, *destination, Wait()); });
   assert(Verify(newer, key, *destination, Wait()).view.state == later);
+
+  // A valid receipt for an older cut cannot stand in for the latest.
+  const Inventory east{inventory.path, "east", inventory.instance};
+  Refuses([&] { (void)east.Find("later"); });
+  fs::copy_file(inventory.path / "receipt-first", inventory.path / "receipt-later",
+                fs::copy_options::overwrite_existing);
+  Refuses([&] { (void)independent.Find("later"); });
+  Refuses([&] { (void)independent.Latest("fees"); });
+  std::ofstream(inventory.path / "receipt-first", std::ios::app) << "extra";
+  Refuses([&] { (void)independent.Find("first"); });
 }
 
 }  // namespace

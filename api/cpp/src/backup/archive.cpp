@@ -116,10 +116,10 @@ Manifest Load(Destination& store, const Plan& plan, Protection protection, Deadl
   return manifest;
 }
 
-std::string Part(Destination& store, const Plan& plan, const Manifest& manifest, uint32_t number, Deadline deadline) {
+std::string Part(Destination& store, const Plan& plan, const Digest& digest, uint32_t number, Deadline deadline) {
   const auto key = Object(plan.source, number);
   auto object = Read(store, key, Size(plan, number) + kOverhead, deadline);
-  if (Hash(object) != manifest.parts.at(number)) throw std::runtime_error("Wrong archive part");
+  if (Hash(object) != digest) throw std::runtime_error("Wrong archive part");
   return object;
 }
 
@@ -177,17 +177,66 @@ Plan Prepare(const fs::path& spool, const Source& source, Budget budget, uint64_
   return plan;
 }
 
-void Upload(const fs::path& spool, const Plan& plan, Protection protection, Destination& destination,
-            Deadline deadline) {
-  auto outbox = Directory(spool / ".outbox");
-  const auto manifest = Load(*outbox, plan, protection, deadline);
-  for (uint32_t part = 0; part < manifest.parts.size(); ++part) {
-    const auto bytes = Part(*outbox, plan, manifest, part, deadline);
-    StoreExact(destination, Object(plan.source, part), bytes, deadline);
+Transfer::Transfer(const fs::path& spool, Plan plan, Protection protection, Target target, Deadline deadline)
+    : spool_(spool), plan_(std::move(plan)), target_(std::move(target)), outbox_(Directory(spool / ".outbox")) {
+  auto manifest = Load(*outbox_, plan_, protection, deadline);
+  parts_ = std::move(manifest.parts);
+  manifest_ = std::move(manifest.object);
+  Resume();
+}
+
+void Transfer::Step(Deadline deadline) {
+  deadline.Check();
+  if (phase_ == Phase::kCanceled || phase_ == Phase::kStopped || phase_ == Phase::kPublished) {
+    throw std::logic_error("Archive transfer has finished");
   }
 
-  // A lost answer to the final create uses the same manifest and key.
-  StoreExact(destination, Object(plan.source), manifest.object, deadline);
+  // Check each earlier read-back by key on restart. Never publish a
+  // manifest over a missing part just because our local counter survived.
+  if (rechecked_ < verified_) {
+    (void)Part(target_.objects, plan_, parts_.at(rechecked_), rechecked_, deadline);
+    ++rechecked_;
+    return;
+  }
+  if (phase_ == Phase::kParts) {
+    const auto bytes = Part(*outbox_, plan_, parts_.at(verified_), verified_, deadline);
+    StoreExact(target_.objects, Object(plan_.source, verified_), bytes, deadline);
+    const auto count = verified_ + 1;
+    Save(count == parts_.size() ? Phase::kManifest : Phase::kParts, count);
+    rechecked_ = count;
+    if (phase_ == Phase::kManifest) outbox_.reset();
+    return;
+  }
+
+  const auto key = Object(plan_.source);
+  if (phase_ == Phase::kReconcile) {
+    // Cancellation after a lost answer forbids another create. A missing
+    // key can still be in flight. Leave the decision pending on error.
+    if (Read(target_.objects, key, manifest_.size(), deadline) != manifest_) {
+      throw std::runtime_error("Conflicting archive manifest");
+    }
+  } else {
+    // Persist intent before calling a provider that can lose its answer.
+    if (phase_ == Phase::kManifest) Save(Phase::kUncertain, verified_);
+    StoreExact(target_.objects, key, manifest_, deadline);
+  }
+  Save(Phase::kPublished, verified_);
+}
+
+void Transfer::Cancel() {
+  if (phase_ == Phase::kParts || phase_ == Phase::kManifest) {
+    Save(Phase::kCanceled, verified_);
+    outbox_.reset();
+  } else if (phase_ == Phase::kUncertain) {
+    Save(Phase::kReconcile, verified_);
+  }
+}
+
+void Upload(const fs::path& spool, const Plan& plan, Protection protection, Target target, Deadline deadline) {
+  Transfer transfer(spool, plan, protection, std::move(target), deadline);
+  while (transfer.Next() != Transfer::Phase::kPublished) {
+    transfer.Step(deadline);
+  }
 }
 
 peer::Generation Verify(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
@@ -195,7 +244,7 @@ peer::Generation Verify(const Plan& plan, Protection protection, Destination& de
   std::string bytes;
   bytes.reserve(plan.image_bytes);
   for (uint32_t part = 0; part < manifest.parts.size(); ++part) {
-    const auto object = Part(destination, plan, manifest, part, deadline);
+    const auto object = Part(destination, plan, manifest.parts[part], part, deadline);
     bytes += Unseal(Object(plan.source, part), protection, object);
   }
   if (bytes.size() != plan.image_bytes || Hash(bytes) != manifest.image) {
