@@ -97,6 +97,37 @@ While the segment is open, `localTail` can show an old or pending
 charge. `freshTail` needs a host read barrier covering the current entry
 and writer count, plus a disk that has caught up.
 
+## Who finishes an interrupted roll?
+
+Before asking any disk to close, the coordinator saves the operation
+number, the current assignment and the next writer and copies in one
+metadata slot. A restart reads [that slot][roll]. If the slot still
+shows the intent, ask a fenced disk for its report again. A published
+seal needs only the link to the next segment. Once the link commits,
+return that same successor on every retry.
+
+Try [two coordinators][race] on a segment starting at offset 24:
+
+```sh
+lake build HistoryTests.Roll
+```
+
+In `compete`, disk 3 reports one record and disk 2 reports two. Each
+coordinator hears from just one disk. Which offset starts the next
+segment? The first seal to commit fixes the answer. Disk 3's report
+puts it at 25. Disk 2's puts it at 26. Losing the reply to the seal
+or the link leaves the answer unchanged.
+
+[scheduled_roll][progress] assumes the metadata group orders the changes,
+processes a valid publication and runs a link request if one is still
+needed. It proves that the chosen prefix and successor then stay fixed.
+Progress needs an intact report and a working metadata quorum. The proof
+sets no deadline.
+
+[roll]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Roll.lean
+[race]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Roll.lean
+[progress]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Roll.lean
+
 ## Which two records does Bob read?
 
 The Registry records fees 41 and 42 in log 7. The first segment starts
