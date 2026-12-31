@@ -240,5 +240,25 @@ private def publish : List Input := [.callback ⟨2, 10⟩ (.file .syncDirectory
   | some worker => worker.state == corrected && worker.ticket == ⟨3, 1⟩ &&
     (worker.disk.log.isEmpty == (n ≥ copy.length + 2))
 
+-- Lose the reply to the directory sync just after rename. The worker
+-- has stopped. No more callbacks or packets have to arrive before boot.
+private def failedSync := apply :: copy ++ [Input.callback ⟨2, 10⟩ (.file .fail)]
+
+example (switched : Bool) : ∃ fresh,
+    (failedSync ++ [Input.restart switched]).foldlM (Worker.step 7) waiting = some fresh ∧
+    fresh.job = .idle ∧ (History.view fresh.state.book).lookup 42 change.value = some ⟨7, 1⟩ := by
+  have trusted : Authorized 7 waiting failedSync := by
+    intro earlier cmd later _ cut _
+    have present : Input.packet cmd ∈ failedSync := cut ▸ List.mem_append_right _ List.mem_cons_self
+    simp [failedSync, apply, copy] at present
+  -- Evaluate only the prefix. The proof has to construct the restart
+  -- under both manifest choices and recover the same saved result.
+  have stopped : (failedSync.foldlM (Worker.step 7) waiting).isSome := by decide
+  obtain ⟨worker, run⟩ := Option.isSome_iff_exists.mp stopped
+  obtain ⟨fresh, booted, idle, _, _, _, guarantee⟩ := retrySave.recovered_append
+    (replica := start) (segment := segment) (slot := 2) (index := 1) (item := change)
+    .idle aligned rfl rfl trusted run switched
+  exact ⟨fresh, by simp [List.foldlM_append, run, booted], idle, (guarantee.retry _ _).mpr ⟨rfl, rfl⟩⟩
+
 end Late
 end HistoryTests.PartitionHost

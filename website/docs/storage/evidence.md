@@ -78,6 +78,35 @@ The proof covers this model under those assumptions.
 [callbacks]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Host.lean
 [from-disk]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Append.lean
 
+### Can a late callback finish a new save?
+
+Start the same correction on a [worker][worker]. The first save has
+ticket `(1, 1)`. Restart the worker, send the command again and deliver
+the old callback. The second save has ticket `(2, 1)`. It still needs
+its own disk completion.
+
+Run `lake build HistoryTests.PartitionHost` again and follow `retrySave`
+in [the example][callback-run]. [Dispatch.duplicate][tickets] checks
+that no later job can use the old ticket. [Dispatch.project][dispatch]
+maps accepted packets, completions and restarts to partition events.
+An ignored callback leaves the disk, job and application alone.
+
+After the new save, start a snapshot. Lose the reply to the directory
+sync just after rename. `failedSync` stops there. Which position will
+Alice get if the old manifest comes back? [Dispatch.recovered_append][synced]
+constructs a restart with either manifest. Both return `(7, 1)`.
+
+The host must route callbacks to the right partition and give each
+open a fresh incarnation. Stop old writes before reopening the disk.
+Only the notifications can arrive late. The host checks the partition
+decision on packet delivery. A completion carries just the ticket and
+outcome.
+
+[worker]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Callbacks.lean
+[tickets]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Tickets.lean
+[dispatch]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Callbacks.lean
+[synced]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Synced.lean
+
 ## How far did the searches get?
 
 Each breadth-first search keeps the first path to a state. Depth is

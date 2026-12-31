@@ -126,4 +126,69 @@ theorem Dispatch.synced_append {start : Worker} {replica : Replica} {earlier : L
   | append active commit =>
     exact ⟨_, _, commit, Worker.after_sync stored active commit job sync packets run idle⟩
 
+/-- A restart brings no command. Any packet in the longer trace
+already had a decision witness in the original trace. -/
+private theorem Authorized.restart (packets : Authorized origin w inputs) (switched : Bool) :
+    Authorized origin w (inputs ++ [.restart switched]) := by
+  intro earlier cmd later current split reached
+  rcases List.append_eq_append_iff.mp split with ⟨extra, _, impossible⟩ | ⟨suffix, splitInputs, atPacket⟩
+  · -- The single restart cannot contain the packet.
+    have found : Input.packet cmd ∈ [Input.restart switched] := by
+      rw [impossible]
+      exact List.mem_append_right _ List.mem_cons_self
+    simp at found
+  · cases suffix with
+    | nil => simp at atPacket
+    | cons input rest =>
+      have same : Input.packet cmd = input := (List.cons.inj atPacket).1
+      subst input
+      exact packets earlier cmd rest current splitInputs reached
+
+/-- The application can trail the durable state by one pending command.
+During a snapshot, either possible manifest leads back to the same state.
+In each case a fresh worker can open the disk and start idle. -/
+private theorem Represents.restart {replica : Replica} (rel : Represents last replica)
+    (aligned : Aligned origin replica) (switched : Bool) :
+    ∃ fresh, last.step origin (.restart switched) = some fresh ∧ fresh.job = .idle := by
+  have opens {disk : Store} {state : State} (stored : Stored origin disk state) :
+      reopen origin disk.committed disk.base disk.log = some state := by
+    simpa [boot, Option.bind_eq_some_iff] using stored.booted
+  cases rel <;> simp only [Aligned] at aligned
+  case idle | save => simp [Worker.step, Worker.recover, opens aligned]
+  case apply =>
+    obtain ⟨_, _, stored⟩ := aligned
+    simp [Worker.step, Worker.recover, opens stored]
+  case checkpoint disk state ticket image install =>
+    have current := aligned.1.select aligned.2 install switched
+    simp [Worker.step, Worker.recover, opens current]
+
+/-- Cut power anywhere after the sync, including during a different
+save, a missing application callback or an interrupted snapshot. The
+worker must be able to reopen. The retry still names the saved frame. -/
+theorem Dispatch.recovered_append {start : Worker} {replica : Replica} {earlier : List Input}
+    {events : List Event} {segment : Segment} {slot index : Nat} {item : Batch.Record}
+    (head : Dispatch origin start earlier w events) (initial : Represents start replica)
+    (aligned : Aligned origin replica) (job : w.job = .save ⟨slot, .append segment index item⟩)
+    (sync : w.step origin (.callback w.ticket .synced) = some pending)
+    (packets : Authorized origin pending inputs)
+    (run : inputs.foldlM (Worker.step origin) pending = some last) (switched : Bool) :
+    ∃ fresh, last.step origin (.restart switched) = some fresh ∧ fresh.job = .idle ∧
+      ∃ (writer : Writer segment Batch.Record) (book : Journal Batch.Bytes),
+        w.state.book.commit writer index = some (book, item) ∧
+        Specification.AppendGuarantee (History.result item) item.value (History.view book)
+          (History.view fresh.state.book) := by
+  -- Carry the disk witness across the sync and the rest of the inputs.
+  obtain ⟨_, saving, prefixRun⟩ := head.project initial
+  obtain ⟨_, waiting, saved⟩ := saving.step (input := .callback w.ticket .synced) trivial sync
+  obtain ⟨_, tail⟩ := dispatch packets run
+  obtain ⟨_, related, suffix⟩ := tail.project waiting
+  have durable := (saved.project (prefixRun.project aligned).1).1
+  obtain ⟨fresh, opened, idle⟩ := related.restart (suffix.project durable).1 switched
+
+  -- Reuse the idle-cut theorem only after constructing that last step.
+  have extended : (inputs ++ [Input.restart switched]).foldlM (Worker.step origin) pending = some fresh := by
+    simp [List.foldlM_append, run, opened]
+  exact ⟨fresh, opened, idle, head.synced_append initial aligned job sync
+    (packets.restart switched) extended idle⟩
+
 end QuorumKit.SegmentedLog.Callbacks
