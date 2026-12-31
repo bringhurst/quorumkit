@@ -53,12 +53,20 @@ example : openStream 1 true [source.id] ⟨43, 7⟩ = .error .busy := by rfl
 example : openStream 1 false [source.id] ⟨43, 7⟩ = .error .missing := by rfl
 example : openStream 2 true [source.id] source.id = .error .duplicate := by rfl
 
+-- The second frame in a segment starting at 24 occupies log offset 25.
+-- A conflicting segment header cannot give the same offset to request 43.
+private def segment : Segment := ⟨1, 3, 1, 24, 1, [1, 2, 3]⟩
+private def request : AppendRecord Nat := ⟨42, 15, segment.address 1⟩
+private def overlap := { segment with number := 4, start := 25 }
+
+#guard request.position == ⟨1, 25⟩
+#guard (record [request] ⟨43, 16, overlap.address 0⟩).isNone
+
 -- A reconnect with the same number and different bytes is a conflict.
-private def fee : Charge Nat := ⟨42, 15, ⟨1, 3, 1⟩⟩
-#guard retry [fee] none 15 == .unknown
-#guard retry [fee] (some 42) 12 == .conflict
-#guard retry [fee] (some 42) 15 == .receipt fee.position
-#guard (record [fee] { fee with position.segment := 4 }).isNone
-#guard (record [fee] { fee with request := 43 }).isNone
+#guard retry [request] none 15 == .unknown
+#guard retry [request] (some 42) 12 == .conflict
+#guard retry [request] (some 42) 15 == .committed request.position
+#guard (record [request] { request with position.offset := 26 }).isNone
+#guard (record [request] { request with request := 43 }).isNone
 
 end HistoryTests.Stream

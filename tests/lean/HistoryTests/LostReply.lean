@@ -40,7 +40,7 @@ private def restart : Option (List (Page UInt8)) := do
   let published := intent.apply first first (.publish [report])
   let rolled := published.apply first first (.roll 2 [2, 3, 4])
   guard ((closed.stage 1 ⟨first, 2, 99⟩).isNone)
-  guard (retry result (some 42) 42 = .receipt (first.address 1))
+  guard (retry result (some 42) 42 = .committed (first.address 1))
   guard (retry result (some 42) 99 = .conflict)
 
   let prior ← Page.sealed first rolled closed.saved
