@@ -90,6 +90,11 @@ Prepare the private state before confirming the image ticket. Activate
 it on `RESTORE`. When you drive your own transport, take the reply
 with `quorumkit_raft_peer_take_reply` after the last update.
 
+Check the encoded state against `QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES`.
+The native peer offers one image at a time. C++ driver hosts can set
+`DriverOptions::max_snapshot_flights` to share a fixed number of slots
+across lagging followers. Rebuild the driver and caller together.
+
 To [read through a committed position](../website/docs/reference/reads.md#has-the-south-office-applied-alices-correction),
 pass the group, term and index to `quorumkit_raft_peer_check_applied`.
 Keep driving the voter while the call returns `PENDING`.
