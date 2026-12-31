@@ -142,9 +142,10 @@ protocol, instance, job, group, format, key reference, capture time in
 UTC milliseconds, cut, record length and part count. For `native-raft`
 the cut contains the term and index. For `direct-paxos` it contains
 the last applied slot, first slot with saved results and a SHA3-512
-fingerprint of the fixed policy. A four-byte count precedes each string.
-The part count also uses four bytes. The other integers use eight.
-All use network order.
+fingerprint of the fixed policy. For `braft-files` it contains the
+term, index, total payload length, file count and SHA3-512 digest of the
+file table. String lengths, part counts and file counts use four bytes.
+The other integers use eight. All use network order.
 The SHA3-512 digest of the record comes next, followed by the digests
 of the protected parts in order. The record length fixes every range.
 The worker seals the whole manifest and puts its digest in the plan.
@@ -204,6 +205,46 @@ records through the worker and checks request 41's original result.
    table before syncing the receipt. `Verify` can recover the book from
    that receipt offline. Neither operation creates an acceptor.
 
+## Can the worker finish after braft prunes the source?
+
+Bob paid 7 through index 20. The worker pins that directory. The voter
+saves 9 through index 21. Which files survive the next cleanup pass?
+
+Run from the checkout root with the tools listed above:
+
+```sh
+cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BACKUP=ON
+cmake --build build --parallel 4 --target braft_archive
+ctest --test-dir build --no-tests=error --output-on-failure -R '^braft_archive$'
+```
+
+Expect one passing case. The first cleanup pass leaves both directories
+in place. After `FileJob::Finish` only 21 remains. The worker removes the
+source before preparing the upload. With the queue gone, the application
+reads 7 and request 41's saved result from the archive.
+
+1. Reserve the maximum payload plus 17 MiB for the file table, the marker
+   and space for allocation rounding. A 1 TiB payload limit exceeds a
+   512 MiB queue. `InsufficientSpace` reports the required and available
+   byte counts. Budget separately for protected parts and recovery.
+2. Under the voter lease, match the enrolled source and format. Pass
+   `Pin` the latest published directory after activation. It locks the
+   reader and checks the position, both lists and every file row. Keep
+   the files immutable. This path refuses external references.
+3. `Finish` reads 128 KiB ranges through `SnapshotFiles`. The application
+   checks the pinned files read-only. After syncing the copy, the worker
+   releases the reader and checks the private bytes before marking the
+   job ready. `QKJF` version 1 identifies the job, cut, length and digest.
+4. `FileArchive::Prepare` reads the stream in parts. Its `QKBF` version 1
+   table records the job, braft transfer manifest, ordered payload digest,
+   local source flags and eight-byte file lengths. The payloads follow in
+   manifest order. Empty files have rows and consume zero payload bytes.
+5. `FileArchive::Verify` extracts into a fresh directory on a private
+   scratch volume. `Confirm` records coverage only after the loader has
+   checked the application and retry records. The directory lasts through
+   the callback. Follow [stock bootstrap](../../../../compat/braft/docs/bootstrap.md)
+   to initialize every member of a new group from the same book.
+
 ## How many jobs can a slow site accumulate?
 
 Use one `Schedule` per enrolled group and destination. Leave the interval
@@ -242,6 +283,6 @@ The version 2 `QKBR` record names the protocol, destination, instance,
 job, group, format and recovery key reference. The instance and job
 identify the manifest at `v1/<instance>/<job>/manifest`. The record
 includes the same cut as the manifest, capture time, confirmation time,
-image length and SHA3-512 digest of the protected manifest. The final SHA3-512 checksum covers the receipt
-body, including its version. The operator protects this directory from
+image length and SHA3-512 digest of the protected manifest. The final
+SHA3-512 checksum covers the receipt body, including its version. The operator protects this directory from
 unauthorized changes and rollback.
