@@ -19,7 +19,13 @@ cp "api/java/build/classes/java/test/${package}/"{Resize,FeeReplay}.class "${wor
 awk '/^```java$/ { print_code = (++example == 2); next }
      /^```$/ { print_code = 0 }
      print_code' website/docs/java/correction.md > "${work}/RegistryPeer.java"
-javac -proc:none -cp "${sdk}/quorumkit-all.jar" "${work}/RegistryPeer.java"
+javac -proc:none -cp "${sdk}/quorumkit-all.jar" -d "${work}" \
+  "${work}/RegistryPeer.java" tests/interop/raft/BackupBook.java
+
+if [[ ${QUORUMKIT_TEST_BACKUP:-OFF} == ON ]]; then
+  export QUORUMKIT_ARCHIVE_WORKER="$PWD/api/java/build/native/backup_exchange"
+  test -x "$QUORUMKIT_ARCHIVE_WORKER"
+fi
 
 project=${PWD}
 export UV_PROJECT_ENVIRONMENT="${work}/env"
@@ -28,6 +34,7 @@ uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
 cp api/python/examples/peer.py tests/interop/raft/{grow,installed,mixed,records,resize,voters,test_fee_replay}.py "${work}"
+cp tests/interop/raft/{backup_client,backup_pairs}.py "${work}"
 cp tests/interop/raft/fees.case "${work}"
 
 export LIBRARY_PATH="${sdk}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
@@ -45,7 +52,7 @@ cargo package --offline --locked --manifest-path api/rust/Cargo.toml --features 
 cargo new --offline --vcs none --bin "${work}/resize"
 cp tests/interop/raft/resize.rs "${work}/resize/src/main.rs"
 mkdir "${work}/resize/src/bin"
-cp tests/interop/raft/fees.rs "${work}/resize/src/bin/"
+cp tests/interop/raft/{fees,backup}.rs "${work}/resize/src/bin/"
 
 cd "${work}"
 tar -xzf target/package/quorumkit-*.crate
@@ -66,4 +73,4 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path="${sdk}/lib" \
 # Keep the installed wheel and give pytest only the copied clients and recordings.
 export QUORUMKIT_CONSUMER="${consumer}"
 uv run --locked --no-sync --project "${project}" python -I -Werror -m pytest -qs \
-  test_fee_replay.py installed.py
+  test_fee_replay.py installed.py backup_pairs.py
