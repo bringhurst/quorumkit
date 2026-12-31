@@ -32,6 +32,9 @@ def buildNative = tasks.register('buildNative', Exec) {
 }
 
 def exchanges = ['quorumkit.exchange': 'abd_exchange', 'quorumkit.paxos.exchange': 'paxos_exchange']
+if (backup) {
+    exchanges['quorumkit.backup.exchange'] = 'backup_exchange'
+}
 if (bpcon) {
     exchanges['quorumkit.bpcon.exchange'] = 'bpcon_exchange'
 }

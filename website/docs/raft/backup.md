@@ -124,4 +124,32 @@ Remove the disposable voter, queue and build when done:
 rm -rf "$work"
 ```
 
+## Can the next office answer request 41?
+
+Alice pays 7 with request 41. Her reply goes missing. Bob pays 2 with
+request 42. Which number should the next office return to Alice?
+
+The [archive exchange][pairs] saves both results through index 3.
+Its `receipts/1` fixture starts with a one-byte row count. Each row
+uses one unsigned byte each for the request number, fee and result.
+Here are all seven bytes in decimal:
+
+```text
+2  41 7 7  42 2 9
+```
+
+The worker splits the checked image into parts, protects the bytes and
+reads each part back from a second directory before publishing the
+manifest. It checks both fees and saves a receipt in a separate inventory.
+Then the launcher removes the voter and queue. A fresh worker has only
+the inventory, recovery key and destination. It checks the selected
+manifest and image and passes the seven bytes to the application.
+
+All 25 pairs of C, C++, Java, Python and Rust callers use the same rows.
+A retry of 41 returns 7. Reusing 41 for a different fee returns `-1`.
+Request 43 adds 1 and returns 10. The two directories share a machine
+in this exercise. A site recovery needs independent storage and a way
+to recover the key after losing the source.
+
 [example]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/backup.cpp
+[pairs]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/backup_pairs.py

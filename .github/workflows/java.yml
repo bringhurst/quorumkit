@@ -80,7 +80,7 @@ jobs:
           ./api/python/test.sh "$RUNNER_TEMP/sdk/lib"
           ./api/rust/test.sh "$RUNNER_TEMP/sdk/lib"
       - name: Run mixed Raft groups and resize from each language
-        run: ./tests/interop/raft/test.sh "$RUNNER_TEMP/sdk" consumer
+        run: QUORUMKIT_TEST_BACKUP=ON ./tests/interop/raft/test.sh "$RUNNER_TEMP/sdk" consumer
       - name: Pass two ABD disks between all five languages
         run: ./tests/interop/abd/test.sh "$RUNNER_TEMP/sdk"
       - name: Save test and analysis reports
