@@ -58,6 +58,11 @@ Look at the `QuorumKit_DIR` line. If it points anywhere outside
 `-DTEST_BRAFT_NODE=ON -DTEST_BRAFT_RPC=ON` and include brpc and protobuf
 prefixes in `CMAKE_PREFIX_PATH`.
 
+For BPCon, point `OPENSSL_ROOT_DIR` at the same OpenSSL installation
+for the SDK and the client. One check turns off the provider and expects
+the verifier to stop. If the process loads two copies of `libcrypto`,
+changing the provider in one copy can leave the other running.
+
 With `QUORUMKIT_BUILD_RAFT_PEER=ON` and [TLS](./build-and-test.md#connect-two-peers-over-tls) enabled,
 `installed_peer_c` and `installed_peer_cpp` each start three processes.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Cargo.
