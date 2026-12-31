@@ -1,3 +1,4 @@
+#include <memory>
 #include <optional>
 #include <system_error>
 #include <utility>
@@ -26,10 +27,50 @@ std::vector<uint64_t> Masks(bytes::Reader& in) {
   return masks;
 }
 
+Options Counts(bytes::Reader& in, Peer peer) {
+  return {in.Bytes(kMaxGroupBytes), peer, {in.Number(), in.Number(), in.Number()}};
+}
+
+FamilyOptions Sets(bytes::Reader& in, Peer peer) {
+  return {in.Bytes(kMaxGroupBytes), peer, in.Number(), Masks(in), Masks(in)};
+}
+
+// The worker owns only immutable checkpoint data and its output buffer.
+// It cannot call the voter or borrow the journal on another thread.
+class Book final : public quorumkit::java::Handle {
+ public:
+  explicit Book(CheckpointCopy copy) : copy_(std::move(copy)) {}
+
+  const std::string& Call(int op, uint64_t from, std::string_view instance) override {
+    if (op != 0) throw bytes::InvalidPacket();
+    output_ = copy_.Encode(instance, from);
+    return output_;
+  }
+
+ private:
+  CheckpointCopy copy_;
+  std::string output_;
+};
+
 class Bridge final : public quorumkit::java::Handle {
  public:
+  std::unique_ptr<Book> Pin(Slot cut) const {
+    if (!driver_ || !cut) return {};
+    auto copy = driver_->PinCheckpoint(cut);
+    if (!copy || copy->Cut() != cut) return {};
+    return std::make_unique<Book>(std::move(*copy));
+  }
+
   const std::string& Call(int op, uint64_t peer, std::string_view request) override {
     output_ = {};
+    if (static_cast<Op>(op) == Op::kReadBook && !driver_) {
+      bytes::Reader in{request};
+      // Decode against a trusted group without creating a voter. The
+      // archive contains no peer number, promise or journal cursor.
+      if (peer == 0) return ReadBook(Counts(in, 0), in);
+      if (peer == 1) return ReadBook(Sets(in, 0), in);
+      throw bytes::InvalidPacket();
+    }
 
     // A limit rejects the call before a save. Keep the voter available
     // for new packets. Other failures close the handle in Java.
@@ -97,7 +138,7 @@ class Bridge final : public quorumkit::java::Handle {
   }
 
  private:
-  // Operation numbers in org.quorumkit.paxos.Replica.
+  // Operation numbers in org.quorumkit.paxos.Replica and CheckpointCopy.
   enum class Op : int {
     kCreate,
     kPrepare,
@@ -109,8 +150,20 @@ class Bridge final : public quorumkit::java::Handle {
     kSaveCheckpoint,
     kCatchUp,
     kCreateSets,
-    kReopenSets
+    kReopenSets,
+    kReadBook
   };
+
+  template <class Group>
+  const std::string& ReadBook(Group options, bytes::Reader& in) {
+    options.checkpoint_format = in.Bytes(kMaxFormatBytes);
+    const auto instance = in.Bytes(128);
+    auto book = CheckpointCopy::Read(std::move(options), instance, in.data);
+    output_.Long(book.cut);
+    output_.Long(book.results_from);
+    output_.data += book.state;
+    return output_.data;
+  }
 
   template <class Group>
   Step Open(Group options, bytes::Reader& in, bool create) {
@@ -131,14 +184,12 @@ class Bridge final : public quorumkit::java::Handle {
   Step Run(Op op, Peer peer, std::string_view request) {
     if ((op == Op::kCreateSets || op == Op::kReopenSets) && !driver_) {
       bytes::Reader in{request};
-      FamilyOptions group{in.Bytes(kMaxGroupBytes), peer, in.Number(), Masks(in), Masks(in)};
-      return Open(std::move(group), in, op == Op::kCreateSets);
+      return Open(Sets(in, peer), in, op == Op::kCreateSets);
     }
 
     if ((op == Op::kCreate || op == Op::kReopen) && !driver_) {
       bytes::Reader in{request};
-      Options options{in.Bytes(kMaxGroupBytes), peer, {in.Number(), in.Number(), in.Number()}};
-      return Open(std::move(options), in, op == Op::kCreate);
+      return Open(Counts(in, peer), in, op == Op::kCreate);
     }
 
     if (!driver_) {
@@ -173,6 +224,16 @@ class Bridge final : public quorumkit::java::Handle {
 
 }  // namespace
 }  // namespace quorumkit::paxos::java
+
+extern "C" [[gnu::visibility("default")]] quorumkit::java::Handle* qk_java_paxos_pin(quorumkit::java::Handle* owner,
+                                                                                     uint64_t cut) noexcept {
+  try {
+    auto* voter = dynamic_cast<quorumkit::paxos::java::Bridge*>(owner);
+    return voter ? voter->Pin(cut).release() : nullptr;
+  } catch (...) {
+    return nullptr;
+  }
+}
 
 extern "C" [[gnu::visibility("default")]] quorumkit::java::Handle* qk_java_paxos_create() noexcept {
   try {

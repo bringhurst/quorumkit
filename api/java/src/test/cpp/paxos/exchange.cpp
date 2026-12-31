@@ -67,6 +67,40 @@ void Reply(const std::string& bytes) {
   notice.close();
 }
 
+// The Java voter and its journal have gone away. Verify the saved
+// result for request 41. A separate C++ run makes both payments and
+// sends back its own copy for the Java codec to check.
+template <class Group>
+void Fees(const Group& group) {
+  constexpr auto instance = "district-2026";
+  std::ifstream file("first", std::ios::binary);
+  assert(file);
+  const std::string bytes{std::istreambuf_iterator<char>{file}, {}};
+  const auto first = paxos::CheckpointCopy::Read(group, instance, bytes);
+  const std::string saved{41, 7, 7};
+  assert(first.cut == 1 && first.results_from == 1 && first.state == saved);
+
+  paxos::MemoryJournal disk;
+  auto voter = paxos::Driver::Create(group, disk);
+  (void)voter.Prepare();
+  std::string state;
+  int total = 0;
+  for (const auto& fee : {std::string{41, 7}, std::string{42, 2}}) {
+    auto step = voter.Submit(fee);
+    assert(step.ready.size() == 1 && step.ready.front().command == fee);
+    total += fee[1];
+    state.append(fee).push_back(static_cast<char>(total));
+    voter.SaveCheckpoint({step.ready.front().slot, state});
+    if (step.submitted == 1) assert(voter.PinCheckpoint()->Encode(instance, 1) == bytes);
+  }
+
+  auto output = voter.PinCheckpoint(2)->Encode(instance, 1);
+  std::ofstream second("second", std::ios::binary);
+  second.exceptions(std::ios::badbit | std::ios::failbit);
+  second.write(output.data(), output.size());
+  second.close();
+}
+
 // A opens the fast round in Java. E hears the invitation in C++
 // after a restart. Hand the last matching vote back to A.
 void Fast() {
@@ -146,7 +180,11 @@ void Exchange(std::size_t turn) {
 
 int main(int argc, char** argv) {
   assert(argc == 2);
-  if (std::string_view(argv[1]) == "ring") {
+  if (std::string_view(argv[1]) == "fees") {
+    Fees(paxos::Options{"fees", 0, {1, 1, 1}, "fees/1"});
+  } else if (std::string_view(argv[1]) == "fees-sets") {
+    Fees(paxos::FamilyOptions{"fees", 0, 1, {1}, {1}, "fees/1"});
+  } else if (std::string_view(argv[1]) == "ring") {
     quorumkit::test::WithLock("votes.lock", false, Ring);
   } else if (std::string_view(argv[1]) == "fast") {
     quorumkit::test::WithLock("votes.lock", false, Fast);

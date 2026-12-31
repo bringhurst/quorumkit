@@ -222,6 +222,19 @@ every receipt. Keep the original journal to restart the voter. The
 [offline book](../paxos/checkpoint.md#which-book-did-the-worker-copy)
 has no promise or votes. All data disappears when this process exits.
 
+### Can Java check the same book?
+
+Between calls on the replica owner, use `replica.pinCheckpoint(1)` to
+select a published copy through at least slot 1. An empty optional
+means the requested cut is still ahead. A full-log group refuses the
+call. Pass the pin to a worker. Close it with try-with-resources after
+`copy.encode("district-2026", 1)` returns.
+
+On a platform thread, call `CheckpointCopy.read(group, "district-2026", bytes, machine)`.
+Check `cut()`, `resultsFrom()` and `state()` on the returned book. The
+application checks its saved results. The reader needs the original
+voting policy and codec. It opens no voter or journal.
+
 ## Can C use a late page if the checksum matches?
 
 B promises C a copy through slot 1. A read marker in slot 2 leaves

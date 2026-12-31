@@ -27,6 +27,48 @@ class CheckpointTest {
       SUM.snapshotsWith("sum/1", Codec.int64());
 
   @Test
+  void checkTheEnrollmentBeforeDecoding() throws IOException {
+    var disk = Journal.memory();
+    byte[] record;
+    try (var a = FEES.create(0, disk, TILL)) {
+      assertTrue(a.pinCheckpoint(0).isEmpty());
+      assertThrows(IllegalArgumentException.class, () -> a.pinCheckpoint(-1));
+      a.prepare();
+      a.submit(7L);
+      a.saveCheckpoint();
+      assertTrue(a.pinCheckpoint(2).isEmpty());
+      try (var copy = a.pinCheckpoint(1).orElseThrow()) {
+        assertThrows(IllegalArgumentException.class, () -> copy.encode("", 1));
+        assertThrows(IllegalArgumentException.class, () -> copy.encode("west", 0));
+        assertThrows(IllegalArgumentException.class, () -> copy.encode("west", 2));
+        record = copy.encode("west", 1);
+      }
+    }
+    assertEquals(7, CheckpointCopy.read(FEES, "west", record, TILL).state());
+    var never =
+        SUM.snapshotsWith(
+            "sum/1",
+            Codec.of(
+                Codec.int64()::encode,
+                bytes -> {
+                  throw new AssertionError("Decoded a foreign book");
+                }));
+    assertThrows(
+        IllegalStateException.class, () -> CheckpointCopy.read(FEES, "east", record, never));
+    assertThrows(
+        IllegalArgumentException.class, () -> CheckpointCopy.read(FEES, "west", record, SUM));
+    record[record.length - 1] ^= 1;
+    assertThrows(
+        IllegalStateException.class, () -> CheckpointCopy.read(FEES, "west", record, never));
+    try (var a = FEES.reopen(0, disk, TILL)) {
+      assertEquals(7, a.readLocal());
+    }
+    try (var a = Paxos.majority("full", 1).create(0, Journal.memory(), SUM)) {
+      assertThrows(IllegalStateException.class, () -> a.pinCheckpoint(1));
+    }
+  }
+
+  @Test
   void replayOnlyTheVotesAboveTheCut(@TempDir Path home) throws IOException {
     var disk = Journal.directory(home);
     var head = home.resolve("current");
