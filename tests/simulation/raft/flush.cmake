@@ -3,14 +3,17 @@
 function(replay mode reply recovery first status expected)
   set(file "${CMAKE_CURRENT_BINARY_DIR}/acknowledge-${mode}.log")
   execute_process(COMMAND "${HOST}" "${mode}" OUTPUT_FILE "${file}"
-    ERROR_VARIABLE trace COMMAND_ERROR_IS_FATAL ANY TIMEOUT 10)
+    ERROR_VARIABLE trace ECHO_ERROR_VARIABLE COMMAND_ERROR_IS_FATAL ANY TIMEOUT 10)
 
   set(events "50 ms: north saved Steve, south queued Steve, archive packet delayed
 50 ms: ${reply}
 50 ms: south restarted without Steve
 ${recovery}
 ")
-  if(NOT trace STREQUAL events)
+  # LeakSanitizer can print a suppression summary at exit. Compare
+  # every event before that heading and keep the full diagnostics above.
+  string(REGEX REPLACE "\n-+\nSuppressions used:\n.*$" "\n" schedule "${trace}")
+  if(NOT schedule STREQUAL events)
     message(FATAL_ERROR "${mode} changed the schedule or the client reply:\n${trace}")
   endif()
 
@@ -22,7 +25,7 @@ ${recovery}
   endif()
 
   execute_process(COMMAND "${CHECKER}" INPUT_FILE "${file}"
-    RESULT_VARIABLE result OUTPUT_VARIABLE verdict ERROR_VARIABLE diagnostic)
+    RESULT_VARIABLE result OUTPUT_VARIABLE verdict ERROR_VARIABLE diagnostic ECHO_ERROR_VARIABLE)
   if(NOT result STREQUAL "${status}" OR NOT verdict STREQUAL "${expected}\n")
     message(FATAL_ERROR "${mode}: ${result} ${verdict}${diagnostic}")
   endif()
