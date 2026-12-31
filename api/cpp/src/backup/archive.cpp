@@ -19,7 +19,11 @@ constexpr uint64_t kPartBytes = 8 * 1024 * 1024;
 Key Object(const Source& source, std::optional<uint32_t> part = {}) { return {source.instance, source.job, part}; }
 
 uint32_t Count(const Plan& plan) {
-  if (!plan.image_bytes || plan.image_bytes > peer::kImage) throw std::length_error("Invalid image length");
+  // At most 131,075 protected parts. Their digests and the header
+  // must still fit in the destination's 32 MiB manifest object.
+  constexpr auto largest = kFilePayload + kFileMapping;
+  static_assert((largest / kPartBytes + 2) * Digest{}.size() + 4096 < 32 * 1024 * 1024);
+  if (!plan.image_bytes || plan.image_bytes > largest) throw std::length_error("Invalid image length");
   return static_cast<uint32_t>(1 + (plan.image_bytes - 1) / kPartBytes);
 }
 
@@ -27,7 +31,7 @@ uint64_t Size(const Plan& plan, uint32_t number) {
   return std::min(kPartBytes, plan.image_bytes - number * kPartBytes);
 }
 
-// Version 1 has one file. The record length fixes the count and length
+// Version 1 has one stream. The record length fixes the count and length
 // of every part. The ordered digests cover the protected objects.
 std::string Header(const Plan& plan, Protection protection) {
   plan.Check();

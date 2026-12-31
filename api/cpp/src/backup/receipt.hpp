@@ -15,6 +15,7 @@ struct Receipt {
 using CheckApplication = std::function<void(const raft::peer::ImageView&)>;
 
 struct RaftGroup {};
+struct BraftGroup {};
 struct PaxosGroup {
   Digest policy;
 };
@@ -25,7 +26,7 @@ struct Inventory {
   std::filesystem::path path;
   std::string destination;
   std::string instance;
-  std::variant<RaftGroup, PaxosGroup> enrollment = RaftGroup{};
+  std::variant<RaftGroup, PaxosGroup, BraftGroup> enrollment = RaftGroup{};
 
   bool Matches(const Plan& plan) const;
   std::optional<Receipt> Find(const std::string& job) const;
@@ -41,6 +42,7 @@ struct Inventory {
 
  private:
   friend class CheckpointArchive;
+  friend class FileArchive;
   Receipt Record(const Plan& plan) const;
 };
 

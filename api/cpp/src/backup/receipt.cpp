@@ -32,10 +32,6 @@ storage::File Lock(const Inventory& inventory, const std::string& job, int mode)
 
 std::string Name(const std::string& job) { return "receipt-" + job; }
 
-void Append(std::string& data, const Digest& digest) {
-  data.append(reinterpret_cast<const char*>(digest.data()), digest.size());
-}
-
 std::string Encode(const Receipt& receipt) {
   const auto& plan = receipt.plan;
   peer::Writer out;
@@ -51,8 +47,8 @@ std::string Encode(const Receipt& receipt) {
   out.Long(plan.captured_ms);
   out.Long(receipt.confirmed_ms);
   out.Long(plan.image_bytes);
-  Append(out.data, plan.manifest);
-  Append(out.data, Hash(out.data));
+  detail::WriteDigest(out, plan.manifest);
+  detail::WriteDigest(out, Hash(out.data));
   if (out.data.size() > kMaxReceipt) throw std::length_error("Receipt too large");
   return std::move(out.data);
 }
@@ -84,8 +80,8 @@ Receipt Decode(std::string_view data) {
   receipt.confirmed_ms = in.Number();
   plan.image_bytes = in.Number();
   plan.Check();
-  if (in.data.size() != plan.manifest.size()) throw peer::InvalidPacket();
-  std::memcpy(plan.manifest.data(), in.data.data(), plan.manifest.size());
+  plan.manifest = detail::ReadDigest(in);
+  in.End();
   return receipt;
 }
 
@@ -115,6 +111,7 @@ bool Inventory::Matches(const Plan& plan) const {
     const auto* book = std::get_if<CheckpointCut>(&plan.cut);
     return book && book->policy == group->policy;
   }
+  if (std::holds_alternative<BraftGroup>(enrollment)) return std::holds_alternative<FileCut>(plan.cut);
   return std::holds_alternative<raft::LogPosition>(plan.cut);
 }
 

@@ -8,6 +8,8 @@
 namespace quorumkit::backup::detail {
 
 // Both manifest and operator receipt pin the same protocol-specific fields.
+void WriteDigest(bytes::Writer& out, const Digest& value);
+Digest ReadDigest(bytes::Reader& in);
 std::string_view Protocol(const Cut& cut);
 void WriteCut(raft::peer::Writer& out, const Cut& cut);
 Cut ReadCut(raft::peer::Reader& in, std::string_view protocol);

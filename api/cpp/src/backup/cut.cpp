@@ -12,6 +12,7 @@ namespace quorumkit::backup {
 
 uint64_t Plan::Through() const {
   if (const auto* log = std::get_if<raft::LogPosition>(&cut)) return log->index;
+  if (const auto* files = std::get_if<FileCut>(&cut)) return files->index;
   return std::get<CheckpointCut>(cut).slot;
 }
 
@@ -29,6 +30,15 @@ void Plan::Check() const {
     return;
   }
 
+  if (const auto* files = std::get_if<FileCut>(&cut)) {
+    if (!files->term || files->term > INT64_MAX || !raft::detail::ValidSnapshotIndex(files->index) ||
+        files->files > 4096 || files->payload_bytes > kFilePayload || files->payload_bytes >= image_bytes ||
+        image_bytes - files->payload_bytes > kFileMapping) {
+      throw std::invalid_argument("Invalid braft archive cut");
+    }
+    return;
+  }
+
   // The final legal Paxos slot can be checkpointed. A portable book
   // needs space for both policy tables, names, framing and checksum.
   static_assert(kCheckpointRecord == paxos::kMaxStateBytes + 2048);
@@ -41,8 +51,21 @@ void Plan::Check() const {
 
 namespace detail {
 
+void WriteDigest(bytes::Writer& out, const Digest& value) {
+  out.data.append(reinterpret_cast<const char*>(value.data()), value.size());
+}
+
+Digest ReadDigest(bytes::Reader& in) {
+  Digest value;
+  if (in.data.size() < value.size()) throw bytes::InvalidPacket();
+  std::memcpy(value.data(), in.data.data(), value.size());
+  in.data.remove_prefix(value.size());
+  return value;
+}
+
 std::string_view Protocol(const Cut& cut) {
-  return std::holds_alternative<raft::LogPosition>(cut) ? "native-raft" : "direct-paxos";
+  if (std::holds_alternative<raft::LogPosition>(cut)) return "native-raft";
+  return std::holds_alternative<FileCut>(cut) ? "braft-files" : "direct-paxos";
 }
 
 void WriteCut(raft::peer::Writer& out, const Cut& cut) {
@@ -50,21 +73,29 @@ void WriteCut(raft::peer::Writer& out, const Cut& cut) {
     out.Position(*log);
     return;
   }
+
+  if (const auto* files = std::get_if<FileCut>(&cut)) {
+    out.Long(files->term);
+    out.Long(files->index);
+    out.Long(files->payload_bytes);
+    out.Count(files->files);
+    WriteDigest(out, files->mapping);
+    return;
+  }
+
   const auto& book = std::get<CheckpointCut>(cut);
   out.Long(book.slot);
   out.Long(book.results_from);
-  out.data.append(reinterpret_cast<const char*>(book.policy.data()), book.policy.size());
+  WriteDigest(out, book.policy);
 }
 
 Cut ReadCut(raft::peer::Reader& in, std::string_view protocol) {
   if (protocol == "native-raft") return in.Position();
+  if (protocol == "braft-files") {
+    return FileCut{in.Number(), in.Number(), in.Number(), static_cast<uint32_t>(in.Number(4)), ReadDigest(in)};
+  }
   if (protocol != "direct-paxos") throw raft::peer::InvalidPacket();
-
-  CheckpointCut book{in.Number(), in.Number(), {}};
-  if (in.data.size() < book.policy.size()) throw raft::peer::InvalidPacket();
-  std::memcpy(book.policy.data(), in.data.data(), book.policy.size());
-  in.data.remove_prefix(book.policy.size());
-  return book;
+  return CheckpointCut{in.Number(), in.Number(), ReadDigest(in)};
 }
 
 }  // namespace detail
