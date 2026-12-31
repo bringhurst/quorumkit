@@ -80,6 +80,9 @@ The proof covers this model under those assumptions.
 
 ### Can a late callback finish a new save?
 
+[Restart the archive](lost-reply.md#can-an-old-callback-finish-a-new-save)
+with two saves numbered 1. Check which callback changes the disk.
+
 Start the same correction on a [worker][worker]. The first save has
 ticket `(1, 1)`. Restart the worker, send the command again and deliver
 the old callback. The second save has ticket `(2, 1)`. It still needs
