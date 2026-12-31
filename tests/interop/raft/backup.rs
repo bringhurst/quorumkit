@@ -1,9 +1,13 @@
 //! A retry must find the original payment even when the next fee has changed the total.
-use quorumkit::raft::{Backup, BackupOptions, Entry, Peer, StateMachine};
+use quorumkit::raft::{
+    Backup, BackupOptions, Entry, Peer, SeedMode, SeedOptions, StateMachine, restore_seed,
+};
 use std::error::Error;
 use std::io::{self, Read};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const ORIGINAL: [u8; 7] = [2, 41, 7, 7, 42, 2, 9];
 
 #[derive(Default)]
 struct Book(Vec<[u8; 3]>);
@@ -53,8 +57,64 @@ impl StateMachine for Book {
     }
 }
 
+fn seed(root: &Path) -> Result<(), Box<dyn Error>> {
+    let decision: [u8; 64] = std::fs::read(root.join("ticket"))?.try_into().unwrap();
+    let options = SeedOptions {
+        workspace: &root.join("restore"),
+        owner: "alice",
+        generation: 5,
+        decision: &decision,
+        group: "fees-east",
+        local: "a",
+        snapshot_format: "receipts/1",
+        workspace_bytes: 256 << 20,
+        reserve_bytes: 1 << 20,
+    };
+    let receipt = restore_seed(options, SeedMode::Create, |_, bytes| {
+        bytes == ORIGINAL && Book::decode(bytes).charge(42, 2) == 9
+    })?;
+    let source = receipt.source;
+    let target = receipt.target;
+    println!(
+        "{} {} {} {} {} {}",
+        source.group,
+        source.position.term,
+        source.position.index,
+        target.group,
+        target.position.term,
+        target.position.index
+    );
+    Ok(())
+}
+
+fn learn(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let [_, _, local, disk, keys, running] = args else {
+        return Err("expected learner paths".into());
+    };
+    let mut voter =
+        Peer::join_as_learner("fees-east", local, disk, Book::default(), Instant::now())?;
+    voter.connect(keys, Duration::from_secs(9))?;
+    let wait = Duration::from_millis(50);
+    while voter.status()?.applied < 6 {
+        voter.step(wait)?;
+    }
+    let image = voter.state()?.snapshot()?;
+    assert_eq!(image, ORIGINAL);
+    println!("Ready {}", Book::decode(&image).charge(42, 2));
+    while Path::new(running).try_exists()? {
+        voter.step(wait)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args[1] == "seed" {
+        return seed(Path::new(&args[2]));
+    }
+    if args[1] == "learn" {
+        return learn(&args);
+    }
     if args[1] == "read" {
         let mut bytes = Vec::new();
         io::stdin().take(8).read_to_end(&mut bytes)?;

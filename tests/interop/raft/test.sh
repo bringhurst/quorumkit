@@ -24,7 +24,9 @@ javac -proc:none -cp "${sdk}/quorumkit-all.jar" -d "${work}" \
 
 if [[ ${QUORUMKIT_TEST_BACKUP:-OFF} == ON ]]; then
   export QUORUMKIT_ARCHIVE_WORKER="$PWD/api/java/build/native/backup_exchange"
+  export QUORUMKIT_SEED_FIXTURE="$PWD/api/java/build/native/seed_exchange"
   test -x "$QUORUMKIT_ARCHIVE_WORKER"
+  test -x "$QUORUMKIT_SEED_FIXTURE"
 fi
 
 project=${PWD}
@@ -34,7 +36,7 @@ uv build --wheel --out-dir "${work}" api/python
 python="${work}/env/bin/python"
 uv pip install --python "${python}" --no-index "${work}"/quorumkit-*.whl
 cp api/python/examples/peer.py tests/interop/raft/{grow,installed,mixed,records,resize,voters,test_fee_replay}.py "${work}"
-cp tests/interop/raft/{backup_client,backup_pairs}.py "${work}"
+cp tests/interop/raft/{backup_client,backup_pairs,recovery}.py "${work}"
 cp tests/interop/raft/fees.case "${work}"
 
 export LIBRARY_PATH="${sdk}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"

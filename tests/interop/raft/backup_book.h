@@ -6,6 +6,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 typedef struct {
   uint8_t bytes[10];
@@ -24,6 +25,19 @@ static int Charge(Book* book, uint8_t id, uint8_t amount) {
   bytes[end + 2] = (end == 1 ? 0 : bytes[end - 1]) + amount;
   ++bytes[0];
   return bytes[end + 2];
+}
+
+// This drill approves two exact payments. Reject a different fee even
+// when the same two amounts would give the same final total.
+static int Original(const void* data, size_t length) {
+  const uint8_t expected[] = {2, 41, 7, 7, 42, 2, 9};
+  return length == sizeof(expected) && memcmp(data, expected, length) == 0;
+}
+
+static void Ticket(const char* path, uint8_t* decision) {
+  FILE* input = fopen(path, "rb");
+  assert(input && fread(decision, 1, 64, input) == 64 && fgetc(input) == EOF && feof(input));
+  assert(fclose(input) == 0);
 }
 
 static int ReadBook(void) {
