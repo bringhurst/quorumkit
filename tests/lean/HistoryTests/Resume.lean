@@ -35,6 +35,18 @@ private def restartAt : Checkpoint := ⟨7, 1⟩
 private def expected : List Window := [⟨7, 1, 2⟩, ⟨8, 0, 1⟩, ⟨10, 0, 1⟩]
 
 #guard merged.resume 1042 restartAt == some expected
+#guard expected.flatMap Window.positions == [⟨7, 1⟩, ⟨8, 0⟩, ⟨10, 0⟩]
+
+-- Both children have an offset zero. Only the west child's position
+-- appears on this path, and the merged log has a fresh ID of its own.
+example : (expected.flatMap Window.positions).Nodup := by
+  have plan : restartAt.plan (merged.finish.path 1042) = some expected := by decide
+  exact (Checkpoint.unread plan (by decide)).1
+
+-- Skip a consumed parent and an empty child in a single read.
+#guard (Checkpoint.plan ⟨7, 2⟩ [(7, 2), (8, 0), (10, 1)]).map (List.flatMap Window.positions) ==
+  some [⟨10, 0⟩]
+
 #guard merged.resume 1046 restartAt == some [⟨7, 1, 2⟩, ⟨9, 0, 1⟩, ⟨10, 0, 1⟩]
 #guard (merged.resume 1042 ⟨9, 0⟩).isNone
 #guard (merged.resume 1042 ⟨7, 3⟩).isNone

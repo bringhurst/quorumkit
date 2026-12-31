@@ -52,6 +52,53 @@ theorem Checkpoint.extend (plan : cursor.plan path = some windows) (rest : List 
     · simp [Checkpoint.plan, hit] at plan ⊢
       exact ih plan
 
+/-- Expand each window only in the proof. The consumer fetches a slice
+without building a list of every offset in the log. -/
+def Window.positions (window : Window) : List Checkpoint :=
+  ((List.range window.stop).drop window.start).map (Checkpoint.mk window.log)
+
+def positions (path : List LogEnd) : List Checkpoint :=
+  path.flatMap fun tip => (Window.whole tip).positions
+
+/-- The directory gives each log a fresh ID. A merge can put offset zero
+on several logs in the path. Their pairs of log ID and offset differ. -/
+private theorem distinct (unique : (path.map Prod.fst).Nodup) : (positions path).Nodup := by
+  induction path with
+  | nil => exact List.nodup_nil
+  | cons tip rest ih =>
+    obtain ⟨newId, others⟩ := List.nodup_cons.mp unique
+    rw [positions, List.flatMap_cons, List.nodup_append]
+    refine ⟨?_, ih others, ?_⟩
+    · -- Within one log the offsets increase from zero.
+      simp only [Window.positions, Window.whole, List.drop_zero, List.Nodup, List.pairwise_map]
+      exact List.nodup_range.imp (fun different same => different (congrArg Checkpoint.offset same))
+    · intro a left b right same
+      obtain ⟨other, present, found⟩ := List.mem_flatMap.mp right
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp left
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp found
+      -- A shared position would repeat the first log ID later in the path.
+      exact newId (List.mem_map.mpr ⟨other, present, congrArg Checkpoint.log same.symm⟩)
+
+/-- A successful resume returns exactly the unread suffix, with no
+repeated position. The checkpoint can sit just past the last record of
+an expired parent. In that case its entire window disappears. -/
+theorem Checkpoint.unread (plan : cursor.plan path = some windows) (unique : (path.map Prod.fst).Nodup) :
+    (windows.flatMap Window.positions).Nodup ∧
+    ∃ earlier count later, path = earlier ++ (cursor.log, count) :: later ∧
+      windows.flatMap Window.positions = (positions path).drop ((positions earlier).length + cursor.offset) := by
+  have once := distinct unique
+  obtain ⟨earlier, count, later, rfl, _, fits, rfl⟩ := Checkpoint.planned plan
+  have slice : (⟨cursor.log, cursor.offset, count⟩ :: later.map Window.whole).flatMap Window.positions =
+      (positions (earlier ++ (cursor.log, count) :: later)).drop ((positions earlier).length + cursor.offset) := by
+    -- First skip complete ancestors. The remaining drop stays inside
+    -- the named log because the plan checked its final length.
+    unfold positions
+    rw [← List.drop_drop, List.flatMap_append, List.drop_append_length]
+    simp only [List.flatMap_cons, List.flatMap_map, Window.positions,
+      Window.whole, List.drop_zero, List.map_drop]
+    rw [List.drop_append_of_le_length (by simpa using fits)]
+  exact ⟨slice.symm ▸ once.drop, earlier, count, later, rfl, slice⟩
+
 /-- The host verifies each page against the log at the same barrier.
 A successful collection includes exactly the requested slice of each log. -/
 theorem Window.collected {fetch : Window → Option (List Value)} (history : Nat → List Value)

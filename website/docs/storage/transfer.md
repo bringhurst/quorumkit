@@ -27,6 +27,42 @@ path](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/History
 against the committed source at activation. A missing link leaves that
 check open. Read the original log to check the bytes.
 
+## Where does Bob resume after a merge?
+
+Try a separate change at the National Goose Registry. Alice corrects
+file 1042 in log 7. Close that log at two records and split the district
+at file 1044. The west and east offices open logs 8 and 9. Each records
+one visit. Merge the districts and print file 1042 from log 10.
+
+Bob saved `(7, 1)` as the next unread position for file 1042. Which
+visit does he read?
+
+| Log | Offsets to read | What Bob sees |
+| --- | --- | --- |
+| 7 | `[1, 2)` | Alice's correction |
+| 8 | `[0, 1)` | The west office visit |
+| 10 | `[0, 1)` | The print record |
+
+Run `lake build HistoryTests.Resume` from the checkout root. In [the
+example][resume-run], file 1046 takes the east branch through log 9.
+A cursor at `(7, 2)` can skip the archive. At `(7, 3)` the cursor is
+past the seal and the [read plan][resume] fails.
+
+[Checkpoint.unread][resume-proof] checks that the plan covers every
+unread position once. Give each log a fresh ID. Use one committed map,
+a barrier on the active log and verified pages for every slice. A short
+read stops Bob before he can skip to the child.
+
+Retry Alice's request 42. The owner checks the saved results on that
+file's path, oldest first. The original bytes recover `(7, 1)` even
+after a merge. New bytes conflict. A missing result table leaves the
+outcome unknown. The owner needs an answer from every ancestor before
+it can assign a new position.
+
+[resume-run]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Resume.lean
+[resume]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/Resume.lean
+[resume-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Resume.lean
+
 ## Now split a metadata shard
 
 Use a separate ring for the metadata that locates logs. Group 7 asks
