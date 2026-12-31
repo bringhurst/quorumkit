@@ -160,6 +160,30 @@ uses those links to place every record at its original offset. The host
 must get the first segment from current metadata, authenticate the commit
 count and read intact copies. The retry also needs a durable result table.
 
+### What does a retry need after expiration?
+
+Run `lake build HistoryTests.AppendJournal`. In [readAcrossRoll][append-run],
+the writer gets both acknowledgments for 43. The partition group commits
+the exact record they cover. A restart applies that same frame without
+collecting the acknowledgments again. Bob reads `[42, 43]` across two
+segments. After expiration a new read at offset 1 gives him the new log
+start, 2. Retrying request 42 still returns `(7, 1)`.
+
+[The journal][journal] keeps a copy of every request and its bytes for
+the life of this log. This policy lets the service reject a retry with
+different bytes. The table grows with the log. The host must restore the
+latest committed table before handling a retry. [Continues.preserves][results]
+follows the saved position through each append, roll and expiration.
+
+Before dropping a segment, read its committed link again. In `staleLink`,
+the next segment has the right number and offset. Change its generation,
+writer or copy list. [expire_assignment][results] checks the link against
+the installed assignment when the log start reaches the active segment.
+
+[append-run]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/AppendJournal.lean
+[journal]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Journal.lean
+[results]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Journal.lean
+
 ## Can the archive delete the old file now?
 
 Bob still has the first segment open. The archive also has it open to

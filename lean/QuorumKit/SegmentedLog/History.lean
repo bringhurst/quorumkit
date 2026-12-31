@@ -3,6 +3,7 @@ import QuorumKit.SegmentedLog.History.AppendResults
 import QuorumKit.SegmentedLog.History.Availability
 import QuorumKit.SegmentedLog.History.Directory
 import QuorumKit.SegmentedLog.History.Inventory
+import QuorumKit.SegmentedLog.History.Journal
 import QuorumKit.SegmentedLog.History.Read
 import QuorumKit.SegmentedLog.History.Rejoin
 import QuorumKit.SegmentedLog.History.Replication
