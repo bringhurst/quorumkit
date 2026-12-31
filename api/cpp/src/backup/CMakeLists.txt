@@ -8,7 +8,25 @@ target_compile_options(quorumkit_backup_queue PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(quorumkit_backup_queue PUBLIC quorumkit_raft_host PRIVATE OpenSSL::Crypto)
 target_include_directories(quorumkit_backup_queue PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
+if(TARGET QuorumKit::Transport)
+  # The optional gateway is a worker dependency. A voter never links it.
+  add_library(quorumkit_archive_link STATIC remote.cpp)
+  target_compile_options(quorumkit_archive_link PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(quorumkit_archive_link PUBLIC quorumkit_backup_queue PRIVATE QuorumKit::Transport)
+endif()
+
 if(BUILD_TESTING)
+  if(TARGET quorumkit_archive_link)
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    find_package(Threads REQUIRED)
+    add_executable(raft_remote_archive "${PROJECT_SOURCE_DIR}/tests/cpp/raft/remote_archive.cpp")
+    target_link_libraries(raft_remote_archive PRIVATE quorumkit_archive_link Threads::Threads)
+    target_compile_options(raft_remote_archive PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+    add_test(NAME raft_remote_archive COMMAND "${Python3_EXECUTABLE}" -I -Werror
+      "${PROJECT_SOURCE_DIR}/tests/interop/transport.py" "$<TARGET_FILE:raft_remote_archive>" --hosts)
+    set_tests_properties(raft_remote_archive PROPERTIES TIMEOUT 30)
+  endif()
+
   foreach(test archive backup_queue destination protection backup_schedule)
     add_executable(raft_${test} "${PROJECT_SOURCE_DIR}/tests/cpp/raft/${test}.cpp")
     target_link_libraries(raft_${test} PRIVATE quorumkit_backup_queue)

@@ -78,6 +78,38 @@ must arrange for a blocked filesystem call to finish or report an error.
 directory. It also lets another writer create the same key during a copy.
 Only the first complete object can win.
 
+## Can another office read the copy?
+
+`Remote` connects a worker to `Serve` over the QuorumKit TLS transport.
+Give the server, writer and reader separate keys and a private roster
+for `archive.<instance>`. Each side pins the other side's certificate.
+The writer can create and read objects. The recovery reader can only
+read them. Keep the recovery key with the workers. The server stores
+the protected bytes under the same names as the directory adapter.
+
+`QKAR` version 1 sends one object per call. The worker checks the key
+and size before allocating space. Allow for a whole object in memory
+on each side plus transport copies. Parts use up to 8 MiB plus 4 KiB of
+framing. The manifest limit is 32 MiB. The server runs one store call
+at a time. A slow disk can outlast the caller's deadline. On timeout
+check the same key before retrying.
+
+With the tools above, Boost headers, Python 3.11 or later and the
+OpenSSL command on `PATH`, run from the checkout root:
+
+```sh
+cmake -S . -B build -DQUORUMKIT_BUILD_RAFT_PEER=ON \
+  -DQUORUMKIT_BUILD_BACKUP=ON -DQUORUMKIT_BUILD_TRANSPORT=ON
+cmake --build build --parallel 4 --target raft_remote_archive
+ctest --test-dir build --no-tests=error --output-on-failure -R '^raft_remote_archive$'
+```
+
+Expect one passing case. The test opens three loopback endpoints. It
+runs the same creation checks as `raft_destination`, saves the fee of
+7 and restarts the server. The writer's key, voter and queue have gone.
+The reader checks request 41's result and tries to add a new object.
+The server refuses that write.
+
 ## Which key opens the December copy?
 
 The worker borrows a 32-byte recovery key from the operator. Keep it
