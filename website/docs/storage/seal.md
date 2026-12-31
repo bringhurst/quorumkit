@@ -90,6 +90,38 @@ While the segment is open, `localTail` can show an old or pending
 charge. `freshTail` needs a host read barrier covering the current entry
 and writer count, plus a disk that has caught up.
 
+## Which two records does Bob read?
+
+The Registry records fees 41 and 42 in log 7. The first segment starts
+at offset 0. Bob loses the reply for 42 at offset 1. The coordinator asks
+C to seal the segment and crashes after C saves its fence. The next
+coordinator reads the committed intent and asks C again. C reports a
+final length of two. The new writer starts at offset 2 and appends 43.
+
+Run [the lost reply test](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/LostReply.lean)
+from the checkout root:
+
+```sh
+lake build HistoryTests.LostReply
+```
+
+Bob retries request 42. His saved result names offset 1 in segment 0.
+A read of two records from log offset 1 includes the record at that
+offset and returns `[42, 43]`. A successor starting at 3 would leave a
+gap. The reader asks for a retry. When the metadata group advances the
+log start to 2, the original offset expires.
+
+[Each page](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Read.lean)
+covers one segment. A sealed page uses the published prefix. A follower
+can stop at the last committed count it heard. A fresh read needs a
+barrier and a copy that has caught up. Check the identity of each
+successor, including empty segments that share a starting offset.
+
+[The position proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Read.lean)
+uses those links to place every record at its original offset. The host
+must get the first segment from current metadata, authenticate the commit
+count and read intact copies. The retry also needs a durable result table.
+
 ## Could a late save hide an early receipt?
 
 Run `lake build HistoryTests.AppendReceipts`. Give each reader the same
