@@ -11,6 +11,7 @@ quorumkit_abd_retry
 quorumkit_abd_select
 quorumkit_abd_successor
 quorumkit_abd_valid
+quorumkit_check_history
 quorumkit_check_log
 quorumkit_initialize
 quorumkit_paxos_ballot_owner

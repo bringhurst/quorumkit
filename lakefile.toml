@@ -13,6 +13,10 @@ name = "HistoryNative"
 srcDir = "lean"
 roots = ["QuorumKit.HistoryChecks"]
 globs = [
+  "QuorumKit.HistoryChecks.AppendResults",
+  "QuorumKit.HistoryChecks.AppendTrace",
+  "QuorumKit.HistoryChecks.Ownership",
+  "QuorumKit.HistoryChecks.Recording",
   "QuorumKit.HistoryChecks.ReplicatedLog",
   "QuorumKit.HistoryChecks.Native",
 ]

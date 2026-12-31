@@ -1,6 +1,7 @@
 // What can the Registry learn from two readings and no running voters?
 #include <assert.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "quorumkit/history.h"
 
@@ -70,7 +71,33 @@ static void Invalid(void) {
   assert(offset == 43);
 }
 
+static void Recording(void) {
+  const uint8_t input[] = "1 owners\n2 grant 1042 7 2 90\n3 accept 1042 9 3 1\n4 end\n";
+  const uint8_t gap[] = "1 owners\n3 end\n";
+  const uint8_t good[] = "1 open 7 0 1 1 1 2 3\n2 end\n";
+  char message[80];
+
+  assert(quorumkit_check_history(good, sizeof(good) - 1, NULL, 0) == QUORUMKIT_HISTORY_OK);
+  assert(quorumkit_check_history(input, sizeof(input) - 1, message, sizeof(message)) == QUORUMKIT_HISTORY_CONFLICT);
+  assert(strcmp(message, "event 3: write without authority") == 0);
+  assert(quorumkit_check_history(gap, sizeof(gap) - 1, message, sizeof(message)) == QUORUMKIT_HISTORY_INCOMPLETE);
+  assert(strcmp(message, "incomplete: missing event 2") == 0);
+
+  // Even a one-byte buffer gets a terminator. Include the zero at the
+  // end of a good input to check that it cannot hide trailing data.
+  assert(quorumkit_check_history(gap, sizeof(gap) - 1, message, 1) == QUORUMKIT_HISTORY_INCOMPLETE);
+  assert(message[0] == '\0');
+  assert(quorumkit_check_history(good, sizeof(good), NULL, 0) == QUORUMKIT_HISTORY_INVALID);
+  assert(quorumkit_check_history((const uint8_t*)"\xff", 1, message, sizeof(message)) == QUORUMKIT_HISTORY_INVALID);
+  assert(strcmp(message, "invalid UTF-8") == 0);
+  assert(quorumkit_check_history(NULL, 0, NULL, 0) == QUORUMKIT_HISTORY_INCOMPLETE);
+  assert(quorumkit_check_history(NULL, 1, NULL, 0) == QUORUMKIT_HISTORY_INVALID);
+  assert(quorumkit_check_history(good, SIZE_MAX, NULL, 0) == QUORUMKIT_HISTORY_INVALID);
+  assert(quorumkit_check_history(good, 1, NULL, 1) == QUORUMKIT_HISTORY_INVALID);
+}
+
 int main(void) {
+  Recording();
   Prefix();
   Boundaries();
   Invalid();

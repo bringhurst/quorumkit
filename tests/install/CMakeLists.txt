@@ -43,6 +43,9 @@ check_guide(readings_cpp cpp/examples/history/readings.cpp storage/readings.md)
 add_test(NAME installed_check_log COMMAND "${CMAKE_COMMAND}"
   "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckLog>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_log.cmake")
 
+add_test(NAME installed_check_history COMMAND "${CMAKE_COMMAND}"
+  "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckHistory>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_history.cmake")
+
 add_test(NAME installed_election_replay COMMAND "${CMAKE_COMMAND}"
   "-DELECTION=$<TARGET_FILE:election>" "-DCHECKER=$<TARGET_FILE:QuorumKit::CheckLog>"
   -P "${CMAKE_CURRENT_SOURCE_DIR}/../check_election.cmake")

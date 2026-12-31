@@ -18,6 +18,7 @@ function(sdk_tool target source export library)
 endfunction()
 
 sdk_tool(quorumkit-check-log check_log.cpp CheckLog QuorumKit::History)
+sdk_tool(quorumkit-check-history check_history.cpp CheckHistory QuorumKit::History)
 
 if(QUORUMKIT_BUILD_BACKUP)
   find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)

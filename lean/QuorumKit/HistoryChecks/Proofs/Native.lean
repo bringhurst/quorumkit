@@ -68,4 +68,34 @@ theorem conflict {left right : Array ByteArray} {offset : Nat}
   subst i
   exact ⟨x, y, by simpa using first, by simpa using second, different, by simpa using before⟩
 
+private theorem decoded (text : String) : String.fromUTF8? text.toUTF8 = some text := by
+  simp [String.fromUTF8?, text.isValidUTF8]
+
+/-- Success covers the entire counted input. In particular a zero byte
+cannot hide a suffix or end the recording early. The host copies every
+byte to the array before calling `checkHistory`. -/
+theorem recording_pass (bytes : ByteArray) : (checkHistory bytes).1 = 0 ↔
+    ∃ text : String, text.toUTF8 = bytes ∧ Recording.check text = .pass := by
+  constructor
+  · intro ok
+    cases read : String.fromUTF8? bytes with
+    | none =>
+      simp only [checkHistory, read] at ok
+      contradiction
+    | some text =>
+      refine ⟨text, ?_, ?_⟩
+      · -- The UTF-8 decoder stores exactly the original bytes.
+        unfold String.fromUTF8? at read
+        split at read <;> cases read
+        rfl
+      · cases verdict : Recording.check text <;> simp [checkHistory, read, verdict] at ok ⊢
+  · rintro ⟨text, rfl, passed⟩
+    simp only [checkHistory, decoded, passed]
+
+/-- Preserve the first missing sequence in the diagnostic. The C caller
+can read the status even if it provided no space for this message. -/
+theorem recording_gap {text : String} {number : Nat} (gap : Recording.check text = .missing number) :
+    checkHistory text.toUTF8 = (2, s!"incomplete: missing event {number}") := by
+  simp only [checkHistory, decoded, gap]
+
 end QuorumKit.HistoryChecks.Native
