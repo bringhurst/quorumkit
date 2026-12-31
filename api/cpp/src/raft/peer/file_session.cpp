@@ -53,7 +53,7 @@ class FileSession final : public Store {
   static bool Retire(const std::string& path, const std::string& local, const MembershipView& current);
 
   std::unique_ptr<Storage> OpenLog(LogPosition cut) override;
-  std::error_code Publish(std::string_view image) override;
+  SnapshotPublication Publish(std::string_view image) override;
 
  private:
   FileSession() : Store({}, {}) {}
@@ -63,6 +63,7 @@ class FileSession final : public Store {
   braft::FollowerOptions options_;
   std::vector<files::File> locks_;
   bool creating_ = false;
+  std::error_code reopen_;
 };
 
 void FileSession::Lock(const std::string& path, bool create) {
@@ -150,6 +151,7 @@ bool FileSession::Retire(const std::string& path, const std::string& local, cons
 }
 
 std::unique_ptr<Storage> FileSession::OpenLog(LogPosition cut) {
+  CheckDriver(reopen_);
   const auto paths = files::StoragePaths(options_);
   if (!creating_) {
     // A published image may lead the first-index marker. If the marker
@@ -175,11 +177,19 @@ std::unique_ptr<Storage> FileSession::OpenLog(LogPosition cut) {
   return log;
 }
 
-std::error_code FileSession::Publish(std::string_view image) {
-  return files::WriteProtoFile(options_.data_directory, "image", image).error;
+SnapshotPublication FileSession::Publish(std::string_view image) {
+  if (reopen_) return {.error = reopen_, .published = true};
+
+  const auto write = files::WriteProtoFile(options_.data_directory, "image", image);
+  // The driver may keep the old cut only when the writer knows that
+  // rename did not happen. A new session syncs the directory on open.
+  if (write.state == files::Publication::kUncertain) reopen_ = write.error;
+  return {.error = write.error, .published = write.state != files::Publication::kUnchanged};
 }
 
 std::shared_ptr<const std::string> FileSession::Image() const {
+  CheckDriver(reopen_);
+
   // Read the named file once. The next publication replaces that name.
   std::optional<std::string> bytes;
   CheckDriver(files::ReadProtoFile(options_.data_directory, "image", kImage, bytes));

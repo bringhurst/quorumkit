@@ -34,7 +34,8 @@ void TwoImages(const fs::path& path) {
 
   const SnapshotMetadata first{{2, 2}, config.initial_voters};
   const auto before = WriteImage("fees", "book/1", first, "7/41:7");
-  assert(!session->Publish(before));
+  const auto initial = session->Publish(before);
+  assert(!initial.error && initial.published);
   auto reader = session->Pin();
   assert(reader && !log->CompactPrefix(3));
   log.reset();
@@ -58,7 +59,8 @@ void TwoImages(const fs::path& path) {
 
   const SnapshotMetadata second{{3, 3}, config.initial_voters};
   const auto after = WriteImage("fees", "book/1", second, "9/41:7/42:9");
-  assert(!session->Publish(after));
+  const auto next = session->Publish(after);
+  assert(!next.error && next.published);
   assert(!log->CompactPrefix(4));
   auto latest = session->Pin();
   assert(latest && *latest->record == after);

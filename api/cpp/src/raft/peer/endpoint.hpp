@@ -1,6 +1,8 @@
 #pragma once
 
 #include <map>
+#include <stdexcept>
+#include <system_error>
 
 #include "store.hpp"
 
@@ -31,6 +33,13 @@ struct Candidate {
   std::string_view state;  // Borrows record until the host finishes preparation.
 
   std::string_view State() const { return state; }
+};
+
+// Hosts stop on a storage failure even if the driver can still describe
+// the old cut. Keep this separate from a recoverable request refusal.
+struct ImageWriteError final : std::runtime_error {
+  explicit ImageWriteError(std::error_code cause) : std::runtime_error(cause.message()), error(cause) {}
+  std::error_code error;
 };
 
 // One driver, its log and its outstanding calls. The owner applies the

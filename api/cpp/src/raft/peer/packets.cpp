@@ -52,7 +52,8 @@ std::string Install(Driver& driver, TimeMs now, Store& store, const Candidate& c
                             return Matches(expected, metadata) ? std::error_code{}
                                                                : std::make_error_code(std::errc::invalid_argument);
                           },
-                      .actions = {.publish = [&] { return store.Publish(*candidate.record); },
+                      // An install stops on any publication error before releasing its reply.
+                      .actions = {.publish = [&] { return store.Publish(*candidate.record).error; },
                                   .load =
                                       [&] {
                                         updates.push_back({Update::Kind::kSnapshot, metadata.position, {}});

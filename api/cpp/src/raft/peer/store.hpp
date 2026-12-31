@@ -30,7 +30,9 @@ class Store {
 
   const std::string& Format() const { return format_; }
   virtual std::unique_ptr<Storage> OpenLog(LogPosition cut) = 0;
-  virtual std::error_code Publish(std::string_view image) = 0;
+  // Distinguish a failed private write from a switch that may have
+  // reached disk. An uncertain switch ends this storage session.
+  [[nodiscard]] virtual SnapshotPublication Publish(std::string_view image) = 0;
   std::optional<Generation> Pin() const;
 
  protected:

@@ -13,9 +13,9 @@ class MemorySession final : public Store {
 
   std::unique_ptr<Storage> OpenLog(LogPosition) override { return std::make_unique<VolatileStorage>(disk_); }
 
-  std::error_code Publish(std::string_view image) override {
+  SnapshotPublication Publish(std::string_view image) override {
     image_ = std::make_shared<const std::string>(image);
-    return {};
+    return {.error = {}, .published = true};
   }
 
  private:
