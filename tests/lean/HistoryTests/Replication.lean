@@ -1,4 +1,4 @@
-import QuorumKit.SegmentedLog.History.Replication
+import QuorumKit.SegmentedLog.History.Availability
 
 /-!
 # Which copy has offset one?
@@ -81,5 +81,38 @@ private def full : Option (List Nat) := do
   ready.read
 
 example : full = some [41, 42] := by decide
+
+-- Try every set of failed disks. The archive still has a divergent
+-- suffix. Its extra record gives it no vote in the choice of leader.
+private def elect (mask : Nat) : Option Bool := do
+  let failed := [1, 2, 3].filter fun id => mask.testBit (id - 1)
+  let s ← run (← first) pair (failed.map Action.crash)
+  let live := [1, 2].filter fun id => !(failed.contains id)
+
+  return [1, 2, 3].all fun id =>
+    match s.step pair 1 (.configure id live) with
+    | none => !(live.contains id)
+    | some next =>
+      -- A single survivor can read. Writing 42 needs both offices.
+      let both := live.length == 2
+      live.contains id && next.read == some [41] &&
+        (next.step pair 2 (.append 42)).isSome == both &&
+        (next.step .all 2 (.append 42)).isNone
+
+#guard (List.range 8).all fun mask => elect mask == some true
+
+-- A larger set cannot drop a slow member's ACK once two disks have
+-- synced. The metadata group must commit a smaller set first.
+private def slow : Option (List Nat) := do
+  let initial ← State.start 1 [2, 3]
+  let waiting ← run initial pair [.append 41, .sync 1, .fetch 2, .sync 2, .fetch 3]
+  guard (waiting.step pair 0 (.advance 1)).isNone
+  let smaller ← waiting.step pair 0 (.configure 2 [1, 2])
+  guard (smaller.step pair 0 (.advance 1)).isNone
+  guard (smaller.step .all 1 (.advance 1)).isNone
+  let done ← smaller.step pair 1 (.advance 1)
+  done.read
+
+#guard slow == some [41]
 
 end HistoryTests.Replication

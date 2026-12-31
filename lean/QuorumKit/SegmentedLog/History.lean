@@ -1,4 +1,5 @@
 import QuorumKit.SegmentedLog.History.Active
+import QuorumKit.SegmentedLog.History.Availability
 import QuorumKit.SegmentedLog.History.Directory
 import QuorumKit.SegmentedLog.History.Inventory
 import QuorumKit.SegmentedLog.History.Read
