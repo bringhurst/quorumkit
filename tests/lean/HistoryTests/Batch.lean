@@ -39,6 +39,20 @@ private def files : Files := ⟨⟨segment, 2, 2, 67, false⟩, frame first ++ f
 #guard (recover segment 2 { files with marker.count := 3 }).isNone
 #guard (recover segment 2 { files with marker.size := 66 }).isNone
 
+-- All four fields and both byte counts still fit. A stale file from
+-- another log, a gap or a repeated request must not earn an ACK.
+private def rejects (wrong : Record) : Bool :=
+  let bad := { files with data := frame first ++ frame wrong }
+  let foreign : Disk segment 2 Record := { saved := [first, wrong] }
+  (recover segment 2 bad).isNone && (prepare foreign).isNone
+
+#guard rejects { second with position.lineage := 8 }
+#guard rejects { second with position.offset := 72 }
+#guard rejects { second with position.offset := 70 }
+#guard rejects { second with request := 41 }
+#guard (recover segment 4 { files with marker.peer := 4 }).isNone
+#guard (prepare (segment := segment) (peer := 4) {}).isNone
+
 -- The fence and the third frame become visible in one publication.
 #guard (do
   let (frozen, report) ← disk.freeze segment

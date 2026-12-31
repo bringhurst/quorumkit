@@ -49,9 +49,26 @@ The old marker cuts them all off. A stale index is harmless on reopen. -/
 theorem reopened (written : prepare disk = some files) (tail : Bytes) (stale : List Nat) :
     recover segment peer { files with data := files.data ++ tail, index := stale } =
       some (disk.recover, starts 0 disk.saved) := by
-  simp [prepare, Option.bind_eq_some_iff] at written
-  obtain ⟨data, packed, rfl⟩ := written
-  simp [recover, guard, read_batch packed, Disk.recover]
+  simp [prepare, guard, Option.bind_eq_some_iff] at written
+  obtain ⟨valid, data, packed, rfl⟩ := written
+  simp [recover, guard, read_batch packed, valid, Disk.recover]
+
+/-- Even a complete file must identify this replica and the record
+at each position. The old byte index plays no part in this check. -/
+theorem positions {loaded : Disk segment peer Record} {index : List Nat}
+    (opened : recover segment peer files = some (loaded, index)) :
+    segment.valid ∧ peer ∈ segment.copies ∧ (loaded.saved.map AppendRecord.request).Nodup ∧
+    ∀ i item, loaded.saved[i]? = some item → item.position = segment.address i := by
+  simp [recover, guard, Option.bind_eq_some_iff] at opened
+  obtain ⟨_, saved, _, valid, rfl, rfl⟩ := opened
+  simp only [belongs, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at valid
+  obtain ⟨⟨assigned, member, unique⟩, placed⟩ := valid
+  refine ⟨assigned, member, unique, ?_⟩
+  intro i item found
+  -- zipIdx gives the ordinal from the scan. The segment's start turns
+  -- that ordinal into the absolute offset stored in the frame.
+  have atIndex : (item, i) ∈ saved.zipIdx := List.mk_mem_zipIdx_iff_getElem?.mpr found
+  exact eq_of_beq (placed (item, i) atIndex)
 
 /-- Every ACK issued after this flush names the same prefix the new
 process opens. The unflushed part of the queue can disappear. -/

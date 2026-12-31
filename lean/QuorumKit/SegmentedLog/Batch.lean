@@ -81,9 +81,17 @@ structure Files where
 
 variable {segment : Segment} {peer : Nat}
 
+/-- A marker identifies the file. Also check the log ID and absolute
+position inside each frame. A request may appear only once on this disk.
+The host still has to protect the saved bytes against damage or rollback. -/
+def belongs (segment : Segment) (peer : Nat) (items : List Record) : Bool :=
+  segment.valid && decide (peer ∈ segment.copies ∧ (items.map AppendRecord.request).Nodup) &&
+    items.zipIdx.all fun (item, index) => item.position == segment.address index
+
 /-- Prepare the bytes and marker for a flush. Only saved frames belong
 in this image. A later write can leave other bytes beyond `size`. -/
 def prepare (disk : Disk segment peer Record) : Option Files := do
+  guard (belongs segment peer disk.saved)
   let data ← pack disk.saved
   let marker := Marker.mk segment peer disk.saved.length data.length disk.fenced
   return ⟨marker, data, starts 0 disk.saved⟩
@@ -93,6 +101,7 @@ def recover (segment : Segment) (peer : Nat) (files : Files) :
   let cut := files.marker
   guard (cut.segment = segment ∧ cut.peer = peer ∧ cut.size ≤ files.data.length)
   let saved ← scan cut.count (files.data.take cut.size)
+  guard (belongs segment peer saved)
   return (⟨saved, [], cut.fenced⟩, starts 0 saved)
 
 end QuorumKit.SegmentedLog.Batch
