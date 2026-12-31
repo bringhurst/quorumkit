@@ -199,6 +199,25 @@ class TillRecoveryTest {
     assertEquals(0, process.waitFor());
     var bytes = Files.readAllBytes(directory.resolve("second"));
     assertArrayEquals(later, bytes);
+
+    if (Boolean.getBoolean("quorumkit.backup")) {
+      var worker = System.getProperty("quorumkit.paxos.archive");
+      if (worker == null) {
+        throw new IllegalStateException("Missing checkpoint archive worker");
+      }
+      // Use both Java records. The worker removes its queue and reads the
+      // newest book back from the protected objects and operator receipt.
+      Files.write(directory.resolve("second"), later);
+      var restored = directory.resolve("offline");
+      Files.deleteIfExists(restored);
+      var archive =
+          new ProcessBuilder(worker, mode).directory(directory.toFile()).inheritIO().start();
+      assertEquals(0, archive.waitFor());
+      var book = Book.restore(Files.readAllBytes(restored));
+      check(book);
+      assertEquals(OptionalInt.of(7), book.charge(FIRST).result());
+    }
+
     assertThrows(
         IllegalStateException.class, () -> CheckpointCopy.read(different, instance, bytes, FEES));
     var restored = CheckpointCopy.read(group, instance, bytes, FEES);

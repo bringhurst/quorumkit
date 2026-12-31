@@ -8,6 +8,12 @@ target_compile_options(quorumkit_backup_queue PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(quorumkit_backup_queue PUBLIC quorumkit_raft_host PRIVATE OpenSSL::Crypto)
 target_include_directories(quorumkit_backup_queue PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
+# Only the archive worker needs the Paxos decoder. The Raft voter keeps
+# its own local exporter without taking a dependency on a second protocol.
+add_library(quorumkit_checkpoint_archive STATIC checkpoint.cpp)
+target_compile_options(quorumkit_checkpoint_archive PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(quorumkit_checkpoint_archive PUBLIC quorumkit_backup_queue QuorumKit::Paxos)
+
 if(TARGET QuorumKit::Transport)
   # The optional gateway is a worker dependency. A voter never links it.
   add_library(quorumkit_archive_link STATIC remote.cpp)
@@ -16,6 +22,12 @@ if(TARGET QuorumKit::Transport)
 endif()
 
 if(BUILD_TESTING)
+  add_executable(paxos_archive "${PROJECT_SOURCE_DIR}/tests/cpp/paxos/archive.cpp")
+  target_compile_options(paxos_archive PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(paxos_archive PRIVATE quorumkit_checkpoint_archive)
+  add_test(NAME paxos_archive COMMAND paxos_archive)
+  set_tests_properties(paxos_archive PROPERTIES LABELS simulation TIMEOUT 30)
+
   if(TARGET quorumkit_archive_link)
     find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
     find_package(Threads REQUIRED)

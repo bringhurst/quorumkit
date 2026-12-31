@@ -11,6 +11,10 @@
 
 namespace quorumkit::backup {
 
+// The two tables of 64 masks, instance, names and framing fit in 2 KiB
+// beyond the 8 MiB state limit. Check the reservation against both.
+inline constexpr uint64_t kCheckpointRecord = 8 * 1024 * 1024 + 2048;
+
 // The policy fingerprint covers the group, size and both counts or
 // both mask tables. A Paxos slot has no Raft term.
 struct CheckpointCut {

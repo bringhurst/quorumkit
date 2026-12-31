@@ -31,9 +31,10 @@ void Plan::Check() const {
 
   // The final legal Paxos slot can be checkpointed. A portable book
   // needs space for both policy tables, names, framing and checksum.
+  static_assert(kCheckpointRecord == paxos::kMaxStateBytes + 2048);
   const auto& book = std::get<CheckpointCut>(cut);
   if (!book.results_from || book.results_from > book.slot || book.slot > paxos::kLastSlot ||
-      image_bytes > paxos::kMaxStateBytes + 2048) {
+      image_bytes > kCheckpointRecord) {
     throw std::invalid_argument("Invalid Paxos archive cut");
   }
 }
