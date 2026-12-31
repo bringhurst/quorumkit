@@ -173,7 +173,9 @@ bool Copy::Pin(peer::Endpoint& voter) {
 
   auto lease = std::move(lease_);
   phase_ = Phase::kFailed;
-  if (voter.config().group_id != source_.group) throw std::invalid_argument("Wrong backup group");
+  if (voter.config().group_id != source_.group || voter.Format() != source_.format) {
+    throw std::invalid_argument("Wrong backup group or snapshot format");
+  }
   auto image = voter.PinSnapshot(source_.minimum_index);
   if (!image) {
     phase_ = Phase::kNotReady;

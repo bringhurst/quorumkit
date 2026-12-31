@@ -2,6 +2,8 @@ package org.quorumkit.raft;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
 import org.jspecify.annotations.NullMarked;
 
 /// One peer in a Raft group. Live replicas accept concurrent calls from platform and virtual
@@ -115,6 +117,18 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   /// @throws InterruptedException if interrupted while waiting for the snapshot
   public void saveSnapshot() throws InterruptedException {
     engine.snapshot();
+  }
+
+  /// Copy a published snapshot into a private local queue. The worker reserves space before the
+  /// voter selects the image. The selected bytes survive later saves and close. Losing a waiter
+  /// does not cancel a copy. Inspect the original job before trying again.
+  ///
+  /// @param request source enrollment, job, minimum cut and space limits
+  /// @param worker executor on a separate platform thread for local I/O
+  /// @return the cut after local publication, empty if the voter has no suitable image
+  /// @throws IllegalStateException if the voter is closed or has no snapshot codec
+  public CompletionStage<Optional<CommitPosition>> exportSnapshot(Backup request, Executor worker) {
+    return engine.export(request, worker);
   }
 
   /// Release local resources. Membership changes go through [Leadership#removeVoter].

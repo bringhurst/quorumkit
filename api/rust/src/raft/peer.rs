@@ -4,6 +4,7 @@
 
 mod native;
 
+pub use native::{Backup, BackupError, BackupOptions};
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
 use std::time::{Duration, Instant};

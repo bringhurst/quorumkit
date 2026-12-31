@@ -1,4 +1,5 @@
 def nativeDir = layout.buildDirectory.dir('native').get().asFile
+def backup = providers.gradleProperty('backup').map { it.toBoolean() }.getOrElse(false)
 def bpcon = providers.gradleProperty('bpcon').map { it.toBoolean() }.getOrElse(false)
 def transport = providers.gradleProperty('transport').map { it.toBoolean() }.getOrElse(false)
 def swim = providers.gradleProperty('swim').map { it.toBoolean() }.getOrElse(false)
@@ -9,6 +10,7 @@ def configureNative = tasks.register('configureNative', Exec) {
 
     commandLine 'cmake', '-S', 'native', '-B', nativeDir, '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_INSTALL_LIBDIR=lib',
+        "-DQUORUMKIT_BUILD_BACKUP=${backup ? 'ON' : 'OFF'}",
         "-DQUORUMKIT_BUILD_BPCON=${bpcon ? 'ON' : 'OFF'}",
         "-DQUORUMKIT_BUILD_TRANSPORT=${transport ? 'ON' : 'OFF'}",
         "-DQUORUMKIT_BUILD_SWIM=${swim ? 'ON' : 'OFF'}"
@@ -45,6 +47,7 @@ def buildExchange = tasks.register('buildExchange', Exec) {
 
 tasks.withType(Test).configureEach {
     dependsOn buildExchange
+    systemProperty 'quorumkit.backup', backup
     systemProperty 'quorumkit.bpcon', bpcon
     systemProperty 'quorumkit.transport', transport
     systemProperty 'quorumkit.swim', swim

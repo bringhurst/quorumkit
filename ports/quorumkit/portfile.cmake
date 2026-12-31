@@ -4,17 +4,23 @@ vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY)
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO bringhurst/quorumkit
-    REF 4ea2c36451249acd2b052a11d097336ca7246b58
-    SHA512 ff11fea36875bf4e1ea17fe6562bb737c0b4f24845b9a5db35f7a54dc0c780b4a11c57ea587029405a27e98dfbe9310772dcc12cdb13711244dd82f2a1059b70
+    REF 44705546ce44395ad1855d83ca7293c673f5602e
+    SHA512 1a66c4be7cc9d761d5ee08b93b7adb5c696d520efc55cdb9159fd80f28a48f5f6c9fe4315b6ca366d5cbcbebd568e7fa18048d4a5b529af06b053d6f956e71e7
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS feature_options
     FEATURES
+        backup      QUORUMKIT_BUILD_BACKUP
         braft       QUORUMKIT_BUILD_BRAFT_COMPAT
         braft-node  QUORUMKIT_BUILD_BRAFT_CPP_SHIM
         brpc        QUORUMKIT_BUILD_BRPC
         merged-meta QUORUMKIT_BUILD_BRAFT_MERGED_META
 )
+
+if("backup" IN_LIST FEATURES)
+    # A native voter can export a local image without the braft adapter.
+    list(APPEND feature_options -DQUORUMKIT_BUILD_RAFT_PEER=ON)
+endif()
 
 if("braft-node" IN_LIST FEATURES)
     # Use the same headers as the stock interop job. The shim implements

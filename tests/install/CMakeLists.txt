@@ -262,6 +262,14 @@ if(TARGET QuorumKit::Transport)
   endif()
 endif()
 
+if(TEST_RAFT_BACKUP)
+  # Without this definition the same consumer checks the unavailable result.
+  get_target_property(peer_features QuorumKit::RaftPeer INTERFACE_COMPILE_DEFINITIONS)
+  if(NOT "QUORUMKIT_RAFT_BACKUP=1" IN_LIST peer_features)
+    message(FATAL_ERROR "The installed voter has no backup queue")
+  endif()
+endif()
+
 if(TARGET QuorumKit::RaftPeer)
   add_executable(installed_raft_peer ../c/raft/peer.c)
   target_compile_features(installed_raft_peer PRIVATE c_std_11)
@@ -279,7 +287,10 @@ if(TARGET QuorumKit::RaftPeer)
   target_compile_features(installed_raft_writes PRIVATE c_std_11)
   target_link_libraries(installed_raft_writes PRIVATE QuorumKit::RaftPeer Threads::Threads)
   add_test(NAME installed_raft_writes COMMAND installed_raft_writes)
-  list(APPEND installed_tests installed_raft_peer installed_raft_peer_cpp installed_raft_writes)
+  add_executable(installed_raft_export ../cpp/raft/export.cpp)
+  target_link_libraries(installed_raft_export PRIVATE QuorumKit::RaftPeer Threads::Threads)
+  add_test(NAME installed_raft_export COMMAND installed_raft_export)
+  list(APPEND installed_tests installed_raft_peer installed_raft_peer_cpp installed_raft_writes installed_raft_export)
 
   if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME installed_raft_peer_abi COMMAND "${CMAKE_COMMAND}"

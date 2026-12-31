@@ -3,6 +3,7 @@ find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
 add_library(quorumkit_backup_queue STATIC
   archive.cpp delivery.cpp destination.cpp protection.cpp queue.cpp receipt.cpp schedule.cpp
 )
+set_target_properties(quorumkit_backup_queue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(quorumkit_backup_queue PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(quorumkit_backup_queue PUBLIC quorumkit_raft_host PRIVATE OpenSSL::Crypto)
 target_include_directories(quorumkit_backup_queue PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

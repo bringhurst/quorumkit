@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../../instance.hpp"
+#include "export.hpp"
 #include "link.hpp"
 #include "membership.hpp"
 #include "profile.hpp"
@@ -213,6 +214,19 @@ Result quorumkit_raft_peer_open(const quorumkit_raft_peer_options* options, uint
 }
 
 void quorumkit_raft_peer_close(quorumkit_raft_peer* peer) { delete peer; }
+
+quorumkit_raft_export_result quorumkit_raft_peer_pin(quorumkit_raft_peer* peer, quorumkit_raft_export* job,
+                                                     quorumkit_raft_log_position* cut) {
+  if (!job || !cut) return QUORUMKIT_RAFT_EXPORT_INVALID;
+  const auto ready = Ready(peer);
+  if (ready == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN) return QUORUMKIT_RAFT_EXPORT_BUSY;
+  if (ready == QUORUMKIT_RAFT_PEER_STOPPED) return QUORUMKIT_RAFT_EXPORT_STOPPED;
+  if (ready != QUORUMKIT_RAFT_PEER_OK) return QUORUMKIT_RAFT_EXPORT_INVALID;
+
+  const auto result = raft::peer::Pin(peer->endpoint, job, cut);
+  if (result == QUORUMKIT_RAFT_EXPORT_STOPPED) peer->stopped = true;
+  return result;
+}
 
 Result quorumkit_raft_peer_retire(const char* local, const char* directory, const quorumkit_raft_membership* current) {
   if (!Name(local) || !directory || !*directory || !current) {

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Generic, Self, TypeVar
 
 from quorumkit import _raft
+from quorumkit._backup import Backup
 from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._live import (
     ApplicationError,
@@ -52,6 +53,7 @@ __all__ = [
     "ApplicationError",
     "ApplicationProgress",
     "Applied",
+    "Backup",
     "BusyError",
     "Codec",
     "CommitPosition",

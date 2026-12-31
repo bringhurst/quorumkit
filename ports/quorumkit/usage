@@ -29,6 +29,10 @@ QuorumKit::RingPaxosC and QuorumKit::RaftC.
 QuorumKit::RaftCore wraps individual Raft transitions in C++.
 Deploy the Lean shared library next to the QuorumKit shared library.
 
+With the backup feature, link QuorumKit::RaftPeer and include
+quorumkit/raft/backup.hpp. Pin a published snapshot on the voter.
+Finish the local copy on a worker. Ship the OpenSSL crypto library.
+
 With the braft feature, run a live voter with QuorumKit::RaftPeer.
 Include quorumkit/raft/peer.h and ship the voter shared library.
 Give each voter its own directory. To read through a committed position,

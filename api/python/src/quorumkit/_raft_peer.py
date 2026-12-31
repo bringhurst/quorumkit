@@ -67,6 +67,19 @@ class Options(ctypes.Structure):
     ]
 
 
+class Export(ctypes.Structure):
+    _fields_ = [
+        ("spool", _name),
+        ("instance", _name),
+        ("job", _name),
+        ("group", _name),
+        ("snapshot_format", _name),
+        ("minimum_index", _word),
+        ("queue_bytes", _word),
+        ("reserve_bytes", _word),
+    ]
+
+
 class Membership(ctypes.Structure):
     _fields_ = [
         ("group", _name),
@@ -125,6 +138,19 @@ def library() -> ctypes.CDLL:
     ]
     lib.quorumkit_raft_peer_close.argtypes = [_handle]
     lib.quorumkit_raft_peer_close.restype = None
+
+    lib.quorumkit_raft_export_reserve.argtypes = [
+        ctypes.POINTER(Export),
+        ctypes.POINTER(_handle),
+    ]
+    lib.quorumkit_raft_peer_pin.argtypes = [
+        _handle,
+        _handle,
+        ctypes.POINTER(Position),
+    ]
+    lib.quorumkit_raft_export_finish.argtypes = [_handle]
+    lib.quorumkit_raft_export_close.argtypes = [_handle]
+    lib.quorumkit_raft_export_close.restype = None
 
     # All other calls return a status with the default C int width.
     lib.quorumkit_raft_peer_next.argtypes = [_handle, ctypes.POINTER(Effect)]

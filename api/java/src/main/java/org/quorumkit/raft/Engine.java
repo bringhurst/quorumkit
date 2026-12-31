@@ -8,11 +8,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
+import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.NativeDriver.Op;
 import org.quorumkit.raft.NativeDriver.Request;
@@ -492,6 +495,50 @@ final class Engine<S, C, R> {
             return Optional.of(finish.apply(check));
           };
         });
+  }
+
+  CompletionStage<Optional<CommitPosition>> export(Backup request, Executor worker) {
+    ensureOpen();
+    if (simulated) {
+      throw new IllegalStateException("Use a live voter for a backup");
+    }
+    var format =
+        machine
+            .snapshotFormat()
+            .orElseThrow(() -> new IllegalStateException("Configure a snapshot codec"));
+    var options = request.encode(config.group, format);
+    return CompletableFuture.supplyAsync(() -> copy(options), worker).minimalCompletionStage();
+  }
+
+  private Optional<CommitPosition> copy(byte[] options) {
+    loop.checkBlocking();
+    try (var job = new NativeHandle.Export(options)) {
+      // Only selection runs on the owner. Both the reservation and the
+      // ready marker can need a directory sync on another volume.
+      Optional<CommitPosition> selected =
+          ask(
+              config.timeout,
+              ignored -> {
+                var cut = pin(job);
+                return () -> Optional.of(cut);
+              });
+      if (selected.isPresent()) {
+        job.finish();
+      }
+      return selected;
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new CompletionException(interrupted);
+    }
+  }
+
+  private Optional<CommitPosition> pin(NativeHandle.Export job) {
+    try {
+      return driver.pin(job).map(cut -> new CommitPosition(config.group, cut.term(), cut.index()));
+    } catch (IllegalStateException failure) {
+      stop(failure);
+      throw failure;
+    }
   }
 
   void snapshot() throws InterruptedException {

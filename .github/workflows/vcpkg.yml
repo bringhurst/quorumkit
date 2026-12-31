@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [native, braft, node]
+        package: [native, backup, braft, node]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +46,9 @@ jobs:
       - name: Install the overlay and configure a consumer
         run: |
           options=()
-          if [[ '${{ matrix.package }}' == braft ]]; then
+          if [[ '${{ matrix.package }}' == backup ]]; then
+            options+=(-DVCPKG_MANIFEST_FEATURES=backup -DTEST_RAFT_PEER_ONLY=ON -DTEST_RAFT_BACKUP=ON)
+          elif [[ '${{ matrix.package }}' == braft ]]; then
             options+=(-DVCPKG_MANIFEST_FEATURES=braft -DTEST_BRAFT=ON)
           elif [[ '${{ matrix.package }}' == node ]]; then
             options+=(-DVCPKG_MANIFEST_FEATURES=node -DTEST_BRAFT_RPC=ON -DTEST_BRAFT_NODE=ON)

@@ -4,6 +4,17 @@
     "quorumkit"
   ],
   "features": {
+    "backup": {
+      "description": "Pin a Raft image and finish the private copy after the voter closes",
+      "dependencies": [
+        {
+          "name": "quorumkit",
+          "features": [
+            "backup"
+          ]
+        }
+      ]
+    },
     "braft": {
       "description": "Exercise the adapter and its shared metadata dependency",
       "dependencies": [
