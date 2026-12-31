@@ -33,7 +33,7 @@ Its last record has segment index 2 and log offset 42.
 A **cumulative acknowledgment** (ACK) covers a prefix. The writer records
 how many records each replica has saved in the segment. An ACK of 3
 covers all three. The writer waits for every assigned replica. Other
-replication policies can require a different set. State the policy and
+[replication policies](election.md) can require a different set. State the policy and
 which storage operation must finish before an ACK can leave.
 
 The **high watermark** here is the first offset past the committed prefix.
