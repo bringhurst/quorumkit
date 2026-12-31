@@ -208,6 +208,44 @@ the installed assignment when the log start reaches the active segment.
 [journal]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Journal.lean
 [results]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Journal.lean
 
+## Which snapshot survives a power cut?
+
+The partition group appends 41 and 42, then stops the writer.
+The [snapshot][snapshot-image] covers three commands and two records.
+Alice's correction still has log offset 1. The next command to replay
+is the roll in slot 4.
+
+Write the saved results under a fresh name, newest first. Sync the
+file and its directory. Write and sync a manifest with the applied slot,
+first and active segments, stop flag, record count and byte count.
+Replace the old manifest. Can the archive remove slot 2 yet?
+
+Cut power before the next directory sync. The old manifest can come
+back. If it covers only slot 1, the archive needs slot 2 to recover
+Alice's correction and slot 3 to stop the old writer. After that sync,
+[Run.published][published] shows why the archive can remove slots 1
+through 3 in any number of steps.
+
+Run both checks from the checkout root with Lean and
+[uv](../how-to/build-and-test.md#check-the-python-code):
+
+```sh
+lake build HistoryTests.SegmentSnapshot
+uv run --locked pytest -q tests/simulation/storage/test_publication.py
+```
+
+[The model][power-cuts] tries a crash at every payload byte and every
+sync. [A second reader][byte-reader] checks the frame bytes and the
+first remaining slot across two replacements. All five cases pass.
+Even after expiration, a second request 42 or a gap at offset 0 makes
+the table unusable. The host must protect synced files against damage
+and rollback. A missing file stops recovery.
+
+[snapshot-image]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Snapshot.lean
+[published]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Publication.lean
+[power-cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/SegmentSnapshot.lean
+[byte-reader]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_publication.py
+
 ## When can Alice stop waiting?
 
 Alice asks the south office to append request 42. The north office

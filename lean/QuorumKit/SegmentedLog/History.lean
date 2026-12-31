@@ -6,6 +6,7 @@ import QuorumKit.SegmentedLog.History.Batch
 import QuorumKit.SegmentedLog.History.Directory
 import QuorumKit.SegmentedLog.History.Inventory
 import QuorumKit.SegmentedLog.History.Journal
+import QuorumKit.SegmentedLog.History.Publication
 import QuorumKit.SegmentedLog.History.Read
 import QuorumKit.SegmentedLog.History.Rejoin
 import QuorumKit.SegmentedLog.History.RepairProgress
@@ -14,4 +15,5 @@ import QuorumKit.SegmentedLog.History.Requests
 import QuorumKit.SegmentedLog.History.Retention
 import QuorumKit.SegmentedLog.History.Roll
 import QuorumKit.SegmentedLog.History.Seal
+import QuorumKit.SegmentedLog.History.Snapshot
 import QuorumKit.SegmentedLog.History.Stream

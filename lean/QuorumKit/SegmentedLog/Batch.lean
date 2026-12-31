@@ -81,12 +81,17 @@ structure Files where
 
 variable {segment : Segment} {peer : Nat}
 
+/-- A replica file starts at the segment offset. The request table in
+an application snapshot starts at zero, even after expiration. -/
+def ordered (start : Address) (items : List Record) : Bool :=
+  decide (items.map AppendRecord.request).Nodup && items.zipIdx.all fun (item, index) =>
+    item.position == ⟨start.lineage, start.offset + index⟩
+
 /-- A marker identifies the file. Also check the log ID and absolute
 position inside each frame. A request may appear only once on this disk.
 The host still has to protect the saved bytes against damage or rollback. -/
 def belongs (segment : Segment) (peer : Nat) (items : List Record) : Bool :=
-  segment.valid && decide (peer ∈ segment.copies ∧ (items.map AppendRecord.request).Nodup) &&
-    items.zipIdx.all fun (item, index) => item.position == segment.address index
+  segment.valid && decide (peer ∈ segment.copies) && ordered ⟨segment.lineage, segment.start⟩ items
 
 /-- Prepare the bytes and marker for a flush. Only saved frames belong
 in this image. A later write can leave other bytes beyond `size`. -/
