@@ -118,4 +118,40 @@ private def stale : Option Bool := do
 
 #guard stale == some true
 
+-- Another generation has a complete journal and the same offsets. A
+-- delayed repair from the old generation cannot add a file to it.
+private def other : Option Host.Replica := do
+  let book := Journal.mk { source with generation := 2 } { next with generation := 2 } [c, b, a]
+  let image ← Snapshot.capture ⟨5, book, false⟩
+  boot 7 ⟨image, [], 5⟩
+
+#guard (do
+  let (copying, token) ← store.pin (← start) 3 .repair
+  return (copying.saved (← other) token spare).isNone) == some true
+
+#guard (do
+  let (copying, token) ← store.pin (← start) 3 .repair
+  let staged ← copying.saved (← start) token spare
+  return (staged.publish (← other) spare).isNone) == some true
+
+-- Start on segment zero. A directory for segment one can arrive before
+-- the partition installs its writer, or name the wrong writer entirely.
+private def laterFiles : Copies next where
+  directory := { records := [c] }
+  files peer := if peer = 3 then some ⟨⟨next, 0, 3, [c]⟩, 1, 0, []⟩ else none
+
+private def early (active : Segment) : Option Host.Replica := do
+  let image ← Snapshot.capture ⟨5, ⟨source, active, [c, b, a]⟩, false⟩
+  boot 7 ⟨image, [], 5⟩
+
+#guard (do
+  let r ← early source
+  return (laterFiles.pin r 3 .consumer).isNone) == some true
+#guard (do
+  let r ← early { next with writer := 3 }
+  return (laterFiles.pin r 3 .repair).isNone) == some true
+#guard (do
+  let r ← early next
+  return (laterFiles.pin r 3 .consumer).isSome) == some true
+
 end HistoryTests.Reclamation

@@ -17,6 +17,27 @@ open Batch (Record)
 variable {segment : Segment} {s t : Copies segment} {r : Host.Replica} {target : Target}
   {file : File Record} {peer : Nat} {token : Pin}
 
+/-- Both ends of the partition agree with the sealed file. The host
+still checks the directory decision for an interior segment. -/
+theorem repair_assignment (step : s.saved r token target = some t ∨ s.publish r target = some t) :
+    r.phase = .idle ∧ available r.state.book.first segment ∧ available segment r.state.book.active ∧
+    target.segment = segment ∧ target.revision = s.directory.revision := by
+  have checked : s.current r target := by
+    rcases step with saved | published
+    · simp [Copies.saved, guard, Option.bind_eq_some_iff] at saved
+      exact saved.1
+    · simp [publish, guard, Option.bind_eq_some_iff] at published
+      exact published.1
+  simp only [current, installed, Bool.and_eq_true, beq_iff_eq] at checked
+  obtain ⟨⟨⟨⟨idle, active⟩, first⟩, same⟩, revision⟩ := checked
+  exact ⟨idle, first, active, same, revision⟩
+
+theorem pin_assignment {purpose : Use} (step : s.pin r peer purpose = some (t, token)) :
+    sameLog r.state.book.first segment ∧ available segment r.state.book.active := by
+  simp [pin, guard, Option.bind_eq_some_iff] at step
+  obtain ⟨installedHere, _, _, _, opened, _⟩ := step
+  exact ⟨History.pin_assignment opened, (Bool.and_eq_true_iff.mp installedHere).2⟩
+
 /-- A completed repair took its bytes from a pinned, verified source.
 Only the later publication changes the number of available replicas. -/
 theorem copied (step : s.saved r token target = some t) :
@@ -84,6 +105,14 @@ theorem retired {first : Archive segment Record} (changes : History.Changes firs
   exact ⟨{ old with image.revision := directory.revision },
     by simp [inspect, present, identity, guard], data.trans same.symm⟩
 
+/-- Neither a valid retirement nor an expiration can authorize deletion
+under a log start from a different generation. -/
+theorem erase_assignment (step : s.erase r target = some t) :
+    sameLog r.state.book.first segment ∧ available segment r.state.book.active := by
+  simp [erase, guard, Option.bind_eq_some_iff] at step
+  obtain ⟨installedHere, _, _, allowed, _⟩ := step
+  exact ⟨History.delete_assignment allowed, (Bool.and_eq_true_iff.mp installedHere).2⟩
+
 /-- A live copy needs the original replication factor on other disks.
 An expired one needs the whole seal below the durable log start. -/
 theorem erased (step : s.erase r target = some t) :
@@ -93,7 +122,8 @@ theorem erased (step : s.erase r target = some t) :
     ((segment.number < r.state.book.first.number ∧
       segment.start + s.directory.records.length ≤ r.state.book.first.start) ∨ t.Enough) := by
   simp [erase, guard, Option.bind_eq_some_iff] at step
-  obtain ⟨idle, file, found, allowed, rfl⟩ := step
+  obtain ⟨installedHere, file, found, allowed, rfl⟩ := step
+  have idle := eq_of_beq (Bool.and_eq_true_iff.mp installedHere).1
   obtain ⟨identity, _, revision, _, _, empty, _, gone | live⟩ := History.delete_safe allowed
   · exact ⟨idle, identity, revision, ⟨file, found, empty⟩, by simp [put], rfl, .inl gone⟩
   · obtain ⟨outside, count, distinct, covered⟩ := live

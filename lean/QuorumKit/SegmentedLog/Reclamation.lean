@@ -35,9 +35,15 @@ def reports (s : Copies segment) : List (Inventory Record) :=
 def put (s : Copies segment) (peer : Nat) (value : Option (File Record)) : Copies segment :=
   { s with files := fun id => if id = peer then value else s.files id }
 
+/-- The partition may still be applying the roll. A directory for a
+future segment does not install its writer. Check the active end even
+when an expired file no longer needs a live source. -/
+def installed (segment : Segment) (r : Host.Replica) : Bool :=
+  r.phase == .idle && available segment r.state.book.active
+
 /-- A caller can cache a copy ID. It cannot choose the log start. -/
 def pin (s : Copies segment) (r : Host.Replica) (peer : Nat) (purpose : Use) : Option (Copies segment × Pin) := do
-  guard (r.phase = .idle)
+  guard (installed segment r)
   let file ← s.inspect peer
   let (held, token) ← file.pin r.state.book.first s.directory purpose
   return (s.put peer (some held), token)
@@ -52,10 +58,9 @@ def restart (s : Copies segment) (peer : Nat) : Option (Copies segment) := do
   let file ← s.inspect peer
   return s.put peer (some ⟨file.image, file.incarnation + 1, 0, []⟩)
 
-private def current (s : Copies segment) (r : Host.Replica) (spare : Target) : Bool :=
-  let first := r.state.book.first
-  r.phase == .idle && first.lineage == segment.lineage && first.number ≤ segment.number &&
-    first.start ≤ segment.start && spare.segment == segment && spare.revision == s.directory.revision
+def current (s : Copies segment) (r : Host.Replica) (spare : Target) : Bool :=
+  installed segment r && available r.state.book.first segment &&
+    spare.segment == segment && spare.revision == s.directory.revision
 
 /-- Finish the spare's sync. A failed write gives no completion. The
 spare stays outside the directory until the group checks it again. -/
@@ -86,7 +91,7 @@ def retire (s : Copies segment) (target : Target) : Option (Copies segment) := d
 /-- Recheck the target, pins, log start and all remaining files when
 unlinking. Reports used at retirement may already be out of date. -/
 def erase (s : Copies segment) (r : Host.Replica) (target : Target) : Option (Copies segment) := do
-  guard (r.phase = .idle)
+  guard (installed segment r)
   let file ← s.inspect target.copy
   guard (file.canErase target r.state.book.first s.directory s.reports)
   return s.put target.copy none
