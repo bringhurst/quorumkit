@@ -1,0 +1,60 @@
+// Can the archive worker finish copying 7 after the voter saves 9?
+// Reserve space before taking a reader. Give the worker its own bytes.
+#pragma once
+
+#include <filesystem>
+#include <optional>
+
+#include "../storage/file.hpp"
+#include "endpoint.hpp"
+
+namespace quorumkit::backup {
+
+struct Source {
+  std::string instance;  // One lifetime of the group, from the enrollment record.
+  std::string job;       // Unique within this queue. Never reuse after a failed copy.
+  std::string group;
+  std::string format;
+  uint64_t minimum_index;
+};
+
+struct Budget {
+  uint64_t queue_bytes;
+  uint64_t reserve_bytes;  // Must still be available after this copy.
+};
+
+// One writer per private spool. Provision the spool outside the voter
+// directory and coordinate other users of the same volume separately.
+class Copy final {
+ public:
+  enum class Phase { kReserved, kPinned, kCopied, kReady, kNotReady, kFailed };
+
+  // Run on the local worker. Refuse a full queue or an existing job
+  // before asking the owner for a snapshot.
+  Copy(std::filesystem::path spool, Source source, Budget budget);
+  Copy(const Copy&) = delete;
+  Copy& operator=(const Copy&) = delete;
+
+  // Run on the voter owner after application callbacks finish. False
+  // means the requested cut is still ahead of the published image.
+  [[nodiscard]] bool Pin(raft::peer::Endpoint& voter);
+
+  // Hand ownership back to the worker. Copy and sync the image first,
+  // then publish the ready record. No step calls the voter again.
+  void Step();
+  Phase Next() const { return phase_; }
+
+ private:
+  std::filesystem::path spool_;
+  Source source_;
+  storage::File lease_;
+  Phase phase_ = Phase::kReserved;
+  std::optional<raft::peer::Generation> image_;
+  std::string ready_;
+};
+
+// Read one named local copy. A private job without a ready record has
+// no result. The caller must still verify the application's saved results.
+std::optional<raft::peer::Generation> OpenReady(const std::filesystem::path& spool, const Source& expected);
+
+}  // namespace quorumkit::backup

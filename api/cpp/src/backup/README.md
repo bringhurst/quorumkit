@@ -1,0 +1,60 @@
+# Which fee reached the local queue?
+
+A stores the fee book at 7. The worker pins its image through index 2.
+A can now save 9 at index 3. Which book will the worker find when it
+opens its first copy?
+
+From the checkout root, use CMake, a C++20 compiler, Lean, protobuf,
+zlib and OpenSSL 3.5 or later:
+
+```sh
+cmake -S . -B build -DQUORUMKIT_BUILD_RAFT_PEER=ON -DQUORUMKIT_BUILD_BACKUP=ON
+cmake --build build --parallel 4 --target raft_backup_queue
+ctest --test-dir build --no-tests=error --output-on-failure -R '^raft_backup_queue$'
+```
+
+The test removes the voter directory before opening the copies. Expect
+one passing case. `first` contains 7 and request 41's result. `later`
+contains 9 and both results. The interrupted copy has no ready marker.
+A second attempt with the same job ID fails.
+
+## Ownership
+
+The host provisions a private queue directory outside the voter store.
+It owns the enrollment record that binds a group lifetime to `instance`,
+the source voter, the application format and the retry policy. Give each
+job a fresh name of 1 to 128 ASCII letters, digits, hyphens or underscores.
+Never change the directory or run an independent writer underneath a job.
+
+1. Construct `Copy` on a worker. The directory lock covers one reservation.
+   Charge existing files, including interrupted jobs. Allow for the largest
+   native image, marker, length fields and allocation rounding. Check the
+   volume reserve separately. The host must account for concurrent writes
+   and filesystem overhead on the same volume.
+2. Call `Pin` on the voter owner after draining all application work. The
+   owner checks the minimum index, identity, format, cut and voter lists.
+   A job with no suitable snapshot ends at `kNotReady` and releases its slot.
+3. Hand ownership to the worker. The first `Step` writes `image`, syncs
+   the file and directory and releases the image reader. The second reads
+   the file back and publishes `ready` after checking the copy. Close the
+   job on any exception. Resolve an uncertain publication with `OpenReady`.
+
+## What does ready mean?
+
+Both files start with a four-byte big-endian length. `image` holds the
+checked `QKRI` record. `ready` contains `QKBJ`, version byte 1, instance,
+job, group, application format, term, last included index, image record
+length and the 64-byte SHA3-512 digest of that record. Each string starts
+with a four-byte byte count. The three integers after the format occupy
+eight bytes each. All integer fields use network order.
+
+`OpenReady` checks the selected job by name. It needs the original
+instance and format. It verifies the full marker against the image and
+syncs the directory names before returning. An incomplete job can stay
+on disk for inspection. Never treat the newest directory name as proof
+of coverage.
+
+This internal queue holds plaintext on a trusted volume. The digest
+checks the local copy for damage. The application still has to check
+its saved results. A remote recovery point requires a separate protected
+upload, verification and receipt in the operator's inventory.

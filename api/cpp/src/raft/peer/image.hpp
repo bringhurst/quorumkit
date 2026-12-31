@@ -19,5 +19,6 @@ struct ImageView {
 std::string WriteImage(std::string_view group, std::string_view format, const SnapshotMetadata& snapshot,
                        std::string_view state);
 ImageView ReadImage(std::string_view record);
+bool Matches(const SnapshotMetadata& left, const SnapshotMetadata& right);
 
 }  // namespace quorumkit::raft::peer

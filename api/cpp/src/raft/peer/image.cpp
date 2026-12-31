@@ -73,4 +73,9 @@ ImageView ReadImage(std::string_view record) {
   return image;
 }
 
+bool Matches(const SnapshotMetadata& left, const SnapshotMetadata& right) {
+  return left.position.term == right.position.term && left.position.index == right.position.index &&
+         left.voters.peers == right.voters.peers && left.voters.old_peers == right.voters.old_peers;
+}
+
 }  // namespace quorumkit::raft::peer

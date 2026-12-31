@@ -1,0 +1,234 @@
+#include "queue.hpp"
+
+#include <fcntl.h>
+#include <openssl/evp.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <stdexcept>
+
+#include "proto_file.hpp"
+
+namespace quorumkit::backup {
+namespace {
+
+namespace fs = std::filesystem;
+namespace files = braft::detail;
+namespace peer = raft::peer;
+
+constexpr int kDirectory = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_DIRECTORY;
+constexpr uint64_t kMaxMarker = 4096;
+
+void Check(std::error_code error) {
+  if (error) throw std::system_error(error);
+}
+
+void Validate(const Source& source) {
+  // Only the opaque job ID enters a path. Keep the group and instance
+  // in the checked record, including when a new group reuses a name.
+  constexpr auto allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+  if (source.job.empty() || source.job.size() > 128 || source.job.find_first_not_of(allowed) != std::string::npos ||
+      !peer::ValidName(source.instance) || !peer::ValidName(source.group) || !peer::ValidName(source.format)) {
+    throw std::invalid_argument("Invalid backup source or job name");
+  }
+}
+
+storage::File Lease(const fs::path& path, const Source& source, int mode) {
+  Validate(source);
+  storage::File directory(open(path.c_str(), kDirectory));
+  if (directory.Get() < 0 || directory.Lock(mode | LOCK_NB) < 0) {
+    throw std::system_error(storage::SysError());
+  }
+
+  struct stat info{};
+  if (fstat(directory.Get(), &info) < 0) throw std::system_error(storage::SysError());
+  if (info.st_uid != geteuid() || (info.st_mode & 0077)) {
+    throw std::invalid_argument("Use a private backup queue");
+  }
+  return directory;
+}
+
+void Charge(uint64_t& available, uint64_t amount) {
+  if (available < amount) throw std::system_error(std::make_error_code(std::errc::no_space_on_device));
+  available -= amount;
+}
+
+void Reserve(const fs::path& spool, int directory, Budget budget) {
+  if (!budget.queue_bytes || !budget.reserve_bytes) {
+    throw std::invalid_argument("Set the queue limit and volume reserve in bytes");
+  }
+
+  // Charge incomplete jobs too. No writer can add another job while
+  // this reservation holds the queue lock. Never follow a link or count
+  // an expected deletion as free space.
+  for (const auto& entry : fs::recursive_directory_iterator(spool)) {
+    struct stat info{};
+    if (lstat(entry.path().c_str(), &info) < 0) throw std::system_error(storage::SysError());
+    if (!(S_ISDIR(info.st_mode) || (S_ISREG(info.st_mode) && info.st_nlink == 1)) || info.st_size < 0 ||
+        info.st_blocks < 0 || static_cast<uint64_t>(info.st_blocks) > UINT64_MAX / 512) {
+      throw std::runtime_error("Unexpected backup queue entry");
+    }
+    const auto allocated = static_cast<uint64_t>(info.st_blocks) * 512;
+    Charge(budget.queue_bytes, std::max(allocated, static_cast<uint64_t>(info.st_size)));
+  }
+
+  struct statvfs volume{};
+  if (fstatvfs(directory, &volume) < 0) throw std::system_error(storage::SysError());
+  if (!volume.f_frsize || volume.f_frsize > 1024 * 1024) {
+    throw std::runtime_error("Unknown backup queue block size");
+  }
+
+  // One job directory and two length-prefixed records. Include room
+  // for rounding the files and growing the parent directory. The host
+  // reserves extra space for other writers and filesystem maintenance.
+  const auto block = std::max<uint64_t>(4096, volume.f_frsize);
+  const auto maximum = peer::kImage + kMaxMarker + 8 + 4 * block;
+  Charge(budget.queue_bytes, maximum);
+
+  if (volume.f_bavail > UINT64_MAX / volume.f_frsize) {
+    throw std::runtime_error("Unknown free space on backup volume");
+  }
+  uint64_t free = static_cast<uint64_t>(volume.f_bavail) * volume.f_frsize;
+  Charge(free, budget.reserve_bytes);
+  Charge(free, maximum);
+}
+
+// This local marker catches damage to a detached job. A remote receipt
+// needs its own authentication and an independent operator inventory.
+std::string Marker(const Source& source, const peer::Generation& image) {
+  std::array<unsigned char, 64> digest;
+  size_t size = 0;
+  const auto& bytes = *image.record;
+  if (EVP_Q_digest(nullptr, "SHA3-512", nullptr, bytes.data(), bytes.size(), digest.data(), &size) != 1 ||
+      size != digest.size()) {
+    throw std::runtime_error("Cannot digest backup image");
+  }
+
+  peer::Writer marker;
+  marker.data = "QKBJ";
+  marker.Byte(1);
+  marker.Bytes(source.instance);
+  marker.Bytes(source.job);
+  marker.Bytes(image.view.group);
+  marker.Bytes(image.view.format);
+  marker.Position(image.view.snapshot.position);
+  marker.Long(bytes.size());
+  marker.data.append(reinterpret_cast<const char*>(digest.data()), digest.size());
+  if (marker.data.size() > kMaxMarker) throw std::length_error("Backup marker too large");
+  return std::move(marker.data);
+}
+
+void CheckSource(const Source& source, const peer::ImageView& view) {
+  if (view.group != source.group || view.format != source.format ||
+      view.snapshot.position.index < source.minimum_index) {
+    throw std::runtime_error("Backup does not cover the requested source and cut");
+  }
+}
+
+std::optional<std::string> ReadFile(const fs::path& directory, const char* name, size_t limit) {
+  struct stat info{};
+  if (lstat((directory / name).c_str(), &info) < 0) {
+    if (errno == ENOENT) return std::nullopt;
+    throw std::system_error(storage::SysError());
+  }
+  if (!S_ISREG(info.st_mode) || info.st_nlink != 1) {
+    throw std::runtime_error("Expected a private backup file");
+  }
+
+  std::optional<std::string> bytes;
+  Check(files::ReadProtoFile(directory, name, limit, bytes));
+  return bytes;
+}
+
+peer::Generation ReadCopy(const fs::path& directory, const Source& expected, std::string_view marker) {
+  auto bytes = ReadFile(directory, "image", peer::kImage);
+  if (!bytes) throw std::runtime_error("Missing backup image");
+
+  auto record = std::make_shared<const std::string>(std::move(*bytes));
+  peer::Generation image{record, peer::ReadImage(*record)};
+  CheckSource(expected, image.view);
+  if (marker != Marker(expected, image)) throw std::runtime_error("Backup marker does not match the image");
+  return image;
+}
+
+}  // namespace
+
+Copy::Copy(fs::path spool, Source source, Budget budget)
+    : spool_(std::move(spool)), source_(std::move(source)), lease_(Lease(spool_, source_, LOCK_EX)) {
+  if (fs::symlink_status(spool_ / source_.job).type() != fs::file_type::not_found) {
+    throw std::system_error(std::make_error_code(std::errc::file_exists));
+  }
+  Reserve(spool_, lease_.Get(), budget);
+}
+
+bool Copy::Pin(peer::Endpoint& voter) {
+  if (phase_ != Phase::kReserved) throw std::logic_error("Backup already selected");
+
+  auto lease = std::move(lease_);
+  phase_ = Phase::kFailed;
+  if (voter.config().group_id != source_.group) throw std::invalid_argument("Wrong backup group");
+  auto image = voter.PinSnapshot(source_.minimum_index);
+  if (!image) {
+    phase_ = Phase::kNotReady;
+    return false;
+  }
+
+  CheckSource(source_, image->view);
+  image_ = std::move(image);
+  lease_ = std::move(lease);
+  phase_ = Phase::kPinned;
+  return true;
+}
+
+void Copy::Step() {
+  const auto directory = spool_ / source_.job;
+  if (phase_ == Phase::kPinned) {
+    // Take both resources before I/O. A failed write releases the reader
+    // and the reservation even if the caller keeps this job for its status.
+    phase_ = Phase::kFailed;
+    auto lease = std::move(lease_);
+    auto image = std::exchange(image_, std::nullopt).value();
+    if (mkdirat(lease.Get(), source_.job.c_str(), 0700) < 0) throw std::system_error(storage::SysError());
+    Check(storage::SyncDirectory(lease.Get()));
+
+    ready_ = Marker(source_, image);
+    Check(files::WriteProtoFile(directory, "image", *image.record).error);
+    lease_ = std::move(lease);
+    phase_ = Phase::kCopied;
+    return;
+  }
+  if (phase_ != Phase::kCopied) throw std::logic_error("No private backup to publish");
+
+  // Read the private image back before making it discoverable. The
+  // voter and its original generation can already be gone.
+  phase_ = Phase::kFailed;
+  auto lease = std::move(lease_);
+  (void)ReadCopy(directory, source_, ready_);
+  Check(files::WriteProtoFile(directory, "ready", ready_).error);
+  phase_ = Phase::kReady;
+}
+
+std::optional<peer::Generation> OpenReady(const fs::path& spool, const Source& expected) {
+  const auto lease = Lease(spool, expected, LOCK_SH);
+  const auto directory = spool / expected.job;
+  storage::File job(openat(lease.Get(), expected.job.c_str(), kDirectory));
+  if (job.Get() < 0) {
+    if (errno == ENOENT) return std::nullopt;
+    throw std::system_error(storage::SysError());
+  }
+
+  const auto marker = ReadFile(directory, "ready", kMaxMarker);
+  if (!marker) return std::nullopt;
+  auto image = ReadCopy(directory, expected, *marker);
+
+  // The writer could have died between renaming ready and syncing the
+  // directory. Confirm both names before returning a durable local copy.
+  Check(storage::SyncDirectory(job.Get()));
+  Check(storage::SyncDirectory(lease.Get()));
+  return image;
+}
+
+}  // namespace quorumkit::backup
