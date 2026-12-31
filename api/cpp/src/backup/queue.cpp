@@ -37,6 +37,17 @@ void Validate(const Source& source) {
 
 storage::File Lease(const fs::path& path, const Source& source, int mode) {
   Validate(source);
+  return detail::LockPrivate(path, mode);
+}
+
+void Charge(uint64_t& available, uint64_t amount) {
+  if (available < amount) throw InsufficientSpace(amount, available);
+  available -= amount;
+}
+
+}  // namespace
+
+storage::File detail::LockPrivate(const fs::path& path, int mode) {
   storage::File directory(open(path.c_str(), kDirectory));
   if (directory.Get() < 0 || directory.Lock(mode | LOCK_NB) < 0) {
     throw std::system_error(storage::SysError());
@@ -45,17 +56,13 @@ storage::File Lease(const fs::path& path, const Source& source, int mode) {
   struct stat info{};
   if (fstat(directory.Get(), &info) < 0) throw std::system_error(storage::SysError());
   if (info.st_uid != geteuid() || (info.st_mode & 0077)) {
-    throw std::invalid_argument("Use a private backup queue");
+    throw std::invalid_argument("Use a private backup directory");
   }
   return directory;
 }
 
-void Charge(uint64_t& available, uint64_t amount) {
-  if (available < amount) throw InsufficientSpace(amount, available);
-  available -= amount;
-}
-
-void Reserve(const fs::path& spool, int directory, Budget budget, uint64_t bytes, uint64_t blocks) {
+void detail::ReserveSpace(const fs::path& spool, const storage::File& lease, Budget budget, uint64_t bytes,
+                          uint64_t blocks) {
   if (!budget.queue_bytes || !budget.reserve_bytes) {
     throw std::invalid_argument("Set the queue limit and volume reserve in bytes");
   }
@@ -75,7 +82,7 @@ void Reserve(const fs::path& spool, int directory, Budget budget, uint64_t bytes
   }
 
   struct statvfs volume{};
-  if (fstatvfs(directory, &volume) < 0) throw std::system_error(storage::SysError());
+  if (fstatvfs(lease.Get(), &volume) < 0) throw std::system_error(storage::SysError());
   if (!volume.f_frsize || volume.f_frsize > 1024 * 1024) {
     throw std::runtime_error("Unknown backup queue block size");
   }
@@ -94,6 +101,8 @@ void Reserve(const fs::path& spool, int directory, Budget budget, uint64_t bytes
   Charge(free, budget.reserve_bytes);
   Charge(free, maximum);
 }
+
+namespace {
 
 // This local marker catches damage to a detached job. A remote receipt
 // needs its own authentication and an independent operator inventory.
@@ -121,7 +130,9 @@ void CheckSource(const Source& source, const peer::ImageView& view) {
   }
 }
 
-std::optional<std::string> ReadFile(const fs::path& directory, const char* name, size_t limit) {
+}  // namespace
+
+std::optional<std::string> detail::ReadPrivate(const fs::path& directory, const char* name, size_t limit) {
   struct stat info{};
   if (lstat((directory / name).c_str(), &info) < 0) {
     if (errno == ENOENT) return std::nullopt;
@@ -135,6 +146,8 @@ std::optional<std::string> ReadFile(const fs::path& directory, const char* name,
   Check(files::ReadProtoFile(directory, name, limit, bytes));
   return bytes;
 }
+
+namespace {
 
 peer::Generation ReadCopy(std::string bytes, const Source& expected, std::string_view marker) {
   auto record = std::make_shared<const std::string>(std::move(bytes));
@@ -154,7 +167,7 @@ storage::File detail::ReserveRecord(const fs::path& spool, const Source& source,
 
   // Two length prefixes, two rounded files, job and parent directories.
   if (maximum > UINT64_MAX - kMaxMarker - 8) throw std::length_error("Backup record too large");
-  Reserve(spool, lease.Get(), budget, maximum + kMaxMarker + 8, 4);
+  ReserveSpace(spool, lease, budget, maximum + kMaxMarker + 8, 4);
   return lease;
 }
 
@@ -196,14 +209,14 @@ detail::OpenStream detail::ReadStream(const storage::File& lease, const Source& 
 detail::OpenStream detail::ReadyStream(const fs::path& spool, const Source& source) {
   const auto lease = Lease(spool, source, LOCK_SH);
   auto stream = ReadStream(lease, source);
-  auto marker = ReadFile(spool / source.job, "ready", kMaxMarker);
+  auto marker = ReadPrivate(spool / source.job, "ready", kMaxMarker);
   if (!marker) throw std::runtime_error("Missing archive stream marker");
   stream.marker = std::move(*marker);
   return stream;
 }
 
 std::string detail::ReadRecord(const fs::path& directory, size_t maximum) {
-  auto bytes = ReadFile(directory, "image", maximum);
+  auto bytes = ReadPrivate(directory, "image", maximum);
   if (!bytes) throw std::runtime_error("Missing backup image");
   return std::move(*bytes);
 }
@@ -224,7 +237,7 @@ storage::File ReserveParts(const fs::path& spool, const Source& source, Budget b
   // The private tree has five levels: outbox, version, instance, job,
   // parts. Allow for a temporary file and growth of the spool directory.
   if (objects > UINT64_MAX - 7) throw std::length_error("Too many backup objects");
-  Reserve(spool, lease.Get(), budget, bytes, objects + 7);
+  detail::ReserveSpace(spool, lease, budget, bytes, objects + 7);
   return lease;
 }
 
@@ -283,7 +296,7 @@ std::optional<detail::Detached> detail::OpenRecord(const fs::path& spool, const 
     throw std::system_error(storage::SysError());
   }
 
-  auto marker = ReadFile(directory, "ready", kMaxMarker);
+  auto marker = ReadPrivate(directory, "ready", kMaxMarker);
   if (!marker) return std::nullopt;
   auto record = ReadRecord(directory, maximum);
 

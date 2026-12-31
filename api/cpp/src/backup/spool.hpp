@@ -6,6 +6,13 @@
 
 namespace quorumkit::backup::detail {
 
+// Use one owner across each space check and its writes. The operator
+// provisions the private directory and keeps its path stable.
+storage::File LockPrivate(const std::filesystem::path& root, int mode);
+void ReserveSpace(const std::filesystem::path& root, const storage::File& lease, Budget budget, uint64_t bytes,
+                  uint64_t blocks);
+std::optional<std::string> ReadPrivate(const std::filesystem::path& directory, const char* name, size_t limit);
+
 // Hold this lease across the pin, private write, read-back and ready marker.
 storage::File ReserveRecord(const std::filesystem::path& spool, const Source& source, Budget budget, size_t maximum);
 void WriteRecord(const std::filesystem::path& spool, const Source& source, const storage::File& lease,
