@@ -30,8 +30,12 @@ private def race : Option Bool := do
   -- A second close for Bob's old pin must leave a later read alone.
   let (another, _) ← idle.pin source archive .consumer
   guard (!((another.release bob).canErase target next archive []))
-  let reopened := { file with incarnation := 10 }
-  let (active, _) ← reopened.pin source archive .consumer
+  -- The old process exits with a repair still open. Reuse the disk
+  -- and Bob's serial number. His delayed close belongs to process 9.
+  let reopened := both.restart
+  let (active, current) ← reopened.pin source archive .consumer
+  guard (current.serial = bob.serial ∧ current.incarnation = 10)
+  guard (active.release bob = active)
   return !((active.release bob).canErase target next archive [])
 
 #guard race == some true
@@ -41,6 +45,12 @@ private def race : Option Bool := do
 #guard !(({ file with image.copy := 4 } : File UInt8).canErase target next archive [])
 #guard !(file.canErase { target with segment.generation := 2 } next archive [])
 #guard !(file.canErase target next ({ archive with revision := 1 } : Archive source UInt8) [])
+
+-- Two empty segments can have the same start. Only the segment number
+-- shows which one the metadata service expired.
+private def empty : Archive source UInt8 := { records := [] }
+#guard !(file.canErase target source empty [])
+#guard file.canErase target (source.successor 0 2 [2, 3, 4]) empty []
 
 -- A live segment can lose a retired copy only with evidence from each
 -- remaining replica at the new revision. Lose one report and try again.

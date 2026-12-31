@@ -26,6 +26,46 @@ theorem pinned (step : file.pin first archive purpose = some (after, token)) :
   rw [(fetched read.symm).2] at read
   exact ⟨origin, live, read.symm, List.mem_cons_self, rfl, rfl⟩
 
+/-- Include delayed and repeated closes. Only a process restart can
+reset the serial number on this disk. -/
+inductive Session : File Value → Prop where
+  | start {file : File Value} (empty : file.pins = []) : Session file
+  | openFile {file next : File Value} {token : Pin} {first segment : Segment}
+      {archive : Archive segment Value} {purpose : Use} (prior : Session file)
+      (step : file.pin first archive purpose = some (next, token)) : Session next
+  | close {file : File Value} (prior : Session file) (token : Pin) : Session (file.release token)
+  | restart {file : File Value} (prior : Session file) : Session file.restart
+
+/-- Each new token has a larger serial than every open handle. A restart
+removes all old handles before the serial can return to zero. -/
+theorem Session.current (session : Session file) :
+    file.pins.Nodup ∧ ∀ p ∈ file.pins, p.incarnation = file.incarnation ∧ p.serial < file.next := by
+  induction session with
+  | start empty => simp [empty]
+  | restart => simp [File.restart]
+  | @openFile before next pin _ _ _ _ _ step prior =>
+    simp [File.pin, guard, Option.bind_eq_some_iff] at step
+    obtain ⟨_, _, rfl, rfl⟩ := step
+    refine ⟨List.nodup_cons.mpr ⟨?_, prior.1⟩, ?_⟩
+    · -- A reused token would have to precede its own serial number.
+      intro reused
+      exact Nat.lt_irrefl _ (prior.2 _ reused).2
+    · intro p present
+      rcases List.mem_cons.mp present with rfl | earlier
+      · exact ⟨rfl, Nat.lt_succ_self _⟩
+      · obtain ⟨same, less⟩ := prior.2 _ earlier
+        exact ⟨same, Nat.lt_succ_of_lt less⟩
+  | close _ token prior =>
+    exact ⟨prior.1.erase token, fun p held => prior.2 p (List.mem_of_mem_erase held)⟩
+
+/-- A late close cannot release a new handle at the same serial number. -/
+theorem Session.stale_close (session : Session file) (old : token.incarnation < file.incarnation) :
+    file.release token = file := by
+  have absent : token ∉ file.pins := by
+    intro held
+    exact (Nat.ne_of_lt old) (session.current.2 token held).1
+  simp [File.release, List.erase_of_not_mem absent]
+
 /-- Other clients can open or close the same copy while this token is
 live. A delayed close for an older serial number also belongs here. -/
 inductive Holding (token : Pin) : File Value → Prop where

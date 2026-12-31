@@ -62,6 +62,12 @@ def pin [DecidableEq Value] (file : File Value) (first : Segment) (archive : Arc
 def release (file : File Value) (pin : Pin) : File Value :=
   { file with pins := file.pins.erase pin }
 
+/-- Reopen the same disk after the old process and all its file handles
+are gone. The host must advance the incarnation without reuse. The first
+open in the new process can now use serial number zero again. -/
+def restart (file : File Value) : File Value :=
+  { file with incarnation := file.incarnation + 1, next := 0, pins := [] }
+
 /-- A live segment needs evidence that the remaining copies cover the
 replication policy. An expired segment needs the committed start beyond
 its complete seal. Check the segment number too, since a seal can be empty. -/
