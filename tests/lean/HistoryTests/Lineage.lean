@@ -33,7 +33,7 @@ private def run : Bool := Id.run do
 
   let alice := merged.past.path 14
   let bob := merged.past.path 1
-  let requests : List (Charge Nat) := [⟨41, 14, ⟨7, 0, 0⟩⟩, ⟨42, 1, ⟨7, 0, 1⟩⟩]
+  let requests : List (AppendRecord Nat) := [⟨41, 14, ⟨7, 0, 0⟩⟩, ⟨42, 1, ⟨7, 0, 1⟩⟩]
 
   return checkPath (some (parent.finish.path 14)) (some (left.past.path 14)) == some true &&
     checkPath (some (parent.finish.path 1)) (some (right.past.path 1)) == some true &&
@@ -42,7 +42,7 @@ private def run : Bool := Id.run do
     checkPosition alice 7 0 && checkPosition bob 7 1 &&
     checkPosition alice 8 0 && checkPosition bob 9 0 &&
     !checkPosition alice 9 0 && !checkPosition bob 8 0 &&
-    retry requests (some 42) 1 == .receipt ⟨7, 0, 1⟩
+    retry requests (some 42) 1 == .committed ⟨7, 0, 1⟩
 
 #guard run
 

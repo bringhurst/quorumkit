@@ -54,10 +54,10 @@ example : openStream 1 false [source.id] ⟨43, 7⟩ = .error .missing := by rfl
 example : openStream 2 true [source.id] source.id = .error .duplicate := by rfl
 
 -- A reconnect with the same number and different bytes is a conflict.
-private def fee : Charge Nat := ⟨42, 15, ⟨1, 3, 1⟩⟩
+private def fee : AppendRecord Nat := ⟨42, 15, ⟨1, 3, 1⟩⟩
 #guard retry [fee] none 15 == .unknown
 #guard retry [fee] (some 42) 12 == .conflict
-#guard retry [fee] (some 42) 15 == .receipt fee.position
+#guard retry [fee] (some 42) 15 == .committed fee.position
 #guard (record [fee] { fee with position.segment := 4 }).isNone
 #guard (record [fee] { fee with request := 43 }).isNone
 

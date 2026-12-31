@@ -15,15 +15,15 @@ open QuorumKit.SegmentedLog.Stream
 
 private def reconnect : IO Unit := do
   let segment : Segment := ⟨1, 7, 2, 24, 1, [1, 2, 3]⟩
-  let charge : Charge String := ⟨42, "Steve", segment.address 0⟩
+  let charge : AppendRecord String := ⟨42, "Steve", segment.address 0⟩
   let some snapshot := record [] charge | throw (IO.userError "record")
 
-  let intent := (Entry.active : Entry (Charge String)).apply segment segment .stop
+  let intent := (Entry.active : Entry (AppendRecord String)).apply segment segment .stop
   let reports := segment.copies.map fun copy => Report.mk segment copy [charge]
   let decision := intent.apply segment segment (.publish reports)
   let some records := decision.readSeal snapshot | throw (IO.userError "seal")
 
-  let .receipt original := retry records (some 42) "Steve" | throw (IO.userError "retry")
+  let .committed original := retry records (some 42) "Steve" | throw (IO.userError "retry")
   let .unknown := retry records none "Steve" | throw (IO.userError "missing ID")
   IO.println s!"request 42: segment {original.segment}, offset {original.offset}, charges {records.length}"
   IO.println "new connection without a request ID: unknown"

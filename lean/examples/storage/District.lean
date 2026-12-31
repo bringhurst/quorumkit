@@ -7,7 +7,7 @@ import QuorumKit.Sharding.Lineage
 import QuorumKit.Sharding.Transfer
 
 /-!
-# Where can Bob read his receipt after the district moves?
+# Where can Bob find his payment after the district moves?
 
 Run one district with three metadata services. The default model
 sequences updates in memory. The native and Java hosts append the same
@@ -79,7 +79,7 @@ private def requireSome (value : Option α) (reason : String) : IO α := do
   return result
 
 -- Log IDs are unique across districts. Each range here has one segment.
-abbrev Fee := Charge (Nat × String)
+abbrev Fee := AppendRecord (Nat × String)
 
 private def encode (charge : Fee) : String :=
   s!"{charge.request} {charge.value.1} {charge.value.2} {charge.position.lineage} {charge.position.offset}"
@@ -444,7 +444,7 @@ private def run (tape : Tape) : IO Unit := do
   let (_, transferred) ← tape.request "read" eastGate.row.group
   -- Find the original position before allocating a slot on the new log.
   let requests ← restore transferred
-  let .receipt result := retry requests (some 42) (1, "Shirley") | throw (IO.userError "retry")
+  let .committed result := retry requests (some 42) (1, "Shirley") | throw (IO.userError "retry")
   let charge ← requireSome (requests.find? (·.position == result)) "charge"
   tape.note s!"reply {encode charge}" true
   let spare ← repair tape entry both.saved staged.flush.saved slot
