@@ -6,6 +6,8 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "record.hpp"
+
 namespace quorumkit::backup {
 namespace {
 
@@ -126,7 +128,7 @@ std::string Part(Destination& store, const Plan& plan, const Digest& digest, uin
 // Once the manifest exists, every protected byte is fixed. If a part
 // has gone missing, a new nonce would give the same key different bytes.
 // Verify the original set or stop. A complete retry needs no new space.
-bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, const std::string& record, Protection protection,
+bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, std::string_view record, Protection protection,
                  Deadline deadline) {
   std::unique_ptr<Destination> outbox;
   try {
@@ -137,8 +139,9 @@ bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, const std::st
     throw;
   }
 
-  const auto checked = Verify(plan, protection, *outbox, deadline);
-  if (*checked.record != record) throw std::runtime_error("Prepared image changed");
+  if (detail::VerifyRecord(plan, protection, *outbox, deadline) != record) {
+    throw std::runtime_error("Prepared image changed");
+  }
   return true;
 }
 
@@ -151,11 +154,19 @@ Plan Prepare(const fs::path& spool, const Source& source, Budget budget, uint64_
   if (!image) throw std::runtime_error("Backup job is not ready");
   Plan plan{
       source, std::string(protection.reference), captured_ms, image->view.snapshot.position, image->record->size(), {}};
+  return detail::PrepareRecord(spool, std::move(plan), *image->record, budget, protection, deadline);
+}
+
+Plan detail::PrepareRecord(const fs::path& spool, Plan plan, std::string_view record, Budget budget,
+                           Protection protection, Deadline deadline) {
+  deadline.Check();
+  if (record.size() != plan.image_bytes) throw std::invalid_argument("Wrong archive record length");
+  const auto& source = plan.source;
   auto manifest = Header(plan, protection);
   const auto count = Count(plan);
   const auto objects = count + 1;
   const auto metadata = manifest.size() + objects * Digest{}.size();
-  if (RecoverPlan(spool, plan, metadata + kOverhead, *image->record, protection, deadline)) {
+  if (RecoverPlan(spool, plan, metadata + kOverhead, record, protection, deadline)) {
     return plan;
   }
 
@@ -165,8 +176,7 @@ Plan Prepare(const fs::path& spool, const Source& source, Budget budget, uint64_
   if (auto ec = storage::SyncDirectory(lease.Get())) throw std::system_error(ec);
 
   auto outbox = Directory(spool / ".outbox");
-  Append(manifest, Hash(*image->record));
-  const std::string_view record = *image->record;
+  Append(manifest, Hash(record));
   for (uint32_t part = 0; part < count; ++part) {
     const auto range = record.substr(part * kPartBytes, Size(plan, part));
     const auto object = PrepareObject(*outbox, Object(source, part), protection, range, deadline);
@@ -239,7 +249,7 @@ void Upload(const fs::path& spool, const Plan& plan, Protection protection, Targ
   }
 }
 
-peer::Generation Verify(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
+std::string detail::VerifyRecord(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
   const auto manifest = Load(destination, plan, protection, deadline);
   std::string bytes;
   bytes.reserve(plan.image_bytes);
@@ -251,7 +261,12 @@ peer::Generation Verify(const Plan& plan, Protection protection, Destination& de
     throw std::runtime_error("Wrong archive image");
   }
 
-  auto record = std::make_shared<const std::string>(std::move(bytes));
+  deadline.Check();
+  return bytes;
+}
+
+peer::Generation Verify(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
+  auto record = std::make_shared<const std::string>(detail::VerifyRecord(plan, protection, destination, deadline));
   auto image = peer::ReadImage(*record);
   if (image.group != plan.source.group || image.format != plan.source.format ||
       image.snapshot.position.term != plan.cut.term || image.snapshot.position.index != plan.cut.index) {
