@@ -96,15 +96,48 @@ void Seed::Enter(Step expected) {
   claim_.Check();
 }
 
-std::string Seed::Mark(std::string_view phase, raft::LogPosition position) const {
+namespace {
+
+std::string Marker(std::string_view phase, const Ticket& ticket, const Digest& source, raft::LogPosition old,
+                   raft::LogPosition position) {
   peer::Writer out;
   out.data = "QKSI\x01";
   out.Bytes(phase);
-  detail::WriteDigest(out, claim_.Authority().decision);
-  detail::WriteDigest(out, source_digest_);
-  out.Position(source_.view.snapshot.position);
+  detail::WriteDigest(out, ticket.decision);
+  detail::WriteDigest(out, source);
+  out.Position(old);
   out.Position(position);
   return std::move(out.data);
+}
+
+}  // namespace
+
+std::string Seed::Mark(std::string_view phase, raft::LogPosition position) const {
+  return Marker(phase, claim_.Authority(), source_digest_, source_.view.snapshot.position, position);
+}
+
+Seed::Publication Seed::Published(const Claim& owner) {
+  const auto source = owner.Verified();
+  const auto& root = owner.Root();
+  const auto done = Read(root, kDone);
+  if (!done || done->size() < 16 || Directory(root / kStage) || !Directory(root / kSeed)) {
+    throw std::runtime_error("Missing published seed");
+  }
+
+  // The two final records must agree on the new position. Rebuild each
+  // complete record from the decision and the checked source bytes.
+  const auto cut = peer::Reader(std::string_view(*done).substr(done->size() - 16)).Position();
+  const auto old = source.view.snapshot.position;
+  const auto digest = Hash(*source.record);
+  const auto expected = [&](const char* phase, raft::LogPosition position = {}) {
+    return Marker(phase, owner.Authority(), digest, old, position);
+  };
+  if (!cut.term || !cut.index || Read(root, kIntent) != expected(kIntent) ||
+      Read(root, kStarted) != expected(kStarted) || Read(root, kReady) != expected(kReady, cut) ||
+      *done != expected(kDone, cut)) {
+    throw std::runtime_error("Inconsistent seed publication");
+  }
+  return {{source.view.group, old, owner.Decision().group, cut}, Hash(source.view.state)};
 }
 
 void Seed::Begin(Mode mode) {

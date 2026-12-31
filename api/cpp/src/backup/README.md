@@ -304,6 +304,48 @@ Keep stock braft on its [own bootstrap procedure](../../../../compat/braft/docs/
    through both learner promotions, failover and external reconciliation.
    This drill ends before the first promotion.
 
+## What if Alice lost the reply to the first promotion?
+
+`Controller` records the intent before the call. A restart with that
+intent still pending permits a fresh read. Never repeat the promotion
+on the strength of a missing reply.
+
+Give the controller its own private directory outside the seed and the
+archive. Keep it available during handoff. Use the operator's original
+ticket to resume. The `controller` marker in the workspace assigns one
+journal to this decision. If the first save stops between that marker and
+the `recovery` file, keep both directories for inspection.
+
+For each action, call `Begin` with a fresh applied membership read and
+one application check per required voter. Pass that exact membership
+view to the guarded change. After the action, call `Finish` with a new
+reading and the durable host evidence. A successful result records the
+actual receipt when one exists. After a lost reply, a stable new roster
+can confirm progress while the final entry's position stays unknown.
+
+* `kWait` means a learner, joint change or application needs more time.
+* `kInspect` leaves the intent pending. An old stable list, an unexpected
+  voter, a stale reading or a different book needs investigation.
+* `kConfirmed` moves to the next action. Reopen after any storage error
+  to check which record reached disk. Each `QKRC` version 1 record
+  contains the decision, ordered intents and their available evidence.
+
+The controller checks the order of both starts and promotions, the
+handoff to B and C, A's return, reconciliation and release. The host
+owns the guarded calls and the client gate. It authenticates each voter,
+checks the disk identity, gets fresh quorum reads and records the
+external actions. Keep the gate closed on any error. Require the same
+decision and `Released()` before exposing the new group after restart.
+
+Run `raft_recovery_steps` with the seed build. It uses synthetic readings
+to lose the first reply and check the second one. `raft_controller_power`
+fails each of 16 saves before rename, after rename and at directory sync.
+The installed `test_recovery` cases separately rotate the five hosts
+through the seed and both learner roles. Python reopens A for the guarded
+changes and B and C for the next election. The archive is already offline.
+The disposable group records another fee, retries payment 41 and reopens
+all three books at 10.
+
 ## How many jobs can a slow site accumulate?
 
 Use one `Schedule` per enrolled group and destination. Leave the interval
