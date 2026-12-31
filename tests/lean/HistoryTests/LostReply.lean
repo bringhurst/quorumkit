@@ -19,7 +19,7 @@ private def second := first.successor 2 2 [2, 3, 4]
 private def save (peer : Nat) : Option (Disk first peer UInt8) := do
   let disk : Disk first peer UInt8 := {}
   let one ← disk.stage 1 ⟨first, 0, 41⟩
-  let two ← one.flush.stage 1 ⟨first, 1, 42⟩
+  let two ← one.stage 1 ⟨first, 1, 42⟩
   return two.flush
 
 private def restart : Option (List (Page UInt8)) := do

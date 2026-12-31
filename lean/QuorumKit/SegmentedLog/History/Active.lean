@@ -100,24 +100,36 @@ theorem advances (writerState : Writer segment Value) (ack : Ack) :
 /-- The writer's sequence fixes what each authenticated frame can carry.
 Staging exactly the next index extends the prefix by that entry. -/
 theorem stage_prefix {issued : List Value} {next : Disk segment peer Value} {frame : Frame Value} {sender : Nat}
-    (before : disk.saved <+: issued) (sent : issued[frame.index]? = some frame.record)
+    (before : disk.flush.saved <+: issued) (sent : issued[frame.index]? = some frame.record)
     (step : disk.stage sender frame = some next) :
     next.saved = disk.saved ∧ next.fenced = false ∧ next.flush.saved <+: issued := by
   unfold Disk.stage at step
   split at step <;> simp only [Option.some.injEq, reduceCtorEq] at step
   · rename_i checked
-    obtain ⟨_, _, _, _, openDisk, _, index⟩ := checked
+    obtain ⟨_, _, _, _, openDisk, index⟩ := checked
     subst next
     refine ⟨rfl, openDisk, ?_⟩
 
-    -- The first entry after the old prefix is the one on the wire.
+    -- Include queued frames in the prefix. The next one on the wire
+    -- must follow the entire queue, even after a partial flush.
+    have endIndex : frame.index = disk.flush.saved.length := by simpa [Disk.flush] using index
     obtain ⟨tail, rfl⟩ := before
-    rw [index, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at sent
+    rw [endIndex, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at sent
     cases tail with
     | nil => contradiction
     | cons first rest =>
       have same : first = frame.record := Option.some.inj sent
       exact ⟨rest, by simp [Disk.flush, same]⟩
+
+/-- A batch moves the boundary between saved and queued records. A crash
+immediately after the batch loses just the remaining suffix. -/
+theorem flush_batch (disk : Disk segment peer Value) (count : Nat) :
+    (disk.flushBatch count).flush = disk.flush ∧
+    (disk.flushBatch count).recover.saved = disk.flush.saved.take (disk.saved.length + count) := by
+  -- Taking the first `count` and dropping the same number reconstructs
+  -- the queue. The old saved length accounts for the rest of the prefix.
+  simp [Disk.flushBatch, Disk.flush, Disk.recover, List.take_append]
+  exact (List.take_of_length_le (Nat.le_add_right _ _)).symm
 
 /-- Compare all published lengths against the one writer's sequence. -/
 theorem agreement (issued : List Value) (counts : List Nat) :

@@ -52,6 +52,13 @@ writer how many receipts it can issue. Sending A's ACK twice cannot
 raise C's count. `committed_iff` in the [active log proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Active.lean)
 checks all the copies, including the writer's.
 
+A replica can queue several records before a sync. Suppose the queue
+holds 6, 7 and 8. Flush the first two, send the cumulative ACK and crash.
+The replica must recover through 7. It can ask for 8 again. Run
+`lake build HistoryTests.Active HistoryTests.Seal` to check the queue
+and the delayed ACK. `Run.committed` in the [seal proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Seal.lean)
+shows why each replica still has the committed prefix after restart.
+
 The metadata group commits its intent to close. Each responding disk
 locks out appends, drains its queue and saves a fence that survives a
 restart. Only then can it [report the length](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Seal.lean).

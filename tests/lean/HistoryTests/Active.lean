@@ -25,7 +25,7 @@ example : (before.hear ⟨segment, 3, 7⟩).committed = 7 := by decide
 
 private def disk : Disk segment 3 Nat := { saved := List.range 6 }
 private def frame : Frame Nat := ⟨segment, 6, 6⟩
-private def staged : Disk segment 3 Nat := { disk with pending := some 6 }
+private def staged : Disk segment 3 Nat := { disk with pending := [6] }
 
 example : (before.append 2 7).isNone := by decide
 example : (before.append 1 7).map Prod.snd = some ⟨segment, 7, 7⟩ := by decide
@@ -38,5 +38,18 @@ example : staged.flush.stage 1 frame = none := by decide
 example : staged.recover = disk := by decide
 example : (before.hear staged.ack).committed = 6 := by decide
 example : (before.hear staged.flush.recover.ack).committed = 7 := by decide
+
+-- Queue three frames and let the first two reach disk together. The ACK
+-- names the next missing index even if the third write is in flight.
+private def batch : Disk segment 3 Nat := { disk with pending := [6, 7, 8] }
+private def partialSave := batch.flushBatch 2
+
+example : (staged.stage 1 ⟨segment, 7, 7⟩).bind (·.stage 1 ⟨segment, 8, 8⟩) = some batch := by decide
+example : batch.stage 1 ⟨segment, 10, 10⟩ = none := by decide
+example : partialSave.ack.count = 8 ∧ partialSave.pending = [8] := by decide
+example : partialSave.recover.saved = List.range 8 := by decide
+example : partialSave.stage 1 ⟨segment, 8, 8⟩ = none := by decide
+example : partialSave.recover.stage 1 ⟨segment, 8, 8⟩ = some partialSave := by decide
+example : partialSave.flush.saved = List.range 9 := by decide
 
 end HistoryTests.Active

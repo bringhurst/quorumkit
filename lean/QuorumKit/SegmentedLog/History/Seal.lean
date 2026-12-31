@@ -28,6 +28,8 @@ inductive Run (issued : List Value) : Disk segment peer Value → List Ack → L
       Run issued next sentAcks sentReports
   | flush {disk sentAcks sentReports} (before : Run issued disk sentAcks sentReports) :
       Run issued disk.flush sentAcks sentReports
+  | batch {disk sentAcks sentReports} (before : Run issued disk sentAcks sentReports) (count : Nat) :
+      Run issued (disk.flushBatch count) sentAcks sentReports
   | restart {disk sentAcks sentReports} (before : Run issued disk sentAcks sentReports) :
       Run issued disk.recover sentAcks sentReports
   | ack {disk sentAcks sentReports} (before : Run issued disk sentAcks sentReports) :
@@ -40,7 +42,7 @@ private structure Sound (issued : List Value) (disk : Disk segment peer Value) (
   saved : disk.saved <+: issued
   staged : disk.flush.saved <+: issued
   ack : ∀ ack ∈ acks, ack.count ≤ disk.saved.length
-  report : ∀ report ∈ reports, disk.fenced ∧ disk.pending = none ∧ report.records = disk.saved
+  report : ∀ report ∈ reports, disk.fenced ∧ disk.pending = [] ∧ report.records = disk.saved
 
 private theorem Sound.flush (safe : Sound issued disk acks reports) :
     Sound issued disk.flush acks reports := by
@@ -55,7 +57,7 @@ private theorem Run.sound (run : Run issued disk acks reports) : Sound issued di
   induction run with
   | start => constructor <;> simp [Disk.flush]
   | stage _ sent applied prior =>
-    obtain ⟨same, _, next⟩ := stage_prefix prior.saved sent applied
+    obtain ⟨same, _, next⟩ := stage_prefix prior.staged sent applied
     refine ⟨same.symm ▸ prior.saved, next, ?_, ?_⟩
     · rw [same]
       exact prior.ack
@@ -65,6 +67,19 @@ private theorem Run.sound (run : Run issued disk acks reports) : Sound issued di
     have closed := (prior.report report reportSent).1
     simp [Disk.stage, closed] at applied
   | flush _ prior => exact prior.flush
+  | batch _ count prior =>
+    -- A partial flush extends every earlier ACK. A disk that already
+    -- reported its fence has no queued records left to publish.
+    obtain ⟨drained, saved⟩ := flush_batch _ count
+    refine ⟨?_, drained.symm ▸ prior.staged, ?_, ?_⟩
+    · simp only [Disk.recover] at saved
+      rw [saved]
+      exact (List.take_prefix _ _).trans prior.staged
+    · intro ack sent
+      exact Nat.le_trans (prior.ack ack sent) (by simp [Disk.flushBatch])
+    · intro report sent
+      obtain ⟨closed, empty, same⟩ := prior.report report sent
+      simp [Disk.flushBatch, closed, empty, same]
   | restart _ prior =>
     refine ⟨prior.saved, by simpa [Disk.recover, Disk.flush] using prior.saved, prior.ack, ?_⟩
     intro report reportSent
@@ -87,6 +102,23 @@ private theorem Run.sound (run : Run issued disk acks reports) : Sound issued di
     rcases List.mem_cons.mp reportSent with rfl | older
     · rfl
     · exact (drained.report report older).2.2
+
+/-- Every member of the active replica set still has the acknowledged
+prefix after recovery. Later batches can only extend that prefix. -/
+theorem Run.committed {writer : Writer segment Value} {sent : Nat → List Ack}
+    (run : Run writer.issued disk (sent peer) reports) (valid : segment.valid) (member : peer ∈ segment.copies)
+    (heard : Backed writer fun ack => ack ∈ sent ack.sender) :
+    writer.issued.take writer.committed <+: disk.recover.saved := by
+  -- The minimum includes this peer. Trace its count back to an ACK from
+  -- this disk. A count of zero needs no witness on the network.
+  have count := ((committed_iff (writerState := writer) valid _).mp (Nat.le_refl _)).2 peer member
+  have safe := run.sound
+  apply List.prefix_of_prefix_length_le (List.take_prefix _ _) safe.saved
+  apply Nat.le_trans (List.length_take_le _ _)
+  apply Nat.le_trans count
+  rcases heard peer with zero | ack
+  · simp [zero]
+  · exact safe.ack _ ack
 
 /-- The two sends may occur in either order, across any number of crashes. -/
 theorem Run.fence (run : Run issued disk acks reports) {report : Report Value} (sent : report ∈ reports) :

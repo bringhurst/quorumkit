@@ -54,7 +54,8 @@ private def view (twoCopies : Bool) (run : RunState) : String :=
   -- With the weaker rule, the writer can promise a record C has never seen.
   let promised := if twoCopies then min (count 1) (count 2) else run.writer.committed
   let disks := s!"{image run.first.saved} {image run.second.saved} {image run.third.saved}"
-  let queue := s!"{run.third.pending.getD 0} {run.third.fenced.toNat}"
+  -- Only frame 42 can wait in C's queue in this search.
+  let queue := s!"{run.third.pending.head?.getD 0} {run.third.fenced.toNat}"
   let heard := s!"{count 1} {count 2} {count 3} {promised}"
   let report := (run.reports.head?.map fun report => image report.records).getD "0"
 
