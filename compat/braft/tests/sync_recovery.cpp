@@ -1,7 +1,9 @@
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
@@ -263,6 +265,26 @@ void FiveSegments(const std::filesystem::path& directory) {
   }
 }
 
+compat::detail::LogInventory Inventory(const std::filesystem::path& directory, uint64_t cut) {
+  std::vector<compat::detail::File> locks;
+  assert(!compat::detail::LockDirectory(directory, locks));
+  compat::detail::LogInventory result;
+  assert(!compat::detail::InspectSegments(directory, locks.front().Get(), compat::SegmentLog::Options{}.max_entry_bytes,
+                                          cut, result));
+
+  // Check the allocated blocks against the directory entries still on
+  // disk. The marker and the operator's notes are outside this count.
+  uint64_t allocated = 0;
+  for (const auto& file : std::filesystem::directory_iterator(directory)) {
+    if (file.path().filename() == "log_meta" || file.path().filename() == "notes") continue;
+    struct stat info{};
+    assert(stat(file.path().c_str(), &info) == 0);
+    allocated += static_cast<uint64_t>(info.st_blocks) * 512;
+  }
+  assert(result.allocated_bytes == allocated);
+  return result;
+}
+
 // A crash after replacing log_meta can leave any of the old files.
 // Inspection must preserve the directory. Recovery owns the cleanup.
 void InterruptedPrefix(unsigned survivors) {
@@ -286,6 +308,12 @@ void InterruptedPrefix(unsigned survivors) {
     assert(last == 5);
   }
 
+  const auto before = Inventory(directory, 4);
+  const auto count = static_cast<uint64_t>(std::popcount(survivors));
+  assert(before.first == 4 && before.last == 5 && before.first_term == 4 && before.last_term == 5);
+  assert(before.cut_term == 4 && before.obsolete_files == count && before.obsolete_bytes == 25 * count);
+  assert(before.live_bytes == 50 && !before.overlap_bytes && !before.tail_bytes);
+
   // The directory sync makes a rename from the previous process
   // durable. A failed sync leaves the old prefix available.
   assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
@@ -308,6 +336,8 @@ void InterruptedPrefix(unsigned survivors) {
     }
     assert(std::filesystem::exists(directory / "notes"));
     log.reset();
+    const auto after = Inventory(directory, 3);
+    assert(!after.cut_term && after.live_bytes == 50 && !after.obsolete_files && !after.obsolete_bytes);
   }
 
   auto log = compat::SegmentLog::Open(directory, options, ec);
@@ -317,6 +347,9 @@ void InterruptedPrefix(unsigned survivors) {
   assert(log && !ec && log->FirstIndex() == 6 && log->LastIndex() == 5);
   assert(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}) == 2);
   log.reset();
+  const auto empty = Inventory(directory, 5);
+  assert(empty.first == 6 && empty.last == 5 && !empty.first_term && !empty.last_term && !empty.cut_term);
+  assert(!empty.live_bytes && !empty.allocated_bytes && !empty.obsolete_files);
   std::filesystem::remove_all(directory);
 }
 
@@ -449,6 +482,13 @@ void KeepOverlappingPrefix() {
   const auto overlap = directory / compat::detail::ClosedSegmentName(1, 2);
   const auto bytes = std::filesystem::file_size(overlap);
   assert(!compat::SaveFirstLogIndex(directory, 2));
+  const auto open = directory / compat::detail::OpenSegmentName(3);
+  std::ofstream(open, std::ios::app) << "torn";
+  const auto report = Inventory(directory, 3);
+  assert(report.first == 2 && report.last == 3 && report.cut_term == 3);
+  assert(report.overlap_bytes == 27 && report.live_bytes == 56 && report.tail_bytes == 4);
+  assert(!report.obsolete_files && std::filesystem::file_size(open) == 33);
+
   log = compat::SegmentLog::Open(directory, options, ec);
   assert(log && !ec && !log->Term(1) && log->Term(2) == 2 && log->Term(3) == 3);
   assert(std::filesystem::file_size(overlap) == bytes);
@@ -457,6 +497,8 @@ void KeepOverlappingPrefix() {
   // This time the cut covers the open file as well. A sync failure
   // leaves both files in place until the marker survives a restart.
   assert(!compat::SaveFirstLogIndex(directory, 4));
+  const auto stale = Inventory(directory, 3);
+  assert(stale.obsolete_files == 2 && stale.obsolete_bytes == 83 && !stale.live_bytes && !stale.tail_bytes);
   const auto tail = directory / compat::detail::OpenSegmentName(3);
   assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
   assert(!compat::SegmentLog::Open(directory, options, ec) && ec == std::errc::io_error);

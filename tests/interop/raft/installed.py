@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,10 +11,58 @@ import mixed
 import pytest
 from test_fee_replay import compare
 
+from quorumkit import raft
+
 
 @pytest.mark.parametrize("host", ["c", "cpp", "java", "rust"])
 def test_fees(host: str) -> None:
     compare(Path(f"{host}.events").read_bytes())
+
+
+def test_inspect_closed_voter(tmp_path: Path) -> None:
+    sdk = Path(os.environ["QUORUMKIT_NATIVE"]).parent.parent
+    tool = sdk / "bin/quorumkit-inspect-raft"
+    disk = tmp_path / "office"
+    now = 0
+    applied: list[raft.Entry] = []
+
+    def inspect() -> subprocess.CompletedProcess[str]:
+        before = grow.files(disk)
+        report = subprocess.run(
+            [tool, disk, "fees", "a", "book/1"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        assert grow.files(disk) == before
+        return report
+
+    with raft.Peer(
+        "fees",
+        "a",
+        disk,
+        bootstrap=["a"],
+        apply=applied.append,
+        snapshot_format="book/1",
+        prepare_restore=lambda image: lambda: applied.append(image),
+        clock_ms=lambda: now,
+    ) as a:
+        now = a.status.deadline_ms
+        a.tick()
+        a.propose(a.status.term, b"7")
+        a.snapshot(b"paid:41:7")
+        busy = inspect()
+        assert busy.returncode == 3 and "reason=busy" in busy.stdout
+        # The rejected inspector must leave A able to save the suffix.
+        assert a.propose(a.status.term, b"2").index == 3
+
+    closed = inspect()
+    assert closed.returncode == 0
+    assert "snapshot_index=2 state_bytes=9" in closed.stdout
+    assert "first=3 last=3 live_bytes=25" in closed.stdout
+    assert "last_receipt=unknown" in closed.stdout
+    assert "paid:41" not in closed.stdout
 
 
 def test_trios() -> None:

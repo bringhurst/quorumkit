@@ -48,6 +48,83 @@ different snapshot cuts when the shared logical prefix covers both
 commit boundaries. The [whole-history proof](./changing-voters.md)
 explains when we get to assume that overlap.
 
+## Inspect a stopped voter
+
+A saves the sign with Steve on it. Then it writes Shirley and stops.
+Which name is in the snapshot? How many bytes does the next entry use?
+
+Start at the checkout root on Linux or macOS with the [native build
+tools](../how-to/build-and-test.md), protobuf, zlib and uv. This example
+runs one native voter. Its virtual clock jumps to the election deadline.
+A can commit with its own vote. The application puts the latest name
+on the sign and uses the same bytes in the snapshot.
+
+```sh
+work=$(mktemp -d)
+cmake -S . -B "$work/build" -DQUORUMKIT_BUILD_RAFT_PEER=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build "$work/build" --parallel 4
+cmake --install "$work/build" --prefix "$work/sdk"
+lib=libquorumkit_native.so
+if [ "$(uname)" = Darwin ]; then lib=libquorumkit_native.dylib; fi
+export QUORUMKIT_NATIVE="$work/sdk/lib/$lib"
+uv run --locked python - "$work/office" <<'PY'
+import sys
+from pathlib import Path
+from quorumkit import raft
+
+now = 0
+sign = []
+with raft.Peer(
+    "registry", "a", Path(sys.argv[1]), bootstrap=["a"],
+    clock_ms=lambda: now, apply=sign.append,
+    snapshot_format="sign/1", prepare_restore=lambda image: lambda: sign.append(image),
+) as voter:
+    now = voter.status.deadline_ms
+    voter.tick()
+    voter.propose(voter.status.term, b"Steve")
+    voter.snapshot(sign[-1].data)
+    voter.propose(voter.status.term, b"Shirley")
+    print(sign[-1].data.decode())
+PY
+"$work/sdk/bin/quorumkit-inspect-raft" "$work/office" registry a sign/1
+```
+
+Python prints `Shirley`. The opening entry took index 1. Steve took
+index 2 and five state bytes. Shirley took index 3, seven bytes plus
+a 24-byte header. Look for these two lines:
+
+```text
+snapshot_term=2 snapshot_index=2 state_bytes=5 format=match
+first=3 last=3 live_bytes=31 overlap_bytes=0 tail_bytes=0
+```
+
+Pass the directory, expected group, voter and application format to
+`quorumkit-inspect-raft`. Keep the directory in place during inspection.
+The tool takes shared locks. A live writer makes the store unavailable.
+It never repairs a short tail, changes a vote or removes an old segment.
+
+`overlap_bytes` counts the hidden prefix in files that still hold live
+entries. `obsolete_bytes` counts whole files below the first index.
+`allocated_bytes` counts 512-byte blocks reported by the filesystem
+for all segment files. It excludes the marker, image and vote. A short
+record at the end of an open segment contributes to `tail_bytes`.
+
+| Exit | Status | Next step |
+| --- | --- | --- |
+| 0 | `valid` | The checked records agree with the expected identity and format. A retired voter stays closed. Validate the application on ordinary reopen. |
+| 1 | `invalid` | Preserve the store. Check the identity, format and damaged records. |
+| 2 | `incomplete` | Check missing files and short tails on a private copy before recovery. |
+| 3 | `unavailable` | Check arguments, permissions and the current writer. |
+
+The file check cannot decode arbitrary application state or establish
+which later edits committed. Keep Alice's receipt separately and wait
+through that position on reopen. Remove this example's files when done:
+
+```sh
+unset QUORUMKIT_NATIVE
+rm -rf "$work"
+```
+
 ## Check the arithmetic at the disk boundary
 
 - [MembershipLog][membership-log] scans decoded entries. Replace the prefix
