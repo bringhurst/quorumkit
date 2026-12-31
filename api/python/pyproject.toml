@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "quorumkit"
 version = "0.0.0"
-description = "Run Raft voters, ABD registers and SWIM detectors with the QuorumKit native SDK"
+description = "Raft voters, ABD registers, SWIM detectors and partition maps for the QuorumKit native SDK"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
