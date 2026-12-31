@@ -1,8 +1,13 @@
 """Check ring boundaries and the limits of the unsigned fields."""
 
+import copy
+import ctypes
+import gc
+
 import pytest
 from invalid import rejects
 
+from quorumkit import _sharding as native
 from quorumkit.sharding import Range, Ring, Route, Row
 
 SIZE = 1 << 64
@@ -68,6 +73,43 @@ def test_lookup() -> None:
     full = Row(Range(0, 0), 7, 1)
     with Ring([full]) as ring:
         assert ring.lookup(0) == full
+
+
+def test_one_owner_per_index() -> None:
+    row = Row(Range(0, 0), 7, 1)
+    with Ring([row]) as ring:
+        with pytest.raises(TypeError, match="cannot be copied"):
+            copy.copy(ring)
+        with pytest.raises(TypeError, match="cannot be copied"):
+            copy.deepcopy(ring)
+        with pytest.raises(RuntimeError, match="new ring"):
+            Ring.__init__(ring, [row])
+        assert ring.lookup(LAST) == row
+
+
+def test_interrupted_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    create, destroy = native.create, native.destroy
+    released: list[int | None] = []
+
+    def interrupt(
+        rows: object, count: int, complete: bool, out: ctypes.c_void_p
+    ) -> None:
+        assert create(rows, count, complete, out) == 0
+        raise KeyboardInterrupt
+
+    def release(handle: ctypes.c_void_p) -> None:
+        released.append(handle.value)
+        destroy(handle)
+
+    monkeypatch.setattr(native, "create", interrupt)
+    monkeypatch.setattr(native, "destroy", release)
+    with pytest.raises(KeyboardInterrupt):
+        Ring([Row(Range(0, 0), 7, 1)])
+
+    # The interruption came after C filled the slot. No caller got a
+    # ring to close. Its finalizer still owns that one allocation.
+    gc.collect()
+    assert len(released) == 1 and released[0] is not None
 
 
 def test_handoff() -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 import weakref
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -12,6 +13,11 @@ from typing import Self
 
 from quorumkit import _sharding as native
 from quorumkit._native import uint64
+
+if sys.version_info >= (3, 12):
+    from typing import override
+else:
+    from typing_extensions import override
 
 _SIZE = 1 << 64
 
@@ -168,22 +174,32 @@ class Ring:
 
         values = [row._native() for row in rows]
         array = (native.Row * len(values))(*values)
-        handle = ctypes.c_void_p()
-        status = native.create(array, len(values), require_complete, handle)
+        self._prepare()
+        status = native.create(
+            array, len(values), require_complete, self._handle
+        )
         if status == native.NO_MEMORY:
             raise MemoryError("Could not allocate the ring")
         if status:
             raise ValueError("Overlapping rows or a gap in a complete map")
 
-        self._own(handle)
+    @override
+    def __getstate__(self) -> None:
+        raise TypeError("A ring owns its native index and cannot be copied")
 
-    def _own(self, handle: ctypes.c_void_p) -> None:
+    def _prepare(self) -> None:
+        if hasattr(self, "_handle"):
+            raise RuntimeError("Use a new ring for another map")
+
         self._lock = Lock()
-        self._handle = handle
-        self._release = weakref.finalize(self, native.destroy, handle)
+        self._handle = ctypes.c_void_p()
+
+        # Register the output slot before C fills it. An interruption on
+        # return still releases the new index. C accepts a null pointer.
+        self._release = weakref.finalize(self, native.destroy, self._handle)
 
     def _open(self) -> ctypes.c_void_p:
-        if not self._release.alive:
+        if not self._release.alive or not self._handle:
             raise RuntimeError("Ring is closed")
         return self._handle
 
@@ -196,23 +212,21 @@ class Ring:
         if not isinstance(expected, Row):
             raise TypeError("Expected a Row")
 
-        handle = ctypes.c_void_p()
+        result = Ring.__new__(Ring)
+        result._prepare()
         with self._lock:
             status = native.reassign(
                 self._open(),
                 expected._native(),
                 uint64(group),
                 uint64(generation),
-                handle,
+                result._handle,
             )
         if status == native.NO_MEMORY:
             raise MemoryError("Could not copy the ring")
         if status:
             raise ValueError("Stale assignment or epoch")
 
-        # The native call built the new index. Give it its own lifetime.
-        result = Ring.__new__(Ring)
-        result._own(handle)
         return result
 
     def lookup(self, key: int) -> Row | None:
