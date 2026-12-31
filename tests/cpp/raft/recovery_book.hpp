@@ -46,6 +46,14 @@ inline void CheckSource(const raft::peer::ImageView& view) {
   assert(view.state == kBook);
 }
 
+inline recovery::Approval Decision(const fs::path& root) {
+  const backup::Inventory inventory{root / "receipts", "west", "district-2026"};
+  const auto receipt = inventory.Find("morning");
+  assert(receipt && receipt->plan.Through() == 21);
+  return {*receipt,      "district-2027",         "fees-east",       {"a", "b", "c"}, "alice", 5,
+          "approval-37", "old-writers-fenced-12", "unknown-after-21"};
+}
+
 inline recovery::Approval Approve(const fs::path& root) {
   const auto spool = Private(root / "queue");
   auto site = backup::Directory(Private(root / "site"));
@@ -60,10 +68,7 @@ inline recovery::Approval Approve(const fs::path& root) {
   inventory.Confirm(plan, kKey, *site, Wait(), CheckSource);
   fs::remove_all(spool);
 
-  const auto receipt = inventory.Find(source.job);
-  assert(receipt && receipt->plan.Through() == 21);
-  return {*receipt,      "district-2027",         "fees-east",       {"a", "b", "c"}, "alice", 5,
-          "approval-37", "old-writers-fenced-12", "unknown-after-21"};
+  return Decision(root);
 }
 
 }  // namespace drill

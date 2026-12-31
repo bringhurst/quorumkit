@@ -1,7 +1,7 @@
 # A local queue uses the checked native image. The voter never links a remote provider.
 find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
 add_library(quorumkit_backup_queue STATIC
-  archive.cpp cut.cpp delivery.cpp destination.cpp protection.cpp queue.cpp receipt.cpp recovery.cpp schedule.cpp
+  archive.cpp cut.cpp delivery.cpp destination.cpp protection.cpp queue.cpp receipt.cpp recovery.cpp schedule.cpp seed.cpp
 )
 set_target_properties(quorumkit_backup_queue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(quorumkit_backup_queue PRIVATE -Wall -Wextra -Werror)
@@ -31,6 +31,23 @@ if(TARGET QuorumKit::Transport)
 endif()
 
 if(BUILD_TESTING)
+  if(TARGET quorumkit_sync_recovery)
+    add_executable(raft_seed_power "${PROJECT_SOURCE_DIR}/tests/cpp/raft/seed_power.cpp")
+    target_compile_options(raft_seed_power PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_include_directories(raft_seed_power PRIVATE "${PROJECT_SOURCE_DIR}/compat/braft/tests")
+    target_link_libraries(raft_seed_power PRIVATE quorumkit_backup_queue)
+    if(APPLE)
+      add_dependencies(raft_seed_power quorumkit_sync_fault)
+      add_test(NAME raft_seed_power COMMAND ${CMAKE_COMMAND} -E env
+        DYLD_INSERT_LIBRARIES=$<TARGET_FILE:quorumkit_sync_fault> $<TARGET_FILE:raft_seed_power>)
+    else()
+      target_sources(raft_seed_power PRIVATE "${PROJECT_SOURCE_DIR}/compat/braft/tests/sync_fault.c")
+      target_link_options(raft_seed_power PRIVATE -Wl,--wrap=fsync -Wl,--wrap=close -Wl,--wrap=renameat)
+      add_test(NAME raft_seed_power COMMAND raft_seed_power)
+    endif()
+    set_tests_properties(raft_seed_power PROPERTIES LABELS simulation TIMEOUT 120)
+  endif()
+
   if(TARGET quorumkit_file_archive)
     add_executable(braft_archive "${PROJECT_SOURCE_DIR}/compat/braft/tests/archive.cpp")
     target_compile_options(braft_archive PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -56,7 +73,7 @@ if(BUILD_TESTING)
     set_tests_properties(raft_remote_archive PROPERTIES TIMEOUT 30)
   endif()
 
-  foreach(test archive backup_queue destination protection backup_schedule recovery_claim)
+  foreach(test archive backup_queue destination protection backup_schedule recovery_claim seed)
     add_executable(raft_${test} "${PROJECT_SOURCE_DIR}/tests/cpp/raft/${test}.cpp")
     target_link_libraries(raft_${test} PRIVATE quorumkit_backup_queue)
     target_compile_options(raft_${test} PRIVATE -Wall -Wextra -Werror -UNDEBUG)

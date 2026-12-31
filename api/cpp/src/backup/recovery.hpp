@@ -54,6 +54,7 @@ class Claim final {
   raft::peer::Generation Verified() const;
 
  private:
+  friend class Seed;
   Claim(std::filesystem::path root, storage::File lease, Approval decision, Ticket ticket);
 
   std::filesystem::path root_;
