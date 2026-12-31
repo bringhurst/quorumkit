@@ -1,7 +1,7 @@
 # A local queue uses the checked native image. The voter never links a remote provider.
 find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
 add_library(quorumkit_backup_queue STATIC
-  archive.cpp cut.cpp delivery.cpp destination.cpp protection.cpp queue.cpp receipt.cpp schedule.cpp
+  archive.cpp cut.cpp delivery.cpp destination.cpp protection.cpp queue.cpp receipt.cpp recovery.cpp schedule.cpp
 )
 set_target_properties(quorumkit_backup_queue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(quorumkit_backup_queue PRIVATE -Wall -Wextra -Werror)
@@ -56,7 +56,7 @@ if(BUILD_TESTING)
     set_tests_properties(raft_remote_archive PROPERTIES TIMEOUT 30)
   endif()
 
-  foreach(test archive backup_queue destination protection backup_schedule)
+  foreach(test archive backup_queue destination protection backup_schedule recovery_claim)
     add_executable(raft_${test} "${PROJECT_SOURCE_DIR}/tests/cpp/raft/${test}.cpp")
     target_link_libraries(raft_${test} PRIVATE quorumkit_backup_queue)
     target_compile_options(raft_${test} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
