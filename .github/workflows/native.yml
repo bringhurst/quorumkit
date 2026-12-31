@@ -29,7 +29,7 @@ jobs:
       - run: .github/install-lean.sh
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libprotobuf-dev libssl-dev protobuf-compiler python3 zlib1g-dev
+          sudo apt-get install -y libboost-dev libprotobuf-dev libssl-dev openssl protobuf-compiler python3 zlib1g-dev
       - run: ./test.sh
       - name: Save a failed Paxos schedule
         if: failure()
@@ -82,9 +82,10 @@ jobs:
       - name: Run adapter simulations
         run: |
           cmake -S . -B simulation-build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON \
-            -DQUORUMKIT_BUILD_BACKUP=ON
+            -DQUORUMKIT_BUILD_BACKUP=ON -DQUORUMKIT_BUILD_TRANSPORT=ON
           cmake --build simulation-build --parallel 4
           ctest --test-dir simulation-build --output-on-failure -L simulation
+          ctest --test-dir simulation-build --output-on-failure --no-tests=error -R '^raft_remote_archive$'
       - name: Run the Raft fee book and ABD board from the installed wheel
         run: ./api/python/test.sh "$RUNNER_TEMP/quorumkit-installed/lib"
 
