@@ -1,4 +1,4 @@
-import QuorumKit.SegmentedLog.History.Availability
+import QuorumKit.SegmentedLog.History.Rejoin
 
 /-!
 # Which copy has offset one?
@@ -71,6 +71,25 @@ private def recover : Option (List Nat) := do
   next.read
 
 example : recover = some [41, 42, 43] := by decide
+
+-- Disk 3 has 99 in place of 42. The leader has also queued 43. Try
+-- to keep the divergent record, then keep just the shared record 41.
+-- An election must leave 43 out of the reply even after disk 3 syncs it.
+private def rejoin (cut : Nat) : Option (List Nat) := do
+  let leader ← run (← first) pair [.append 42, .sync 1, .fetch 2, .sync 2, .advance 2, .append 43]
+  guard (leader.rejoin pair 0 3 cut).isNone
+  guard (leader.rejoin pair 1 2 cut).isNone
+  guard (leader.rejoin pair 1 4 cut).isNone
+
+  let archive ← leader.rejoin pair 1 3 cut
+  guard ((archive.copies 3).saved = [41, 42, 43])
+  guard (archive.rejoin pair 2 3 cut).isNone
+  let alone ← run archive pair [.crash 1, .crash 2, .configure 3 [3]]
+  alone.read
+
+#guard rejoin 2 == none
+#guard rejoin 1 == some [41, 42]
+#guard rejoin 0 == some [41, 42]
 
 -- Full replication loses availability until all three disks return.
 private def full : Option (List Nat) := do

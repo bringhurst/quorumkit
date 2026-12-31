@@ -4,6 +4,7 @@ import QuorumKit.SegmentedLog.History.Directory
 import QuorumKit.SegmentedLog.History.Inventory
 import QuorumKit.SegmentedLog.History.Read
 import QuorumKit.SegmentedLog.History.Receipts
+import QuorumKit.SegmentedLog.History.Rejoin
 import QuorumKit.SegmentedLog.History.Replication
 import QuorumKit.SegmentedLog.History.Requests
 import QuorumKit.SegmentedLog.History.Seal

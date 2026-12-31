@@ -153,5 +153,16 @@ def step (s : State α) (policy : Policy) (epoch : Nat) (action : Action α) : O
     | .configure leader members => s.configure epoch leader members
     | .advance count => s.advance policy count
 
+/-- One schedule for bringing an assigned replica back into the in-sync
+set. `cut` counts records to keep on that disk. Use the same epoch at
+every step, including the metadata change. Each disk step can complete
+before the next request fails or gets lost. -/
+def rejoin (s : State α) (policy : Policy) (epoch id cut : Nat) : Option (State α) := do
+  guard (id ∉ s.metadata.eligible)
+  let trimmed ← s.step policy epoch (.truncate id cut)
+  let copied ← trimmed.step policy epoch (.fetch id)
+  let synced ← copied.step policy epoch (.sync id)
+  synced.step policy epoch (.configure s.metadata.leader (id :: s.metadata.eligible))
+
 end State
 end QuorumKit.SegmentedLog.Replication
