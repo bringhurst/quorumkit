@@ -53,6 +53,17 @@ theorem reopened (written : prepare disk = some files) (tail : Bytes) (stale : L
   obtain ⟨valid, data, packed, rfl⟩ := written
   simp [recover, guard, read_batch packed, valid, Disk.recover]
 
+/-- `zipIdx` gives the ordinal from the scan. Add the starting offset
+before comparing that ordinal with a position saved on disk. -/
+theorem ordered_positions {start : Address} {items : List Record} (ok : ordered start items) :
+    (items.map AppendRecord.request).Nodup ∧
+    ∀ (i : Nat) (item : Record), items[i]? = some item → item.position = ⟨start.lineage, start.offset + i⟩ := by
+  simp only [ordered, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
+  refine ⟨ok.1, ?_⟩
+  intro i item found
+  have atIndex : (item, i) ∈ items.zipIdx := List.mk_mem_zipIdx_iff_getElem?.mpr found
+  exact eq_of_beq (ok.2 (item, i) atIndex)
+
 /-- Even a complete file must identify this replica and the record
 at each position. The old byte index plays no part in this check. -/
 theorem positions {loaded : Disk segment peer Record} {index : List Nat}
@@ -61,14 +72,8 @@ theorem positions {loaded : Disk segment peer Record} {index : List Nat}
     ∀ i item, loaded.saved[i]? = some item → item.position = segment.address i := by
   simp [recover, guard, Option.bind_eq_some_iff] at opened
   obtain ⟨_, saved, _, valid, rfl, rfl⟩ := opened
-  simp only [belongs, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at valid
-  obtain ⟨⟨assigned, member, unique⟩, placed⟩ := valid
-  refine ⟨assigned, member, unique, ?_⟩
-  intro i item found
-  -- zipIdx gives the ordinal from the scan. The segment's start turns
-  -- that ordinal into the absolute offset stored in the frame.
-  have atIndex : (item, i) ∈ saved.zipIdx := List.mk_mem_zipIdx_iff_getElem?.mpr found
-  exact eq_of_beq (placed (item, i) atIndex)
+  simp only [belongs, Bool.and_eq_true, decide_eq_true_eq] at valid
+  exact ⟨valid.1.1, valid.1.2, ordered_positions valid.2⟩
 
 /-- Every ACK issued after this flush names the same prefix the new
 process opens. The unflushed part of the queue can disappear. -/
