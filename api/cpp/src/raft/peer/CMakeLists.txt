@@ -61,6 +61,23 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   add_test(NAME raft_session COMMAND raft_session)
   set_tests_properties(raft_session PROPERTIES LABELS simulation)
 
+  if(TARGET quorumkit_sync_recovery)
+    # Use the same close, rename and directory sync failures as the braft records.
+    add_executable(raft_publication "${PROJECT_SOURCE_DIR}/tests/cpp/raft/publication.cpp")
+    target_compile_options(raft_publication PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_link_libraries(raft_publication PRIVATE quorumkit_raft_host)
+    if(APPLE)
+      add_dependencies(raft_publication quorumkit_sync_fault)
+      add_test(NAME raft_publication COMMAND ${CMAKE_COMMAND} -E env
+        DYLD_INSERT_LIBRARIES=$<TARGET_FILE:quorumkit_sync_fault> $<TARGET_FILE:raft_publication>)
+    else()
+      target_sources(raft_publication PRIVATE "${PROJECT_SOURCE_DIR}/compat/braft/tests/sync_fault.c")
+      target_link_options(raft_publication PRIVATE -Wl,--wrap=fsync -Wl,--wrap=close -Wl,--wrap=renameat)
+      add_test(NAME raft_publication COMMAND raft_publication)
+    endif()
+    set_tests_properties(raft_publication PROPERTIES LABELS simulation TIMEOUT 20)
+  endif()
+
   add_executable(raft_endpoint "${PROJECT_SOURCE_DIR}/tests/cpp/raft/endpoint.cpp")
   target_compile_options(raft_endpoint PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host ZLIB::ZLIB)

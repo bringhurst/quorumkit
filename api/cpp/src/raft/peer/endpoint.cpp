@@ -117,10 +117,17 @@ std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
     return std::make_error_code(std::errc::message_size);
   }
 
-  return driver().SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
+  SnapshotPublication publication;
+  const auto result = driver().SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
     const auto image = WriteImage(config_.group_id, store_->Format(), metadata, data);
-    return SnapshotPublication{.error = store_->Publish(image), .published = true};
+    publication = store_->Publish(image);
+    return publication;
   });
+
+  // Let the driver record the publication state first. Both language
+  // bridges must stop on a storage error, including a failed close.
+  if (publication.error) throw ImageWriteError(publication.error);
+  return result;
 }
 
 std::optional<Generation> Endpoint::PinSnapshot(uint64_t minimum_index) {
