@@ -3,9 +3,13 @@
 function(replay mode north south sdk code result)
   set(file "${CMAKE_CURRENT_BINARY_DIR}/election-${mode}.log")
   execute_process(COMMAND "${ELECTION}" "${mode}" OUTPUT_FILE "${file}"
-    ERROR_VARIABLE verdict COMMAND_ERROR_IS_FATAL ANY)
+    ERROR_VARIABLE verdict ECHO_ERROR_VARIABLE COMMAND_ERROR_IS_FATAL ANY)
   file(READ "${file}" records)
-  if(NOT records STREQUAL "7 10 0 | ${north}\n7 20 ${south}\n" OR NOT verdict STREQUAL "${sdk}\n")
+
+  # The first line is the SDK verdict. LeakSanitizer can append a summary
+  # at exit. Keep those diagnostics visible and require a successful exit.
+  string(FIND "${verdict}" "${sdk}\n" first)
+  if(NOT records STREQUAL "7 10 0 | ${north}\n7 20 ${south}\n" OR NOT first EQUAL 0)
     message(FATAL_ERROR "${mode}: ${verdict}${records}")
   endif()
 
