@@ -20,6 +20,8 @@ add_subdirectory(../support support)
 
 add_subdirectory(../../api/c/examples/raft vote)
 add_subdirectory(../../api/cpp/examples/raft raft_cpp)
+add_subdirectory(../../api/c/examples/sharding route_c)
+add_subdirectory(../../api/cpp/examples/sharding route_cpp)
 
 function(check_guide target source page)
   add_test(NAME installed_${target} COMMAND "${CMAKE_COMMAND}"
@@ -44,6 +46,12 @@ add_test(NAME installed_history_c COMMAND installed_history_c)
 add_executable(installed_history_cpp ../cpp/history/log.cpp)
 target_link_libraries(installed_history_cpp PRIVATE QuorumKit::History)
 add_test(NAME installed_history_cpp COMMAND installed_history_cpp)
+
+check_guide(route_c c/examples/sharding/route.c storage/sharding.md)
+check_guide(route_cpp cpp/examples/sharding/route.cpp storage/sharding.md)
+add_test(NAME installed_check_lookup COMMAND check_lookup)
+set_tests_properties(installed_check_lookup PROPERTIES
+  PASS_REGULAR_EXPRESSION "All keys and ranges agree on five maps[.]")
 
 add_executable(installed_sharding_c ../c/sharding/ring.c)
 target_compile_features(installed_sharding_c PRIVATE c_std_11)
@@ -171,7 +179,7 @@ set_tests_properties(installed_takeover PROPERTIES PASS_REGULAR_EXPRESSION "Rece
 
 set(installed_tests vote correction_c correction_cpp installed_c
     installed_history_c installed_history_cpp
-    installed_sharding_c installed_sharding_cpp
+    installed_sharding_c installed_sharding_cpp route_c route_cpp check_lookup
     installed_abd_c installed_abd_peer installed_abd installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
     installed_ring_c installed_ring_cpp

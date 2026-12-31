@@ -30,13 +30,13 @@ cp examples/*.py tests/*.py ../../tests/interop/raft/voters.py "${work}"
 # environment so they can only find the client through the installed wheel.
 UV_PROJECT_ENVIRONMENT="${work}/checks" uv sync --locked --only-group types --project ../..
 cd "${work}"
-examples=(one.py peer.py doors.py printer.py)
+examples=(one.py peer.py doors.py printer.py route.py)
 checks/bin/mypy --strict --python-executable "${python}" "${examples[@]}"
 checks/bin/ty check --error all --error-on-warning --python "${python}" "${examples[@]}"
 
 "${python}" -I -Werror -m pytest --strict-markers -v
 
-for program in one outages fees doors; do
+for program in one outages fees doors route; do
   "${python}" -I -Werror "${program}.py" | tee actual.txt
   diff -u "${program}.text" actual.txt
 done

@@ -9,6 +9,7 @@ lessons=(
   "raft/${language}:one:1" "raft/${language}:peer:2"
   "raft/${language}:outages:3" "raft/${language}-replay:fees:1"
   "abd/${language}:doors:1" "swim/${language}:printer:1"
+  "storage/sharding:route:1"
 )
 
 case "${language}" in
