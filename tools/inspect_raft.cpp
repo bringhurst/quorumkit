@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <sys/file.h>
 
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -104,8 +105,47 @@ void Verify(const fs::path& checker, const peer::ImageView& image) {
   }
 }
 
+uint64_t Number(std::string_view word) {
+  uint64_t n;
+  const auto end = word.data() + word.size();
+  const auto [next, error] = std::from_chars(word.data(), end, n);
+  if (error != std::errc{} || next != end || !n || n > INT64_MAX) {
+    throw Problem{Status::kInvalid, "receipt-position"};
+  }
+  return n;
+}
+
+// The application has accepted the cut. A receipt at that same index
+// must name the same term. Earlier entries can be absent after compaction.
+// Later entries need a suffix that normal recovery can keep (Raft §7).
+void CheckReceipt(const Inspection& result, LogPosition receipt) {
+  const auto cut = result.cut;
+  const auto& log = result.log;
+  std::cout << "receipt_term=" << receipt.term << " receipt_index=" << receipt.index << '\n';
+  if (result.retired) throw Problem{Status::kInvalid, "retired"};
+  if (receipt.index < cut.index) throw Problem{Status::kIncomplete, "receipt-before-cut"};
+
+  if (receipt.index == cut.index) {
+    if (receipt.term != cut.term) throw Problem{Status::kInvalid, "receipt-cut-term"};
+    std::cout << "required_suffix=none receipt_position=snapshot\n";
+    return;
+  }
+
+  std::cout << "required_first=" << cut.index + 1 << " required_last=" << receipt.index << '\n';
+  if (receipt.term < cut.term) throw Problem{Status::kInvalid, "receipt-term-regression"};
+  if (log.first <= cut.index && log.cut_term != cut.term) {
+    throw Problem{Status::kIncomplete, "suffix-does-not-follow-cut"};
+  }
+  if (!log.receipt_term) throw Problem{Status::kIncomplete, "missing-suffix"};
+
+  // A local uncommitted entry can differ from the caller's receipt. Only
+  // Raft can resolve it. Never plan to replay that record as committed.
+  if (*log.receipt_term != receipt.term) throw Problem{Status::kIncomplete, "receipt-suffix-term"};
+  std::cout << "receipt_position=suffix commit=unverified\n";
+}
+
 void Inspect(const fs::path& path, std::string_view group, std::string_view voter, std::string_view format,
-             const std::optional<fs::path>& checker) {
+             const std::optional<fs::path>& checker, std::optional<LogPosition> receipt) {
   if (!peer::ValidName(group) || !peer::ValidName(voter) || !peer::ValidName(format)) {
     throw Problem{Status::kInvalid, "name"};
   }
@@ -142,14 +182,22 @@ void Inspect(const fs::path& path, std::string_view group, std::string_view vote
   Check(quorumkit::braft::LoadFirstLogIndex(root / "log", first), "first-index");
   if (!first) throw Problem{Status::kIncomplete, "first-index"};
   const auto limit = quorumkit::braft::SegmentLog::Options{}.max_entry_bytes;
-  Check(files::InspectSegments(root / "log", log.Get(), limit, result.cut.index, result.log), "segments");
+  files::LogPositions positions{result.cut.index, std::nullopt};
+  if (receipt) positions.receipt = receipt->index;
+  Check(files::InspectSegments(root / "log", log.Get(), limit, positions, result.log), "segments");
   Report(result);
   const auto action = Plan(result);
 
   if (checker) {
     if (!image) throw Problem{Status::kIncomplete, "missing-snapshot"};
     Verify(*checker, *image);
-    std::cout << "last_receipt=unknown application=accepted\n";
+
+    if (receipt) {
+      std::cout << "last_receipt=provided application=accepted\n";
+      CheckReceipt(result, *receipt);
+    } else {
+      std::cout << "last_receipt=unknown application=accepted\n";
+    }
   } else {
     std::cout << "last_receipt=unknown application=unchecked\n";
   }
@@ -159,7 +207,8 @@ void Inspect(const fs::path& path, std::string_view group, std::string_view vote
 void Report(const Inspection& result) {
   const auto& log = result.log;
   std::cout << "protocol=native-raft store=files identity=" << (result.retired ? "retired" : "active")
-            << " term=" << result.term << '\n'
+            << " term=" << result.term << " expected_identity=match schema=" << (result.cut.index ? "QKRI/1" : "none")
+            << '\n'
             << "snapshot_term=" << result.cut.term << " snapshot_index=" << result.cut.index
             << " state_bytes=" << result.state_bytes << " format=" << (result.cut.index ? "match" : "unknown") << '\n'
             << "first=" << log.first << " last=" << log.last << " live_bytes=" << log.live_bytes
@@ -198,15 +247,24 @@ const char* Plan(const Inspection& result) {
 
 int main(int argc, char** argv) {
   const bool verify = argc == 7 && std::string_view(argv[5]) == "verify";
-  if (argc != 5 && !verify) {
-    std::cerr << "Usage: quorumkit-inspect-raft DIRECTORY GROUP VOTER SNAPSHOT_FORMAT [verify CHECK]\n";
+  const bool plan = argc == 10 && std::string_view(argv[5]) == "plan-recovery";
+  if (argc != 5 && !verify && !plan) {
+    std::cerr << "Usage: quorumkit-inspect-raft DIRECTORY GROUP VOTER SNAPSHOT_FORMAT "
+                 "[verify CHECK | plan-recovery CHECK RECEIPT_GROUP TERM INDEX]\n";
     return static_cast<int>(Status::kUnavailable);
   }
 
   try {
     std::optional<fs::path> checker;
-    if (verify) checker.emplace(argv[6]);
-    Inspect(argv[1], argv[2], argv[3], argv[4], checker);
+    if (verify || plan) checker.emplace(argv[6]);
+
+    std::optional<LogPosition> receipt;
+    if (plan) {
+      if (std::string_view(argv[7]) != argv[2]) throw Problem{Status::kInvalid, "receipt-group"};
+      receipt = LogPosition{Number(argv[8]), Number(argv[9])};
+    }
+
+    Inspect(argv[1], argv[2], argv[3], argv[4], checker, receipt);
     return std::cout.flush() ? 0 : static_cast<int>(Status::kUnavailable);
   } catch (const Problem& problem) {
     const char* status = problem.status == Status::kInvalid      ? "invalid"

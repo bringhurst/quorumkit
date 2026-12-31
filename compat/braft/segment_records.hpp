@@ -40,6 +40,7 @@ struct LogInventory {
   std::optional<uint64_t> first_term;
   std::optional<uint64_t> last_term;
   std::optional<uint64_t> cut_term;
+  std::optional<uint64_t> receipt_term;
   uint64_t live_bytes = 0;
   uint64_t overlap_bytes = 0;  // Hidden prefix in a file with live entries.
   uint64_t tail_bytes = 0;     // Incomplete record in the live open file.
@@ -48,10 +49,16 @@ struct LogInventory {
   uint64_t allocated_bytes = 0;  // Blocks reported by stat, including obsolete files.
 };
 
-// The caller holds the directory stable. Read the term at cut only
-// when it still belongs to the live log. Leave all files untouched.
+// Both indexes include the record at that position. Ignore a record
+// below the durable first index even when its segment still exists.
+struct LogPositions {
+  uint64_t cut;
+  std::optional<uint64_t> receipt;
+};
+
+// The caller holds the directory stable through this read-only scan.
 [[nodiscard]] std::error_code InspectSegments(const std::filesystem::path& path, int directory,
-                                              std::size_t max_entry_bytes, uint64_t cut, LogInventory& out);
+                                              std::size_t max_entry_bytes, LogPositions positions, LogInventory& out);
 
 // Read the last complete index without repairing a torn tail. The caller
 // holds the lock on directory, the open descriptor for path.

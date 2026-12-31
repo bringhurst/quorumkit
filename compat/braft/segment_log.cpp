@@ -314,7 +314,7 @@ bool AddBytes(uint64_t& total, uint64_t count) {
   return true;
 }
 
-std::error_code MeasureSegment(int directory, const Segment& segment, bool obsolete, uint64_t cut,
+std::error_code MeasureSegment(int directory, const Segment& segment, bool obsolete, detail::LogPositions positions,
                                detail::LogInventory& report) {
   struct stat info{};
   if (fstatat(directory, segment.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) < 0) {
@@ -361,8 +361,12 @@ std::error_code MeasureSegment(int directory, const Segment& segment, bool obsol
   }
   report.last = static_cast<uint64_t>(segment.Last());
   report.last_term = segment.records.back().term;
-  if (live <= cut && cut <= report.last) {
-    report.cut_term = segment.records.at(cut - start).term;
+
+  if (live <= positions.cut && positions.cut <= report.last) {
+    report.cut_term = segment.records.at(positions.cut - start).term;
+  }
+  if (positions.receipt && live <= *positions.receipt && *positions.receipt <= report.last) {
+    report.receipt_term = segment.records.at(*positions.receipt - start).term;
   }
   return {};
 }
@@ -370,7 +374,7 @@ std::error_code MeasureSegment(int directory, const Segment& segment, bool obsol
 }  // namespace
 
 std::error_code detail::InspectSegments(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
-                                        uint64_t cut, LogInventory& out) {
+                                        LogPositions positions, LogInventory& out) {
   std::optional<int64_t> first;
   std::vector<Segment> segments, obsolete;
   if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments, obsolete)) {
@@ -384,14 +388,14 @@ std::error_code detail::InspectSegments(const std::filesystem::path& path, int d
   report.first = static_cast<uint64_t>(*first);
   report.last = report.first - 1;
   for (const auto& segment : obsolete) {
-    if (auto ec = MeasureSegment(directory, segment, true, cut, report)) {
+    if (auto ec = MeasureSegment(directory, segment, true, positions, report)) {
       return ec;
     }
   }
   for (const auto& segment : segments) {
     // A crash can leave the old open file below the new first index.
     const bool stale = segment.first < *first && segment.Last() < *first;
-    if (auto ec = MeasureSegment(directory, segment, stale, cut, report)) {
+    if (auto ec = MeasureSegment(directory, segment, stale, positions, report)) {
       return ec;
     }
   }

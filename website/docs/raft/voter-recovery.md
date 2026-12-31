@@ -83,13 +83,14 @@ with raft.Peer(
     voter.tick()
     voter.propose(voter.status.term, b"Steve")
     voter.snapshot(sign[-1].data)
-    voter.propose(voter.status.term, b"Shirley")
-    print(sign[-1].data.decode())
+    position = voter.propose(voter.status.term, b"Shirley")
+    assert sign[-1].position == position and sign[-1].data == b"Shirley"
+    print(sign[-1].data.decode(), "registry", position.term, position.index)
 PY
 "$work/sdk/bin/quorumkit-inspect-raft" "$work/office" registry a sign/1
 ```
 
-Python prints `Shirley`. The opening entry took index 1. Steve took
+Python prints `Shirley registry 2 3`. The opening entry took index 1. Steve took
 index 2 and five state bytes. Shirley took index 3, seven bytes plus
 a 24-byte header. Look for these two lines:
 
@@ -146,9 +147,43 @@ evidence. Other exits make the check unavailable. The checker runs as
 your user. Use a read-only decoder from a trusted installation. Keep the
 store stopped until the command finishes.
 
-The check covers the snapshot. A single disk cannot establish which
-later edits committed. Keep Alice's receipt separately and wait through
-that position on reopen. Remove this example's files when done:
+## Which records will Alice need on reopen?
+
+Use the group, term and index from the application above. The second
+`registry` in this command comes from Alice's receipt. The inspector
+checks it against the expected group before reading the voter.
+
+```sh
+"$inspect" "$work/office" registry a sign/1 plan-recovery "$work/check-sign" registry 2 3
+```
+
+```text
+receipt_term=2 receipt_index=3
+required_first=3 required_last=3
+receipt_position=suffix commit=unverified
+```
+
+The two ends include their records. Reopen needs just index 3 after the
+image at index 2. The planner checks the term at the requested index.
+A single disk cannot establish which later edits committed. The host
+must authenticate the receipt and keep one history per group name. Let
+Raft establish commitment and wait through the receipt before replying.
+A fresh read also needs a quorum barrier.
+
+Try the same term at index 4. Expect exit 2 and `missing-suffix`:
+
+```sh
+"$inspect" "$work/office" registry a sign/1 plan-recovery "$work/check-sign" registry 2 4 || test "$?" = 2
+```
+
+If the receipt names the snapshot position, the tool reports
+`required_suffix=none`. A receipt before the cut needs earlier evidence
+from the application or archive. A later receipt needs a continuous
+suffix that normal recovery can keep. Preserve a short or conflicting
+log and review it with the other voters. No plan starts a voter, creates
+a replacement or authorizes a repair.
+
+Remove this example's files when done:
 
 ```sh
 unset QUORUMKIT_NATIVE
