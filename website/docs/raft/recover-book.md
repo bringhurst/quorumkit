@@ -41,12 +41,13 @@ set -euo pipefail
 umask 077
 work=$(mktemp -d)
 cmake -S . -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
-  -DQUORUMKIT_BUILD_RAFT_PEER=ON -DQUORUMKIT_BUILD_BACKUP=ON
+  -DQUORUMKIT_BUILD_RAFT_PEER=ON -DQUORUMKIT_BUILD_BACKUP=ON \
+  -DQUORUMKIT_BUILD_TRANSPORT=ON
 cmake --build "$work/build" --parallel 4
 cmake --install "$work/build" --prefix "$work/stage"
 mv "$work/stage" "$work/sdk"
 cmake -S api/cpp/examples/raft -B "$work/client" -DCMAKE_PREFIX_PATH="$work/sdk"
-cmake --build "$work/client" --target book_cpp
+cmake --build "$work/client" --target book_cpp handoff_cpp
 archive="$work/sdk/bin/quorumkit-archive"
 book="$work/client/book_cpp"
 mkdir "$work/queue" "$work/store" "$work/inventory" "$work/control" "$work/east"
@@ -189,6 +190,148 @@ Reconcile payments, sessions, leases and external effects. Recheck the
 operator's assignment before release. Measure downtime through client
 availability with the approved redundancy.
 
+## Add two empty offices
+
+Continue in the same shell. This part of the drill assumes no process
+fails during a promotion. Check the assignment before starting A and
+before authorizing C. A opens the published seed once. B and C start
+empty. No process has the archive path or recovery key. The [three
+processes][handoff] serve only their peers over TLS. They never accept a
+client call. Use these keys only on this machine for this drill.
+
+```sh
+handoff="$work/client/handoff_cpp"
+keys="$work/keys"
+signals="$work/signals"
+mkdir "$keys" "$signals"
+(
+  cd "$keys"
+  for voter in a b c; do
+    mkdir "$voter"
+    openssl req -new -x509 -newkey ML-DSA-65 -noenc -days 1 \
+      -subj "/CN=$voter" -addext basicConstraints=CA:FALSE \
+      -keyout "$voter/identity.key" -out "$voter.pem"
+  done
+  printf '%s\n' '127.0.0.1 17401 a.pem a' '127.0.0.1 17402 b.pem b' \
+    '127.0.0.1 17403 c.pem c' > peers
+  for voter in a b c; do
+    cp peers a.pem b.pem c.pem "$voter/"
+  done
+)
+```
+
+Change any busy port before copying `peers`. Each voter runs while its
+file in `signals` exists. Use a local pipe to read one line from a voter
+at a time. `next` gives the office 30 seconds to report a result. The
+pipe carries the output of the example. All replication goes over TLS.
+
+```sh
+mkfifo "$signals/answers"
+exec 3<> "$signals/answers"
+next() {
+  local result
+  read -r -t 30 result <&3
+  printf '%s\n' "$result"
+}
+touch "$signals/a" "$signals/b" "$signals/c"
+trap 'rm -f "$signals/a" "$signals/b" "$signals/c"' EXIT
+"$handoff" join b "$work/log-b" "$keys/b" "$signals" >&3 &
+b=$!
+"$handoff" join c "$work/log-c" "$keys/c" "$signals" >&3 &
+c=$!
+"$handoff" grow a "$work/east/seed" "$keys/a" "$signals" >&3 &
+a=$!
+next
+```
+
+Expect `b ready at 4, total 9`. A won the election in term 3 and
+committed its opening entry at index 2. It read `[a]` from the quorum
+and passed that view to `AddVoter`. B installed the book. The joint
+entry occupies index 3 and the final list `[a,b]` occupies index 4.
+B checks that it applied `(3,4)` before printing. Both votes now count
+toward every majority. Losing B here stops the change.
+
+```sh
+touch "$signals/add-c"
+next
+next
+next
+```
+
+Look for `a`, `b` and `c` each reporting `ready at 6, total 9`, in any
+order. A checked the first change receipt and took a new membership read
+before adding C. It checked the second receipt and the final applied list
+`[a,b,c]`. B and C checked position `(3,6)`.
+
+Stop if a command fails. Keep the stores, membership receipts and
+operator records. Never repeat `grow` to replace a lost reply. Inspect
+fresh membership and application state. Let Raft finish a joint change.
+Every voter with a disk must reopen its own directory. Keep clients and
+automatic effects off throughout the investigation.
+
+## Stop A before reading 9
+
+```sh
+rm "$signals/a"
+wait "$a"
+touch "$signals/handoff"
+next
+next
+next
+```
+
+B or C wins. Expect `quorum read 9` from the new leader. It checks
+`[a,b,c]` and finishes a read with both surviving voters. In this
+disposable drill only, it charges 1 on request 43. Both voters print
+`reply 7, total 10` for Alice's retry. A is still off.
+
+```sh
+touch "$signals/a"
+"$handoff" return a "$work/east/seed" "$keys/a" "$signals" >&3 &
+a=$!
+next
+```
+
+Expect `a reply 7, total 10`. Let each voter take a local snapshot and
+print `saved 10`. Then stop all three.
+
+```sh
+touch "$signals/snapshot"
+next
+next
+next
+rm "$signals/a" "$signals/b" "$signals/c"
+wait "$a"
+wait "$b"
+wait "$c"
+```
+
+## Reopen all three disks
+
+Each process starts with an empty book. Expect one leader to report
+`quorum read 10` after it checks the roster and the new read ticket.
+
+```sh
+touch "$signals/a" "$signals/b" "$signals/c"
+"$handoff" restart a "$work/east/seed" "$keys/a" "$signals" >&3 &
+a=$!
+"$handoff" restart b "$work/log-b" "$keys/b" "$signals" >&3 &
+b=$!
+"$handoff" restart c "$work/log-c" "$keys/c" "$signals" >&3 &
+c=$!
+next
+rm "$signals/a" "$signals/b" "$signals/c"
+wait "$a"
+wait "$b"
+wait "$c"
+trap - EXIT
+exec 3>&-
+```
+
+These results cover one machine with disposable keys and no client
+traffic. In a real recovery keep the old backup on hold until the new
+instance has its own verified copy at an independent site.
+
 Remove the disposable files after the drill:
 
 ```sh
@@ -207,5 +350,6 @@ Run the checker without external effects. A retry can run it again.
 Protect the executable and its environment as part of the recovery host.
 
 [book]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/book.cpp
+[handoff]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/handoff.cpp
 [worker]: https://github.com/bringhurst/quorumkit/blob/master/tools/archive/worker.cpp
 [seed]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/include/quorumkit/raft/seed.hpp

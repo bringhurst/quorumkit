@@ -8,10 +8,10 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include "quorumkit/raft/backup.hpp"
 #include "quorumkit/raft/seed.hpp"
+#include "receipts.hpp"
 
 namespace {
 
@@ -20,65 +20,9 @@ namespace raft = quorumkit::raft;
 using Peer = raft::Peer;
 constexpr uint64_t kLimit = 256 << 20;
 constexpr uint64_t kReserve = 64 << 20;
-constexpr auto kFormat = "receipts/1";
-
-// This small book takes two payments. Each row keeps a request number,
-// a charge and the reply sent to that caller. Each field fits in one byte.
-class Book {
- public:
-  unsigned Pay(unsigned request, unsigned fee) {
-    for (size_t i = 1; i < bytes_.size(); i += 3) {
-      if (request != Byte(i)) continue;
-      if (fee != Byte(i + 1)) throw std::runtime_error("Payment number already used");
-      return Byte(i + 2);
-    }
-    if (request > 255 || fee > 255 - total_ || bytes_.front() == 2) throw std::runtime_error("Book full");
-
-    total_ += fee;
-    ++bytes_.front();
-    bytes_.push_back(static_cast<char>(request));
-    bytes_.push_back(static_cast<char>(fee));
-    bytes_.push_back(static_cast<char>(total_));
-    return total_;
-  }
-
-  static Book Decode(std::string_view data) {
-    if (data.size() != 7 || data.front() != 2) throw std::runtime_error("Expected two receipts");
-    Book book;
-    const auto read = [&](size_t offset) { return static_cast<unsigned char>(data[offset]); };
-    for (size_t i = 1; i < data.size(); i += 3) {
-      if (book.Pay(read(i), read(i + 1)) != read(i + 2)) throw std::runtime_error("Wrong saved reply");
-    }
-
-    // The operator knows the two requests for this recovery. Compare
-    // both rows to reject a duplicate or a different pair with total 9.
-    if (book.bytes_ != data || book.Pay(41, 7) != 7 || book.Pay(42, 2) != 9) {
-      throw std::runtime_error("Unexpected saved results");
-    }
-    return book;
-  }
-
-  const std::string& Bytes() const { return bytes_; }
-  unsigned Total() const { return total_; }
-
- private:
-  unsigned Byte(size_t offset) const { return static_cast<unsigned char>(bytes_[offset]); }
-  std::string bytes_ = std::string(1, '\0');
-  unsigned total_ = 0;
-};
-
-Peer::Options Options(const fs::path& path, std::string group, Book& book) {
-  auto apply = [&](const raft::AppliedData& entry) {
-    if (entry.data.size() != 2) throw std::runtime_error("Invalid payment");
-    book.Pay(static_cast<unsigned char>(entry.data[0]), static_cast<unsigned char>(entry.data[1]));
-  };
-
-  auto prepare = [&](const raft::AppliedData& image) {
-    auto copy = Book::Decode(image.data);
-    return [&, copy = std::move(copy)]() mutable { book = std::move(copy); };
-  };
-  return {std::move(group), "a", path, apply, prepare, kFormat};
-}
+using registry::Book;
+using registry::kFormat;
+using registry::Options;
 
 void Save(const fs::path& root) {
   raft::Backup job({root / "queue", "district-2026", "morning", "fees", kFormat, 3, kLimit, kReserve});
