@@ -154,4 +154,22 @@ example : CurrentReport freshRows 8 0 1 1 := by
   exact source
 
 end Seal
+
+-- Keep the source numbering. Even a missing old ACK that the writer
+-- ignored must leave a hole before the checker can use a later read.
+private def everyGap (lines : List String) : Bool :=
+  check (tape lines) == .pass && (List.range lines.length).all fun i =>
+    check (tape (lines.eraseIdx i)) == .missing (i + 1)
+
+private def correction := saved ++ ["12 reply 41 7 0", "13 intent 8 0 1 2 2 3",
+  "14 fence 8 0 1 1", "15 report 8 0 1 1", "16 crash 8", "17 recover 8", "18 report 8 0 1 1",
+  "19 seal 8 0 1", "20 link 8 1 1 1 2 2 3", "21 activate 1 2", "22 stale-ack 0 1 1",
+  "23 refuse 0 1 1 1", "24 barrier 1 0", "25 fresh 7 0 1 1", "26 record 0 41 0 255",
+  "27 expire 0 1", "28 expired 7 0 1", "29 end"]
+
+#guard everyGap correction
+#guard everyGap (move ++ ["6 accept 1042 9 3 1", "7 end"])
+#guard check (tape (correction.set 25 "26 record 0 41 0 254")) == .conflict 26 "record disagrees"
+#guard check (tape (correction.set 17 "18 seal 8 0 1")) == .conflict 18 "seal without a current report"
+
 end HistoryTests.Recording

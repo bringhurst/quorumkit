@@ -107,6 +107,37 @@ outcome.
 [dispatch]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Callbacks.lean
 [synced]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Synced.lean
 
+## Which line is missing?
+
+Give Bob the [numbered recording][numbered-run] of request 41. The
+service saves two bytes, `0` and `255`, in log 7 at offset 0. Alice
+loses the reply and retries on a second connection. The coordinator
+then crashes between a disk report and the seal. Can Bob check the
+seal with the first report alone?
+
+Run `lake build HistoryTests.Recording` from the checkout root.
+`correction` has 29 lines. The coordinator needs the report at line 18
+because the crash cleared its inbox. [seal_source][seal-source] traces
+the new report to a disk that saved its fence. Replace that report with
+a seal and the [checker][recording] stops at line 18. Change the last
+byte of Bob's read to `254` and the first disagreement is at line 26.
+
+Delete each line in turn. [everyGap][numbered-run] checks that the
+reader reports its number, including a missing final `end`. Repeat
+with the seven lines of the ownership change. The host must number
+facts before they can go missing and write `end` after the last one.
+Renumbering the remaining facts can hide a hole.
+
+The [proof of a retry][read-back] uses the same caller contract as the
+partition model. It assumes the recording names the actual commands,
+saves, acknowledgments and barriers in order. This example covers one
+append at a time and closes a fully committed segment.
+
+[numbered-run]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Recording.lean
+[seal-source]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/Seal.lean
+[recording]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Recording.lean
+[read-back]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/Observations.lean
+
 ## How far did the searches get?
 
 Each breadth-first search keeps the first path to a state. Depth is
