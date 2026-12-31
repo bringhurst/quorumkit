@@ -160,6 +160,30 @@ uses those links to place every record at its original offset. The host
 must get the first segment from current metadata, authenticate the commit
 count and read intact copies. The retry also needs a durable result table.
 
+## Can the archive delete the old file now?
+
+Bob still has the first segment open. The archive also has it open to
+repair another disk. Advance the log start to 2. New readers must move
+on. Can the archive delete the file when Bob closes it?
+
+Run `lake build HistoryTests.Retention` from the checkout root.
+In [the race][file-race], Bob's close leaves the repair running. Each
+open has a **pin**, a ticket that keeps the file on disk. The file can
+go after both tickets come back. The host checks the committed log start,
+segment identity, copy number and directory revision under the same lock
+it uses to open and delete the file.
+
+Repeat the run. This time stop the process with both handles open before
+the log start moves. After those handles close, the new process opens the
+same disk. It gives the first reader serial number zero again. Deliver
+Bob's old close. [Session.stale_close][pins]
+shows why the new reader keeps the file. The host must give each process
+a fresh increasing number. [Holding.protected][pins] covers the time
+between opening a file and releasing that particular ticket.
+
+[file-race]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Retention.lean
+[pins]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Retention.lean
+
 ## Could a late save hide an early receipt?
 
 Run `lake build HistoryTests.AppendReceipts`. Give each reader the same

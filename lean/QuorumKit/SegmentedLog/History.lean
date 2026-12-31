@@ -7,6 +7,7 @@ import QuorumKit.SegmentedLog.History.Receipts
 import QuorumKit.SegmentedLog.History.Rejoin
 import QuorumKit.SegmentedLog.History.Replication
 import QuorumKit.SegmentedLog.History.Requests
+import QuorumKit.SegmentedLog.History.Retention
 import QuorumKit.SegmentedLog.History.Roll
 import QuorumKit.SegmentedLog.History.Seal
 import QuorumKit.SegmentedLog.History.Stream
