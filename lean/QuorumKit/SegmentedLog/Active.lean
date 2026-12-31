@@ -61,27 +61,34 @@ def Writer.hear (writerState : Writer segment Value) (ack : Ack) : Writer segmen
 def Writer.committed (writerState : Writer segment Value) : Nat :=
   if segment.valid then (segment.copies.map writerState.counts).foldr min writerState.issued.length else 0
 
-/-- The host can lose the staged record on a crash. -/
+/-- A crash leaves the saved prefix and can lose the whole queue. -/
 structure Disk (segment : Segment) (peer : Nat) (Value : Type) where
   saved : List Value := []
-  pending : Option Value := none
+  pending : List Value := []
   fenced : Bool := false
   deriving DecidableEq, Repr
 
+/-- The next frame follows all earlier frames, including those still in
+memory. A duplicate or gap must leave the queue alone. -/
 def Disk.stage (disk : Disk segment peer Value) (sender : Nat) (frame : Frame Value) :
     Option (Disk segment peer Value) :=
   if segment.valid ∧ peer ∈ segment.copies ∧ frame.segment = segment ∧ sender = segment.writer ∧
-      disk.fenced = false ∧ disk.pending.isNone ∧ frame.index = disk.saved.length then
-    some { disk with pending := some frame.record }
+      disk.fenced = false ∧ frame.index = disk.saved.length + disk.pending.length then
+    some { disk with pending := disk.pending ++ [frame.record] }
   else none
 
-/-- Finish the save before sending any ACK. On an I/O error stop and
-recover the last complete image. A torn save leaves the earlier image. -/
-def Disk.flush (disk : Disk segment peer Value) : Disk segment peer Value :=
-  { disk with saved := disk.saved ++ disk.pending.toList, pending := none }
+/-- Finish up to `count` queued records in order. The host must wait for
+this prefix to reach durable storage before sending the cumulative ACK. -/
+def Disk.flushBatch (disk : Disk segment peer Value) (count : Nat) : Disk segment peer Value :=
+  { disk with saved := disk.saved ++ disk.pending.take count, pending := disk.pending.drop count }
 
+/-- The seal drains every outstanding batch before reporting a length. -/
+def Disk.flush (disk : Disk segment peer Value) : Disk segment peer Value :=
+  { disk with saved := disk.saved ++ disk.pending, pending := [] }
+
+/-- On a failed save, recover the last complete prefix before resuming. -/
 def Disk.recover (disk : Disk segment peer Value) : Disk segment peer Value :=
-  { disk with pending := none }
+  { disk with pending := [] }
 
 def Disk.ack (disk : Disk segment peer Value) : Ack :=
   ⟨segment, peer, disk.saved.length⟩

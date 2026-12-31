@@ -12,7 +12,7 @@ open QuorumKit.SegmentedLog
 
 private def segment : Segment := ⟨17, 2, 9, 24, 1, [1, 2, 3]⟩
 private def old : Segment := { segment with generation := 8 }
-private def staged : Disk segment 3 Nat := { saved := List.range 6, pending := some 6 }
+private def staged : Disk segment 3 Nat := { saved := List.range 6, pending := [6] }
 private def long : Report Nat := ⟨segment, 3, List.range 7⟩
 private def short : Report Nat := ⟨segment, 3, List.range 6⟩
 private def closed : Disk segment 3 Nat := { saved := long.records, fenced := true }
@@ -55,11 +55,21 @@ private def saved : Disk one 1 Nat := { saved := [7], fenced := true }
 private def report : Report Nat := ⟨one, 1, [7]⟩
 
 example : History.Run [7] saved [saved.ack] [report] := by
-  have stagedOne : History.Run [7] ({ pending := some 7 } : Disk one 1 Nat) [] [] :=
+  have stagedOne : History.Run [7] ({ pending := [7] } : Disk one 1 Nat) [] [] :=
     .stage (sender := 1) (frame := first) .start rfl (by decide)
 
   have stopped : History.Run [7] saved [] [report] :=
     .freeze (request := one) stagedOne (by decide)
   exact stopped.restart.ack
+
+-- An ACK can wait in the network while the second frame vanishes.
+-- The first frame stays on disk through both the crash and the seal.
+example : History.Run [7, 8] saved [saved.ack] [report] := by
+  have stagedOne : History.Run [7, 8] ({ pending := [7] } : Disk one 1 Nat) [] [] :=
+    .stage (sender := 1) (frame := first) .start rfl (by decide)
+  have stagedTwo : History.Run [7, 8] ({ pending := [7, 8] } : Disk one 1 Nat) [] [] :=
+    .stage (sender := 1) (frame := ⟨one, 1, 8⟩) stagedOne rfl (by decide)
+
+  exact .freeze (request := one) (stagedTwo.batch 1).ack.restart (by decide)
 
 end HistoryTests.Seal
