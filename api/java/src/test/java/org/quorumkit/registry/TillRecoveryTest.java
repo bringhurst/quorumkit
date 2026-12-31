@@ -5,19 +5,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.concurrent.Executors;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.machine.Transition;
+import org.quorumkit.paxos.CheckpointCopy;
 import org.quorumkit.paxos.Journal;
 import org.quorumkit.paxos.Paxos;
+import org.quorumkit.paxos.PaxosGroup;
+import org.quorumkit.paxos.VotingSets;
 import org.quorumkit.raft.CommitPosition;
 import org.quorumkit.raft.Raft;
 
@@ -149,6 +154,60 @@ class TillRecoveryTest {
       assertEquals(OptionalInt.empty(), a.submit(CONFLICT));
       check(a.readWithQuorum());
     }
+  }
+
+  @Test
+  void twoOfflineReaders(@TempDir Path directory) throws Exception {
+    var counts = Paxos.majority("fees", 1).withCheckpoints("fees/1");
+    var named = new VotingSets("fees", 1, List.of(1L), List.of(1L)).withCheckpoints("fees/1");
+    exchange(directory, counts, named, "fees");
+    exchange(directory, named, counts, "fees-sets");
+  }
+
+  private static void exchange(Path directory, PaxosGroup group, PaxosGroup different, String mode)
+      throws Exception {
+    var instance = "district-2026";
+    CheckpointCopy first;
+    byte[] later;
+    try (var a = group.create(0, Journal.memory(), FEES)) {
+      a.prepare();
+      a.submit(FIRST);
+      assertEquals(1, a.saveCheckpoint());
+      first = a.pinCheckpoint(1).orElseThrow();
+      a.submit(NEXT);
+      assertEquals(2, a.saveCheckpoint());
+      try (var current = a.pinCheckpoint(2).orElseThrow()) {
+        later = current.encode(instance, 1);
+      }
+    }
+
+    // The worker has no access to the voter. Its copy still names slot 1.
+    try (first;
+        var worker = Executors.newSingleThreadExecutor()) {
+      var job = worker.submit(() -> first.encode(instance, 1));
+      Files.write(directory.resolve("first"), job.get());
+      assertEquals(1, first.cut());
+    }
+    assertThrows(IllegalStateException.class, () -> first.encode(instance, 1));
+
+    var program = System.getProperty("quorumkit.paxos.exchange");
+    if (program == null) {
+      throw new IllegalStateException("Missing Paxos reader");
+    }
+    var process =
+        new ProcessBuilder(program, mode).directory(directory.toFile()).inheritIO().start();
+    assertEquals(0, process.waitFor());
+    var bytes = Files.readAllBytes(directory.resolve("second"));
+    assertArrayEquals(later, bytes);
+    assertThrows(
+        IllegalStateException.class, () -> CheckpointCopy.read(different, instance, bytes, FEES));
+    var restored = CheckpointCopy.read(group, instance, bytes, FEES);
+    assertEquals(2, restored.cut());
+    assertEquals(1, restored.resultsFrom());
+    check(restored.state());
+    assertEquals(OptionalInt.of(7), restored.state().charge(FIRST).result());
+    assertEquals(OptionalInt.empty(), restored.state().charge(CONFLICT).result());
+    assertEquals(OptionalInt.of(10), restored.state().charge(new Fee(43, 1)).result());
   }
 
   private static void check(Book book) {

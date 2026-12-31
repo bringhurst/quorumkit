@@ -42,6 +42,7 @@ class Frozen {
   explicit Frozen(Checkpoint checkpoint);
 
   const Checkpoint& Get() const { return *copy_; }
+  std::shared_ptr<const Checkpoint> Share() const { return copy_; }
   Slot Cut() const { return copy_->cut; }
   uint32_t Checksum() const { return checksum_; }
 

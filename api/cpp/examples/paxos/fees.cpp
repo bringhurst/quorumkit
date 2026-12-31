@@ -11,6 +11,7 @@
 
 namespace {
 
+using quorumkit::paxos::CheckpointCopy;
 using quorumkit::paxos::Driver;
 using quorumkit::paxos::MemoryJournal;
 using quorumkit::paxos::Options;
@@ -72,6 +73,7 @@ int main() {
   const std::string first{41, 7};
   const std::string second{42, 2};
   MemoryJournal disk;
+  std::optional<CheckpointCopy> pinned;
   {
     auto a = Driver::Create(fees, disk);
     (void)a.Prepare();
@@ -79,6 +81,7 @@ int main() {
     (void)book.Apply(a.Submit(first).ready.at(0).command.value());  // Lose the reply.
     const auto before = a.GetStatus();
     a.SaveCheckpoint({before.delivered, book.Bytes()});
+    pinned = a.PinCheckpoint(1);
     const auto saved = a.GetStatus();
     std::cout << "Cut " << saved.cut << ", slots left " << before.Headroom().value() << " -> "
               << saved.Headroom().value() << '\n';
@@ -101,4 +104,15 @@ int main() {
     throw std::runtime_error("Retry changed the fee book");
   }
   std::cout << "Request 41: " << retry.value() << ", total " << book.Total() << '\n';
+
+  // The directory of groups assigns a fresh instance name to each book.
+  // This one keeps every saved result from slot 1 through the selected cut.
+  a.SaveCheckpoint({a.GetStatus().delivered, book.Bytes()});
+  const auto bytes = pinned.value().Encode("district-2026", 1);
+  const auto saved = CheckpointCopy::Read(fees, "district-2026", bytes);
+  auto earlier = Book::Restore(saved.state);
+  if (saved.cut != 1 || saved.results_from != 1 || earlier.Apply(first) != 7 || earlier.Total() != 7) {
+    throw std::runtime_error("Wrong offline receipt");
+  }
+  std::cout << "Pinned slot " << saved.cut << ", total " << earlier.Total() << '\n';
 }

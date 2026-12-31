@@ -46,6 +46,8 @@ public final class NativeHandle implements AutoCloseable {
   private static final MethodHandle ABD_CREATE = bind("abd_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle PAXOS_CREATE =
       bind("paxos_create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle PAXOS_PIN =
+      bind("paxos_pin", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
   private static final MethodHandle FAST_CREATE =
       bind("fast_create", FunctionDescriptor.of(ADDRESS));
   private static final MethodHandle RING_CREATE =
@@ -239,6 +241,53 @@ public final class NativeHandle implements AutoCloseable {
     return new NativeHandle(PAXOS_CREATE);
   }
 
+  /// Hold the saved checkpoint after the last application callback returns.
+  ///
+  /// @param cut exact published slot observed by this host
+  /// @return a transferable reference without any voting state
+  public PinnedBook pinBook(long cut) {
+    checkOwner();
+    return new PinnedBook(handle, cut);
+  }
+
+  /// The immutable image can move to another thread. Protect the reply buffer and close separately
+  /// from the voter. Neither operation takes a lock on the journal.
+  public static final class PinnedBook implements AutoCloseable {
+    private final MemorySegment copy;
+    private boolean closed;
+
+    private PinnedBook(MemorySegment owner, long cut) {
+      try {
+        copy = (MemorySegment) PAXOS_PIN.invokeExact(owner, cut);
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+      if (copy.equals(MemorySegment.NULL)) {
+        throw new IllegalStateException("Cannot pin the published Paxos checkpoint");
+      }
+    }
+
+    /// Encode the selected checkpoint on a worker.
+    ///
+    /// @param instance unique group lifetime
+    /// @param from first slot with saved results
+    /// @return private bytes for the archive
+    public synchronized byte[] encode(byte[] instance, long from) {
+      if (closed) {
+        throw new IllegalStateException("Checkpoint copy closed");
+      }
+      return invoke(copy, 0, from, instance);
+    }
+
+    @Override
+    public synchronized void close() {
+      if (!closed) {
+        closed = true;
+        release(copy);
+      }
+    }
+  }
+
   /// {@return an unopened handle for the Fast Paxos bridge}
   public static NativeHandle fast() {
     return new NativeHandle(FAST_CREATE);
@@ -315,7 +364,10 @@ public final class NativeHandle implements AutoCloseable {
   public void close() {
     checkOwner();
     closed = true;
+    release(handle);
+  }
 
+  private static void release(MemorySegment handle) {
     try {
       CLOSE.invokeExact(handle);
     } catch (Throwable failure) {
@@ -334,7 +386,12 @@ public final class NativeHandle implements AutoCloseable {
   ///   thread
   public ByteBuffer call(int operation, long argument, byte[] request) {
     checkOwner();
+    return ByteBuffer.wrap(invoke(handle, operation, argument, request));
+  }
 
+  // Callers hold either the driver thread or the independent book lock until the last byte is
+  // copied.
+  private static byte[] invoke(MemorySegment handle, int operation, long argument, byte[] request) {
     try (var arena = Arena.ofConfined()) {
       var input = arena.allocateFrom(JAVA_BYTE, request);
       var output = arena.allocate(ADDRESS);
@@ -356,7 +413,7 @@ public final class NativeHandle implements AutoCloseable {
         throw new IllegalStateException(new String(bytes, UTF_8));
       }
 
-      return ByteBuffer.wrap(bytes);
+      return bytes;
     }
   }
 }

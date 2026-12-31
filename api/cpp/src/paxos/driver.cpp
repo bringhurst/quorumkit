@@ -66,6 +66,17 @@ class Driver::State {
     return checkpoint_.Get();
   }
 
+  std::optional<CheckpointCopy> PinCheckpoint(Slot minimum) const {
+    CheckRunning();
+    if (Format().empty()) throw std::logic_error("A full-log group cannot export a checkpoint");
+    if (minimum > kLastSlot) throw std::invalid_argument("Invalid minimum checkpoint slot");
+    if (!checkpoint_.Cut() || checkpoint_.Cut() < minimum) return std::nullopt;
+
+    // A takeover may have delivered a suffix since this save. Only the
+    // pinned image and its own cut belong to the worker.
+    return CheckpointCopy(checkpoint_.Share(), options_.ArchivePolicy(), std::string(Format()));
+  }
+
   void SaveCheckpoint(Checkpoint checkpoint) {
     CheckRunning();
     if (Format().empty() || checkpoint.cut <= checkpoint_.Cut() || checkpoint.cut > delivered_ ||
@@ -721,6 +732,7 @@ Driver::~Driver() = default;
 
 Status Driver::GetStatus() const { return state_->GetStatus(); }
 std::optional<Checkpoint> Driver::GetCheckpoint() const { return state_->GetCheckpoint(); }
+std::optional<CheckpointCopy> Driver::PinCheckpoint(Slot minimum) const { return state_->PinCheckpoint(minimum); }
 void Driver::SaveCheckpoint(Checkpoint checkpoint) { state_->SaveCheckpoint(std::move(checkpoint)); }
 Step Driver::Prepare() { return state_->Prepare(); }
 Step Driver::Submit(std::string_view command) { return state_->Submit(command); }

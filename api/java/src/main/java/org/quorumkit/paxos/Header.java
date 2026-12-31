@@ -63,13 +63,13 @@ final class Header {
       var path = directory.path().toString().getBytes(UTF_8);
       return header(
           group,
-          Integer.BYTES + path.length,
+          1 + Integer.BYTES + path.length,
           out -> out.put((byte) 2).putInt(path.length).put(path));
     }
 
     var loaded = ((Journal.Storage) journal).load();
     if (loaded.isEmpty()) {
-      return header(group, 0, out -> out.put((byte) 0));
+      return header(group, 1, out -> out.put((byte) 0));
     }
 
     var saved = loaded.orElseThrow();
@@ -82,7 +82,7 @@ final class Header {
       throw new IllegalStateException("Wrong Paxos journal length");
     }
 
-    int bytes = 2 * Long.BYTES + 3 * Integer.BYTES + base.remaining() + segment.remaining();
+    int bytes = 1 + 2 * Long.BYTES + 3 * Integer.BYTES + base.remaining() + segment.remaining();
     return header(
         group,
         bytes,
@@ -96,11 +96,18 @@ final class Header {
         });
   }
 
-  private static byte[] header(PaxosGroup group, int storageBytes, Consumer<ByteBuffer> storage) {
+  static byte[] book(PaxosGroup group, byte[] instance, byte[] record) {
+    return header(
+        group,
+        Integer.BYTES + instance.length + record.length,
+        out -> out.putInt(instance.length).put(instance).put(record));
+  }
+
+  private static byte[] header(PaxosGroup group, int suffixBytes, Consumer<ByteBuffer> suffix) {
     var name = group.group().getBytes(UTF_8);
     var format = group.checkpointFormat().orElse("").getBytes(UTF_8);
     int header = 2 * Integer.BYTES + name.length + Long.BYTES + policyBytes(group) + format.length;
-    var out = ByteBuffer.allocate(header + 1 + storageBytes);
+    var out = ByteBuffer.allocate(header + suffixBytes);
 
     out.putInt(name.length).put(name).putLong(group.size());
     switch (group) {
@@ -112,7 +119,7 @@ final class Header {
     }
 
     out.putInt(format.length).put(format);
-    storage.accept(out);
+    suffix.accept(out);
     return out.array();
   }
 }

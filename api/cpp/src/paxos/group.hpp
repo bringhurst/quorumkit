@@ -19,6 +19,7 @@ class Group {
 
   std::string_view Format() const;
   std::string Version(std::string_view format) const;
+  std::string ArchivePolicy() const;
   bool Prepared(const std::map<Peer, Row>& promises) const;
   Peer Select(Ballot ballot, std::span<const quorumkit_paxos_promise> replies) const;
   bool Learned(uint64_t votes) const;

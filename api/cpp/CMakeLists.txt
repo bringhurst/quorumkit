@@ -62,6 +62,7 @@ endif()
 
 add_library(quorumkit_paxos STATIC
   src/paxos/batch.cpp
+  src/paxos/checkpoint_copy.cpp
   src/paxos/driver.cpp
   src/paxos/group.cpp
   src/paxos/journal.cpp

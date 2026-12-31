@@ -119,6 +119,30 @@ public final class Replica<S, C, R> implements AutoCloseable {
     return state;
   }
 
+  /// Pin the latest published checkpoint after applying the current step. The copy owns its bytes
+  /// through later saves and after closing the replica. Close it when the worker finishes.
+  ///
+  /// @param minimumSlot lowest acceptable cut, inclusive. Zero selects any checkpoint
+  /// @return an independent copy, empty until a checkpoint covers the requested slot
+  /// @throws IllegalStateException for a full-log group or closed replica
+  /// @throws IllegalArgumentException for a negative minimum
+  public Optional<CheckpointCopy> pinCheckpoint(long minimumSlot) {
+    checkOpen();
+    if (minimumSlot < 0) {
+      throw new IllegalArgumentException("Expected a nonnegative slot");
+    }
+    if (group.checkpointFormat().isEmpty()) {
+      throw new IllegalStateException("A full-log group cannot export a checkpoint");
+    }
+    long cut = status.cut();
+    if (cut == 0 || cut < minimumSlot) {
+      return Optional.empty();
+    }
+
+    // A Java store has completed publication and the application has consumed every effect.
+    return Optional.of(new CheckpointCopy(handle, cut));
+  }
+
   /// Save the current state and all its receipts. Close the slots through [Status#delivered]. The
   /// store also saves this peer's own promise and any votes above the cut. Finish pending reads
   /// first. A checkpoint drops the tickets it covers.
