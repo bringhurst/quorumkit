@@ -72,12 +72,53 @@ std::error_code Driver::AppendProposal(TimeMs now, uint64_t expected_term, Entry
   return QueueAppends();
 }
 
+std::error_code Driver::QueueSnapshot(std::string_view peer) {
+  protocol::SnapshotRequest request;
+  uint64_t id;
+  if (auto error = replica_->BuildSnapshot(peer, request, id)) {
+    return error;
+  }
+
+  outgoing_.push_back({.token = {.peer = std::string(peer),
+                                 .kind = RequestKind::kSnapshot,
+                                 .term = request.term,
+                                 .id = id,
+                                 .queued_at = now_},
+                       .request = std::move(request)});
+  return {};
+}
+
+std::error_code Driver::OfferSnapshots(std::span<std::string_view> waiting) {
+  if (waiting.empty()) {
+    return {};
+  }
+
+  const auto limit = *options_.max_snapshot_flights;
+  const auto busy = replica_->SnapshotFlights();
+  if (busy >= limit) {
+    return {};
+  }
+
+  // ReplicationPeers visits names in order. Start after the last offer
+  // even if it failed or its peer left. An offline first peer must not
+  // consume every chance to catch up. Only an admitted offer gets a ticket.
+  std::ranges::rotate(waiting, std::ranges::upper_bound(waiting, last_snapshot_peer_));
+  for (const auto peer : waiting.first(std::min(waiting.size(), limit - busy))) {
+    if (auto ec = QueueSnapshot(peer)) {
+      return ec;
+    }
+    last_snapshot_peer_ = peer;
+  }
+  return {};
+}
+
 std::error_code Driver::QueueAppends() {
   heartbeat_deadline_ = detail::After(now_, options_.heartbeat_ms);
   const auto peers = replica_->ReplicationPeers();
   std::erase_if(last_contact_,
                 [&](const auto& contact) { return !std::binary_search(peers.begin(), peers.end(), contact.first); });
 
+  std::vector<std::string_view> waiting;
   const auto lease_send_time = options_.leader_lease_ms != 0 ? std::optional{now_} : std::nullopt;
   for (const auto& peer : peers) {
     detail::ReplicaState::AppendBatch batch;
@@ -98,15 +139,11 @@ std::error_code Driver::QueueAppends() {
         continue;
       }
 
-      protocol::SnapshotRequest request;
-      uint64_t id;
-      if (auto error = replica_->BuildSnapshot(peer, request, id)) {
+      if (options_.max_snapshot_flights) {
+        waiting.emplace_back(peer);
+      } else if (auto error = QueueSnapshot(peer)) {
         return error;
       }
-
-      outgoing_.push_back(
-          {.token = {.peer = peer, .kind = RequestKind::kSnapshot, .term = request.term, .id = id, .queued_at = now_},
-           .request = std::move(request)});
       continue;
     }
 
@@ -127,7 +164,7 @@ std::error_code Driver::QueueAppends() {
                          .request = std::move(batch.request)});
   }
 
-  return {};
+  return OfferSnapshots(waiting);
 }
 
 std::error_code Driver::ReceiveAppend(TimeMs now, const protocol::AppendHeader& header,

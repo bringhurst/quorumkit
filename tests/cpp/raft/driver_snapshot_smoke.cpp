@@ -270,6 +270,60 @@ void RestoreBeforeTraffic() {
   assert(ec == std::errc::invalid_argument && order == std::vector{1});
 }
 
+// B holds one of two slots. Lose C's reply. D must get the other slot
+// and keep receiving appends while B and E wait for their images.
+void RotateOffers() {
+  Disk disk;
+  auto timing = kTiming;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  std::error_code error;
+  timing.max_snapshot_flights = 0;
+  assert(!Driver::Open(Config({"a"}), timing, std::make_unique<MemoryStorage>(disk), {}, 0, apply, error));
+  assert(error == std::errc::invalid_argument);
+
+  timing.max_snapshot_flights = 2;
+  auto driver = Driver::Open(Config({"a"}), timing, std::make_unique<MemoryStorage>(disk), {}, 0, apply, error);
+  assert(driver && !error && !driver->Tick(40));
+  assert(!driver->SaveSnapshot(40, [](const auto&) { return SnapshotPublication{.error = {}, .published = true}; }));
+  LogPosition fee;
+  assert(!driver->Submit(40, 1, "7", fee) && driver->AppliedIndex() == fee.index);
+
+  MembershipRead read;
+  MembershipView view;
+  assert(!driver->BeginMembershipRead(40, 1, read) && !driver->CheckMembershipRead(read, view));
+  assert(!driver->ChangeVoters(40, view, {"a", "b", "c", "d", "e"}));
+
+  const Reply missing = protocol::AppendResponse{.term = 1, .success = false, .last_index = 0};
+  const auto probes = driver->TakeRequests();
+  assert(probes.size() == 4);
+  for (const auto& probe : probes) {
+    assert(probe.token.kind == RequestKind::kAppend && !driver->Complete(41, probe.token, &missing));
+  }
+
+  assert(!driver->Tick(50));
+  const auto first = driver->TakeRequests();
+  assert(first.size() == 2 && first[0].token.peer == "b" && first[1].token.peer == "c");
+  assert(first[0].token.kind == RequestKind::kSnapshot && first[1].token.kind == RequestKind::kSnapshot);
+  assert(!driver->Complete(51, first[1].token, nullptr));
+  assert(!driver->Tick(60));
+  const auto next = driver->TakeRequests();
+  assert(next.size() == 1 && next[0].token.peer == "d" && next[0].token.kind == RequestKind::kSnapshot);
+
+  // C's late success has no ticket. D's current success lets the
+  // leader send the fee that follows the cut on the next heartbeat.
+  const Reply installed = protocol::SnapshotResponse{.term = 1, .success = true};
+  assert(!driver->Complete(61, first[1].token, &installed));
+  assert(!driver->Complete(61, next[0].token, &installed));
+  assert(!driver->Tick(70));
+  const auto mixed = driver->TakeRequests();
+  assert(mixed.size() == 2);
+  assert(mixed[0].token.peer == "d" && mixed[0].token.kind == RequestKind::kAppend);
+  assert(mixed[1].token.peer == "e" && mixed[1].token.kind == RequestKind::kSnapshot);
+  const auto& append = std::get<protocol::AppendRequest>(mixed[0].request);
+  assert(append.header.previous.index + 1 == fee.index && append.entries.size() == 1);
+  assert(append.entries.front().data == "7");
+}
+
 void CheckQuorumAfterSlowSnapshot(TimeMs poll_delay, bool learner_replies) {
   Disk disk;
   disk.term_vote.term = 2;
@@ -526,6 +580,7 @@ int main() {
   quorumkit::raft::test::RejectUnreadableSnapshotBoundary();
   quorumkit::raft::test::RetryAfterFollowerCompaction();
   quorumkit::raft::test::RestoreBeforeTraffic();
+  quorumkit::raft::test::RotateOffers();
   quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(0, true);
   quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(0, false);
   quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(55, true);

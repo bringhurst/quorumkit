@@ -6,6 +6,7 @@
 use quorumkit::raft::{
     CommitPosition, Entry, LogPosition, Peer, PeerError, Request, StateMachine, WriteOutcome,
 };
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::os::unix::fs::DirBuilderExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -150,6 +151,83 @@ fn connect_before_the_first_event() -> Result<(), PeerError> {
         Err(PeerError::Invalid)
     ));
     assert!(a.status()?.leader_ready);
+    Ok(())
+}
+
+#[test]
+fn snapshot_state_sizes() -> Result<(), PeerError> {
+    const LIMIT: usize = 64 * 1024 * 1024;
+
+    // Vary the encoding size independently of the total. Every command
+    // adds one. The empty image represents the initial zero.
+    #[derive(Default)]
+    struct Book {
+        total: u8,
+        size: Cell<usize>,
+    }
+
+    impl StateMachine for Book {
+        const SNAPSHOT_FORMAT: Option<&'static str> = Some("totals/1");
+
+        fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
+            assert_eq!(entry.data, b"1");
+            self.total += 1;
+            Ok(())
+        }
+
+        fn snapshot(&self) -> io::Result<Vec<u8>> {
+            Ok(vec![self.total; self.size.get()])
+        }
+
+        fn prepare_restore(&self, image: Entry<'_>) -> io::Result<Self> {
+            assert_eq!(image.position.index, 4);
+            assert_eq!(image.data.len(), LIMIT);
+            assert!(image.data.iter().all(|byte| *byte == 3));
+            Ok(Self {
+                total: 3,
+                size: Cell::new(LIMIT),
+            })
+        }
+    }
+
+    let registry = Registry::new();
+    let mut a = Peer::create(
+        "fees",
+        "a",
+        &registry.0,
+        &["a"],
+        Book::default(),
+        Instant::now(),
+    )?;
+    let now = a.status()?.deadline;
+    a.tick(now)?;
+    let term = a.status()?.term;
+    for size in [0, 1, LIMIT - 1, LIMIT] {
+        a.state()?.size.set(size);
+        a.snapshot(now)?;
+        a.propose(now, term, b"1")?;
+    }
+
+    for size in [LIMIT + 1, 68 * 1024 * 1024] {
+        a.state()?.size.set(size);
+        let error = a.snapshot(now).unwrap_err();
+        assert!(matches!(error, PeerError::SnapshotTooLarge(n) if n == size));
+        assert_eq!(
+            error.to_string(),
+            format!("Snapshot state: {size} bytes, limit {LIMIT}")
+        );
+        assert_eq!(a.state()?.total, 4);
+    }
+    let last = a.propose(now, term, b"1")?;
+    assert_eq!(last.index, 6);
+    assert_eq!(a.state()?.total, 5);
+    drop(a);
+
+    let mut back = Peer::reopen("fees", "a", &registry.0, Book::default(), now)?;
+    assert_eq!(back.state()?.total, 3);
+    back.tick(back.status()?.deadline)?;
+    assert_eq!(back.state()?.total, 5);
+    assert_eq!(back.progress().last_update, Some(last));
     Ok(())
 }
 

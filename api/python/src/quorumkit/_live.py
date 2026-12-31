@@ -845,7 +845,14 @@ class Peer(Session):
             if self._prepare_restore is None:
                 raise ValueError("Open the voter with a snapshot reader")
 
+            # Refuse the state before ctypes makes a second copy.
+            limit = native.MAX_SNAPSHOT_BYTES
+            if type(state) is bytes and len(state) > limit:
+                raise ValueError(
+                    f"Snapshot state: {len(state)} bytes, limit {limit}"
+                )
+
             self._event(
                 self._lib.quorumkit_raft_peer_snapshot,
-                Bytes.of(state, native.MAX_COMMAND),
+                Bytes.of(state, limit),
             )

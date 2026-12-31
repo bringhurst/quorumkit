@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <limits>
 #include <utility>
@@ -238,6 +239,12 @@ std::error_code ReplicaState::BuildSnapshot(std::string_view peer, protocol::Sna
   id = ++replication_id_;
   progress.snapshot = {.id = id, .last = options_.snapshot.index};
   return {};
+}
+
+std::size_t ReplicaState::SnapshotFlights() const {
+  // A term change or removal discards the peer's progress. Count the
+  // outstanding tickets here so no second counter needs the same resets.
+  return std::ranges::count_if(progress_, [](const auto& row) { return row.second.snapshot.has_value(); });
 }
 
 bool ReplicaState::HasPendingSnapshot(std::string_view peer, uint64_t id) const {

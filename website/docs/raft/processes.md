@@ -256,6 +256,24 @@ limit applies even when A is the only voter. If the state is too large,
 A refuses the save and keeps the previous image and log. Check the
 encoded size before trying again.
 
+For a state one byte over the limit, C returns
+`QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE`. Report `state.size` and
+`QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES` together. C++ throws
+`std::length_error`, Java throws `RejectedException`, Python raises
+`ValueError` and Rust returns `PeerError::SnapshotTooLarge`. All four
+messages give the byte counts:
+
+```text
+Snapshot state: 67108865 bytes, limit 67108864
+```
+
+The native leader offers one snapshot at a time. Two 64 MiB images
+with their headers exceed the transport's 128 MiB send budget. The
+leader takes a slot before reading the image. After a failure it gives
+the next waiting peer a turn. Ordinary appends to other voters can
+continue. Set a deadline on every call so a silent peer releases its
+slot. Several groups sharing one transport still share its byte budget.
+
 A saves a snapshot at index 20, then adds Gus. The snapshot holds
 `SteveShirley` and the voter list with A alone. A can now drop the log
 through index 20. The first entry left on disk is Gus at 21.

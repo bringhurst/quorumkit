@@ -137,6 +137,60 @@ static void Names(void) {
   quorumkit_raft_peer_close(peer);
 }
 
+// The book starts at zero. Each command adds one. The test codec
+// repeats the total to fill the requested number of bytes.
+static void SnapshotSizes(void) {
+  const size_t limit = QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES;
+  assert(limit == 64 * 1024 * 1024);
+  const size_t sizes[] = {0, 1, limit - 1, limit};
+  const size_t refused[] = {limit + 1, 68 * 1024 * 1024};
+  uint8_t* state = malloc(refused[1]);
+  assert(state);
+  Peer* a = NULL;
+  assert(Create("fees", "a", "sizes", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t now = Inspect(a).deadline_ms;
+  assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t term = Inspect(a).term;
+  Position last;
+  const uint8_t one = 1;
+  const Bytes fee = {&one, 1};
+  for (unsigned total = 0; total < 4; ++total) {
+    memset(state, total, sizes[total]);
+    const Bytes image = {state, sizes[total]};
+    assert(quorumkit_raft_peer_snapshot(a, now, image) == QUORUMKIT_RAFT_PEER_OK);
+    assert(quorumkit_raft_peer_submit(a, now, term, fee, &last) == QUORUMKIT_RAFT_PEER_OK);
+    assert(Take(a, QUORUMKIT_RAFT_APPLY).bytes.data[0] == 1);
+    Drained(a);
+  }
+
+  for (unsigned i = 0; i < 2; ++i) {
+    const Bytes image = {state, refused[i]};
+    assert(quorumkit_raft_peer_snapshot(a, now, image) == QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE);
+    Progress(a, "fees", last);
+  }
+  assert(quorumkit_raft_peer_submit(a, now, term, fee, &last) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == 6);
+  Drained(a);
+  quorumkit_raft_peer_close(a);
+
+  // Both later fees are above the last legal image at index 4.
+  assert(Reopen("fees", "a", "sizes", now, &a) == QUORUMKIT_RAFT_PEER_OK);
+  const Effect saved = Take(a, QUORUMKIT_RAFT_PREPARE_IMAGE);
+  assert(saved.bytes.size == limit && memcmp(saved.bytes.data, state, limit) == 0);
+  free(state);
+  assert(quorumkit_raft_peer_prepared(a, saved.ticket) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Take(a, QUORUMKIT_RAFT_RESTORE).position.index == 4);
+  Drained(a);
+  assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
+  for (unsigned index = 5; index <= 6; ++index) {
+    const Effect applied = Take(a, QUORUMKIT_RAFT_APPLY);
+    assert(applied.position.index == index && applied.bytes.size == 1 && applied.bytes.data[0] == one);
+  }
+  Drained(a);
+  Progress(a, "fees", last);
+  quorumkit_raft_peer_close(a);
+}
+
 static void One(void) {
   Peer* a = NULL;
   const char* repeated[] = {"a", "a"};
@@ -805,6 +859,7 @@ int main(void) {
   assert(mkdtemp(path) && chdir(path) == 0);
 
   Names();
+  SnapshotSizes();
   One();
   FailedSave();
   FailedReplay();

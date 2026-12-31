@@ -139,6 +139,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code CaptureAt(uint64_t applied, const CaptureSnapshot& capture);
   [[nodiscard]] std::error_code BuildSnapshot(std::string_view peer, protocol::SnapshotRequest& request, uint64_t& id);
   [[nodiscard]] bool HasPendingSnapshot(std::string_view peer, uint64_t id) const;
+  [[nodiscard]] std::size_t SnapshotFlights() const;
   [[nodiscard]] std::error_code CompleteSnapshot(std::string_view peer, uint64_t id,
                                                  const protocol::SnapshotResponse* response, bool* contact);
 

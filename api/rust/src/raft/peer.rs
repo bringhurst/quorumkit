@@ -216,6 +216,8 @@ pub struct ApplicationProgress {
 pub enum PeerError {
     /// Invalid argument, packet, sender, ticket or time.
     Invalid,
+    /// The encoded application state exceeded 64 MiB. The voter can still serve.
+    SnapshotTooLarge(usize),
     /// Opening the store failed. Inspect the directory before retrying.
     Open,
     /// Check the disk and its owner before retrying retirement.
@@ -246,6 +248,9 @@ impl fmt::Display for PeerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid => f.write_str("invalid Raft argument, route or time"),
+            Self::SnapshotTooLarge(bytes) => {
+                write!(f, "Snapshot state: {bytes} bytes, limit 67108864")
+            }
             Self::Open => f.write_str("cannot open the Raft voter directory"),
             Self::Retire => f.write_str("cannot retire the Raft voter directory"),
             Self::TransportUnavailable => f.write_str("build with QUORUMKIT_BUILD_TRANSPORT=ON"),
