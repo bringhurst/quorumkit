@@ -38,6 +38,13 @@ class Seed final {
   std::string_view Reopen();
   SeedReceipt Publish();
 
+  // Read the completed import without opening the voter or changing its log.
+  struct Publication {
+    SeedReceipt receipt;
+    Digest book;
+  };
+  static Publication Published(const Claim& owner);
+
  private:
   enum class Step { kSource, kBuild, kReopen, kPublish, kClosed };
   void Enter(Step expected);
