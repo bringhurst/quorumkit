@@ -1,38 +1,47 @@
 #pragma once
 
+#include <memory>
+#include <utility>
+
 #include "bytes.hpp"
-#include "quorumkit/raft/volatile_storage.hpp"
-#include "segment_storage.hpp"
+#include "image.hpp"
 
 namespace quorumkit::raft::peer {
 
 void CheckDriver(std::error_code error);
 
-// The log owns terms, votes and entries. Each peer adds a store identity
-// and one application image, published with the adapter's atomic file writer.
+// The state in view borrows the immutable record. Keep the two together
+// so a later publication or a closed session cannot change a reader.
+struct Generation {
+  std::shared_ptr<const std::string> record;
+  ImageView view;
+};
+
+// Which state outlives the driver? One session owns a voter across
+// restarts. Close each log view before reopening it or ending the session.
 class Store {
  public:
-  Store(const std::string& path, bool create, ReplicaConfig& config, std::string format);
-  const std::string& Format() const { return format_; }
+  static std::unique_ptr<Store> Open(const std::string& path, bool create, ReplicaConfig& config, std::string format);
+  virtual ~Store() = default;
 
   // The caller holds the group's membership change lock across the
   // quorum read and retirement. Return false if the view is too old.
   static bool Retire(const std::string& path, const std::string& local, const MembershipView& current);
 
-  std::unique_ptr<Storage> OpenLog(LogPosition cut);
-  std::error_code Publish(std::string_view image);
-  std::string Image() const;
+  const std::string& Format() const { return format_; }
+  virtual std::unique_ptr<Storage> OpenLog(LogPosition cut) = 0;
+  virtual std::error_code Publish(std::string_view image) = 0;
+  std::optional<Generation> Pin() const;
+
+ protected:
+  Store(std::string group, std::string format) : group_(std::move(group)), format_(std::move(format)) {}
 
  private:
-  Store() = default;
-  void Lock(const std::string& path, bool create);
-
-  braft::FollowerOptions options_;
-  std::vector<braft::detail::File> locks_;
-  bool creating_ = false;
-  MemoryDisk memory_;
+  static std::unique_ptr<Store> OpenFiles(const std::string& path, bool create, ReplicaConfig& config,
+                                          std::string format);
+  virtual std::shared_ptr<const std::string> Image() const = 0;
+  std::string group_;
   std::string format_;
-  std::string image_;
 };
 
 }  // namespace quorumkit::raft::peer

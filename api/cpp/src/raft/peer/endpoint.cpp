@@ -16,7 +16,7 @@ namespace quorumkit::raft::peer {
 
 Endpoint::Endpoint(ReplicaConfig config, DriverOptions options, const std::string& path, bool create,
                    std::string format, TimeMs now)
-    : config_(std::move(config)), options_(options), store_(path, create, config_, std::move(format)) {
+    : config_(std::move(config)), options_(options), store_(Store::Open(path, create, config_, std::move(format))) {
   Restart(now);
 }
 
@@ -35,16 +35,9 @@ void Endpoint::Restart(TimeMs now) {
 
   // Check the file before opening the log. Even ordinary log recovery
   // can repair a torn tail or remove an obsolete segment.
-  auto bytes = store_.Image();
-  if (!bytes.empty()) {
-    auto image = ReadImage(bytes);
-    if (image.group != config_.group_id || image.format != store_.Format()) {
-      throw InvalidPacket();
-    }
-
-    const auto offset = static_cast<size_t>(image.state.data() - bytes.data());
-    candidate_.emplace(Candidate{NewInstance(), std::nullopt, std::move(image.snapshot), std::move(bytes), offset,
-                                 image.state.size()});
+  if (auto image = store_->Pin()) {
+    candidate_.emplace(Candidate{NewInstance(), std::nullopt, std::move(image->view.snapshot), std::move(image->record),
+                                 image->view.state});
     return;
   }
 
@@ -60,7 +53,7 @@ std::string Endpoint::Prepared(TimeMs now, uint64_t ticket) {
   auto candidate = std::move(*candidate_);
   candidate_.reset();
   if (candidate.download) {
-    return Install(driver(), now, store_, candidate, updates_);
+    return Install(driver(), now, *store_, candidate, updates_);
   }
 
   // RESTORE activates the private state. No second decode can fail after repair.
@@ -90,7 +83,7 @@ void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
   };
 
   const auto cut = saved ? saved->position : LogPosition{};
-  auto log = store_.OpenLog(cut);
+  auto log = store_->OpenLog(cut);
   if (log->FirstIndex() <= cut.index) {
     // This host has decoded the image. Driver::Open calls prepare after
     // checking the hard state, terms and voter lists. A conflicting or
@@ -110,7 +103,7 @@ void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
 }
 
 std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
-  if (store_.Format().empty()) {
+  if (store_->Format().empty()) {
     return std::make_error_code(std::errc::operation_not_supported);
   }
 
@@ -121,8 +114,8 @@ std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
   }
 
   return driver().SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
-    const auto image = WriteImage(config_.group_id, store_.Format(), metadata, data);
-    return SnapshotPublication{.error = store_.Publish(image), .published = true};
+    const auto image = WriteImage(config_.group_id, store_->Format(), metadata, data);
+    return SnapshotPublication{.error = store_->Publish(image), .published = true};
   });
 }
 
@@ -135,7 +128,7 @@ std::vector<Call> Endpoint::TakeRequests() {
       throw std::overflow_error("Raft call numbers exhausted");
     }
 
-    outgoing.push_back({++sequence_, request.token.peer, Encode(request, store_), request.token.kind});
+    outgoing.push_back({++sequence_, request.token.peer, Encode(request, *store_), request.token.kind});
     calls_.emplace(sequence_, std::move(request.token));
   }
 
@@ -148,7 +141,7 @@ std::string Endpoint::Receive(TimeMs now, std::string_view sender, std::string_v
   }
 
   const protocol::Route route{config_.group_id, std::string(sender), config_.local_peer};
-  return peer::Receive(driver(), now, route, Reader{packet}, store_, candidate_);
+  return peer::Receive(driver(), now, route, Reader{packet}, *store_, candidate_);
 }
 
 std::error_code Endpoint::Complete(TimeMs now, std::string_view sender, uint64_t id, std::string_view reply) {

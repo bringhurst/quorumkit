@@ -1,6 +1,8 @@
 # Use the same packet and log code in each language that hosts a Raft voter.
 find_package(ZLIB 1.2.9 REQUIRED)
-add_library(quorumkit_raft_host STATIC EXCLUDE_FROM_ALL endpoint.cpp image.cpp packets.cpp profile.cpp store.cpp)
+add_library(quorumkit_raft_host STATIC EXCLUDE_FROM_ALL
+  endpoint.cpp file_session.cpp image.cpp packets.cpp profile.cpp store.cpp
+)
 target_include_directories(quorumkit_raft_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(quorumkit_raft_host PUBLIC
   QuorumKit::Raft quorumkit_record_io
@@ -52,6 +54,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_link_libraries(raft_image PRIVATE quorumkit_raft_host ZLIB::ZLIB)
   add_test(NAME raft_image COMMAND raft_image)
   set_tests_properties(raft_image PROPERTIES LABELS simulation)
+
+  add_executable(raft_session "${PROJECT_SOURCE_DIR}/tests/cpp/raft/session.cpp")
+  target_compile_options(raft_session PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_session PRIVATE quorumkit_raft_host)
+  add_test(NAME raft_session COMMAND raft_session)
+  set_tests_properties(raft_session PROPERTIES LABELS simulation)
 
   add_executable(raft_endpoint "${PROJECT_SOURCE_DIR}/tests/cpp/raft/endpoint.cpp")
   target_compile_options(raft_endpoint PRIVATE -UNDEBUG -Wall -Wextra -Werror)

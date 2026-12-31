@@ -27,11 +27,10 @@ struct Candidate {
   uint64_t ticket;
   std::optional<uint64_t> download;
   SnapshotMetadata snapshot;
-  std::string record;
-  size_t state_offset;
-  size_t state_size;
+  std::shared_ptr<const std::string> record;
+  std::string_view state;  // Borrows record until the host finishes preparation.
 
-  std::string_view State() const { return std::string_view(record).substr(state_offset, state_size); }
+  std::string_view State() const { return state; }
 };
 
 // One driver, its log and its outstanding calls. The owner applies the
@@ -63,7 +62,8 @@ class Endpoint final {
 
   ReplicaConfig config_;
   DriverOptions options_;
-  Store store_;
+  // Destroy the driver and its log before releasing the voter lease.
+  std::unique_ptr<Store> store_;
   std::vector<Update> updates_;
   std::optional<Candidate> candidate_;
   uint64_t sequence_ = 0;
