@@ -122,7 +122,7 @@ private def priorConflict (seen : List (Nat × Fee)) (charge : Fee) : Option Nat
   seen.findSome? fun (tick, prior) =>
     if (conflict [prior, charge]).isSome then some tick else none
 
-private def receipts (notes : List Note) : String := Id.run do
+private def results (notes : List Note) : String := Id.run do
   let mut charges : List (Nat × Fee) := []
   let mut reads := []
   let mut calls : List (Nat × Nat × String) := []
@@ -135,7 +135,7 @@ private def receipts (notes : List Note) : String := Id.run do
       calls := (number, key, name) :: calls
     | .read _ log records =>
       -- Every list starts at zero. An extra record beyond the last
-      -- receipt can also contradict a charge on another log.
+      -- reply can also contradict a charge on another log.
       for (charge, offset) in records.zipIdx do
         if charge.position != (log, offset) then
           return s!"fail tick {note.tick} log {log} offset {offset}"
@@ -151,7 +151,7 @@ private def receipts (notes : List Note) : String := Id.run do
       charges := (note.tick, charge) :: charges
     | _ => pure ()
 
-  if charges.isEmpty then return "missing receipt"
+  if charges.isEmpty then return "missing append result"
   for (tick, charge) in charges.reverse do
     let (log, offset) := charge.position
     let mut covered := false
@@ -307,7 +307,7 @@ private def replay (file : String) : IO Unit := do
   let history := notes.reverse
   IO.println header
   IO.println s!"lists {lists history}"
-  IO.println s!"receipts {receipts history}"
+  IO.println s!"results {results history}"
   IO.println s!"issue {issues history operator}"
   IO.println s!"ownership {ownership history}"
   IO.println s!"lineage {lineage history}"

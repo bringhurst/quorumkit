@@ -101,7 +101,7 @@ def run(host: str) -> None:
         for claim, result in asdict(results).items():
             visible = scope.endswith("operator") or claim in (
                 "lists",
-                "receipts",
+                "results",
             )
             if not (
                 result == "pass" if visible else result.startswith("missing")
