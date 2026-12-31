@@ -72,7 +72,7 @@ if(BUILD_TESTING)
     set_tests_properties(raft_remote_archive PROPERTIES TIMEOUT 30)
   endif()
 
-  foreach(test archive backup_queue destination protection backup_schedule recovery_claim seed recovery_steps)
+  foreach(test archive backup_queue destination protection backup_schedule recovery_claim seed recovery_steps seed_handoff)
     add_executable(raft_${test} "${PROJECT_SOURCE_DIR}/tests/cpp/raft/${test}.cpp")
     target_link_libraries(raft_${test} PRIVATE quorumkit_backup_queue)
     target_compile_options(raft_${test} PRIVATE -Wall -Wextra -Werror -UNDEBUG)

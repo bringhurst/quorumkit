@@ -340,6 +340,14 @@ decision and `Released()` before exposing the new group after restart.
 Run `raft_recovery_steps` with the seed build. It uses synthetic readings
 to lose the first reply and check the second one. `raft_controller_power`
 fails each of 16 saves before rename, after rename and at directory sync.
+
+`raft_seed_handoff` runs disk-backed endpoints on a virtual clock. Lose
+B's install reply and reopen B. Interrupt C before its first publication.
+Stop A during each joint change after the new voter saves its entry.
+A reopens from its own disk and finishes both changes. The controller
+confirms the final lists without repeating either request. The run also
+checks that C's empty disk cannot take B's place in the two-voter group.
+
 The installed `test_recovery` cases separately rotate the five hosts
 through the seed and both learner roles. Python reopens A for the guarded
 changes and B and C for the next election. The archive is already offline.
