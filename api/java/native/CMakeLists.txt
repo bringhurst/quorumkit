@@ -36,6 +36,7 @@ target_link_libraries(quorumkit_java_ring PRIVATE QuorumKit::RingPaxos quorumkit
 add_library(quorumkit_java_raft OBJECT raft/bridge.cpp)
 target_link_libraries(quorumkit_java_raft PRIVATE QuorumKit::RaftC)
 if(TARGET quorumkit_backup_queue)
+  target_sources(quorumkit_java_raft PRIVATE raft/seed.cpp)
   target_compile_definitions(quorumkit_java_raft PRIVATE QUORUMKIT_RAFT_BACKUP=1)
   target_link_libraries(quorumkit_java_raft PRIVATE quorumkit_backup_queue)
   add_executable(backup_exchange EXCLUDE_FROM_ALL ../../../tests/interop/raft/backup_worker.cpp)
