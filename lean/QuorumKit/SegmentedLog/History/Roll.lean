@@ -164,4 +164,99 @@ theorem roll_progress {reports : List (Report Value)} {data : List Value} {state
   rw [(ordered _ _ time).fixed done]
   simp [Roll.resume, done]
 
+private theorem RollSteps.trans {middle : Roll Value}
+    (before : RollSteps task middle) (after : RollSteps middle next) : RollSteps task next := by
+  induction after with
+  | now => exact before
+  | publish _ request reports ih => exact ih.publish request reports
+  | link _ request ih => exact ih.link request
+
+/-- Find the first set of reports that changed the slot. An intervening
+link can hide the state just after publication from the next coordinator. -/
+private theorem RollSteps.first_seal (run : RollSteps task next)
+    (saved : Roll.reserve segment none plan = some task) :
+    next = task ∨ ∃ reports data, choose segment reports = some data ∧
+      RollSteps (task.publish plan reports) next := by
+  induction run with
+  | now => exact .inl rfl
+  | publish _ request reports prior =>
+    rcases prior with rfl | ⟨first, data, ready, later⟩
+    · -- Until a publication succeeds, every retry sees the intent.
+      by_cases current : request = plan
+      · subst request
+        cases picked : choose segment reports with
+        | some data => exact .inr ⟨reports, data, picked, .now⟩
+        | none =>
+          obtain ⟨rfl, valid, _, rfl⟩ := reserved saved
+          left
+          simp [Roll.publish, Entry.apply, valid, picked]
+      · have same := (reserved saved).2.2.2
+        left
+        simp [Roll.publish, same, Ne.symm current]
+    · exact .inr ⟨first, data, ready, later.publish request reports⟩
+  | link _ request prior =>
+    rcases prior with rfl | ⟨first, data, ready, later⟩
+    · -- An early link cannot skip the seal.
+      obtain ⟨rfl, valid, _, rfl⟩ := reserved saved
+      left
+      simp [Roll.link, Entry.apply]
+    · exact .inr ⟨first, data, ready, later.link request⟩
+
+/-- A coordinator that lost every reply starts with the intent. Let the
+metadata service process a valid publication and any link still needed.
+An earlier publication can win with a different length. Find its reports
+and prove that the resulting successor stays fixed. -/
+theorem scheduled_roll {state : Nat → Roll Value}
+    (saved : Roll.reserve segment none plan = some task) (start : state 0 = task)
+    (ordered : ∀ t k, t ≤ k → RollSteps (state t) (state k))
+    (publish : ∃ k reports data, choose segment reports = some data ∧
+      state (k + 1) = (state k).publish plan reports)
+    (schedule : ∀ t, (state t).resume = some .publishLink → ∃ k ≥ t, state (k + 1) = (state k).link plan) :
+    ∃ reports data, choose segment reports = some data ∧
+      ∃ t, ∀ k ≥ t, (state k).entry = .sealed data (some (segment.successor data.length plan.writer plan.copies)) := by
+  obtain ⟨k, sent, proposed, ready, applied⟩ := publish
+  have prior := ordered 0 k (Nat.zero_le k)
+  rw [start] at prior
+
+  -- The scheduled command either publishes the seal or runs after a
+  -- competing publication. In both cases we have the winning reports.
+  have winner : ∃ reports data, choose segment reports = some data ∧
+      RollSteps (task.publish plan reports) (state (k + 1)) := by
+    rw [applied]
+    rcases prior.first_seal saved with waiting | ⟨reports, data, picked, steps⟩
+    · rw [waiting]
+      exact ⟨sent, proposed, ready, .now⟩
+    · exact ⟨reports, data, picked, steps.publish plan sent⟩
+  obtain ⟨reports, data, picked, steps⟩ := winner
+  refine ⟨reports, data, picked, ?_⟩
+  have finish := finish_roll saved picked
+  have closed : (task.publish plan reports).entry = .sealed data none := by
+    obtain ⟨rfl, valid, _, rfl⟩ := reserved saved
+    simp [Roll.publish, Entry.apply, valid, picked]
+  have history := steps.directory.2
+  rw [closed] at history
+  obtain ⟨last, same, _⟩ := sealed history
+  have original : (task.publish plan reports).plan = plan := by
+    rw [(reserved saved).2.2.2]
+    simp [Roll.publish]
+
+  -- Schedule a missing link. If the successor already exists, repeating
+  -- the link at the current step leaves that same slot in place.
+  have link : ∃ n ≥ k + 1, ∃ t, state t = (state n).link plan := by
+    cases last with
+    | none =>
+      obtain ⟨n, later, done⟩ := schedule (k + 1) (by simp [Roll.resume, same])
+      exact ⟨n, later, n + 1, done⟩
+    | some successor =>
+      exact ⟨k + 1, Nat.le_refl _, k + 1, (RollSteps.fixed (.link .now plan) same).symm⟩
+  obtain ⟨n, later, t, linked⟩ := link
+  have through := steps.trans (ordered _ _ later)
+  have equal := link_after_retries through closed (successor := segment.successor data.length plan.writer plan.copies)
+    (by rw [original, finish])
+  rw [original] at equal
+  have done := congrArg Roll.entry (linked.trans equal)
+  rw [finish] at done
+  refine ⟨t, fun j time => ?_⟩
+  rw [(ordered _ _ time).fixed done, done]
+
 end QuorumKit.SegmentedLog.History

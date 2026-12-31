@@ -54,4 +54,24 @@ private def replay : Option (Roll UInt8) := do
 #guard (Roll.reserve (Value := UInt8) { source with generation := 10 } none plan).isNone
 #guard (Roll.reserve (Value := UInt8) source none { plan with copies := [2, 2] }).isNone
 
+-- Two coordinators race. Disk 2 saved an extra record. Each report
+-- alone can seal the segment. Lose the reply after the first seal or
+-- after its link. The second coordinator must find the same successor.
+private def compete (longer linked : Bool) : Option (Roll UInt8) := do
+  let intent ← Roll.reserve source none plan
+  let (_, short) ← intent.fence disk
+  let full : Disk source 2 UInt8 := { saved := [42, 43] }
+  let (_, long) ← intent.fence full
+  let (first, second) := if longer then (long, short) else (short, long)
+  let closed := intent.publish plan [first]
+  let lost := if linked then closed.link plan else closed
+  let recovered ← Roll.reserve source (some lost) plan
+  let retry := recovered.publish plan [second]
+  guard (retry = lost)
+  return retry.link plan
+
+#guard [false, true].all fun linked =>
+  (compete false linked).map (·.entry) == some (.sealed [42] (some successor)) &&
+  (compete true linked).map (·.entry) == some (.sealed [42, 43] (some (source.successor 2 2 [2, 3, 4])))
+
 end HistoryTests.Roll
