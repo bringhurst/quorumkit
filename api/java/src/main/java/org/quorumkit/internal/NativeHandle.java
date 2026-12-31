@@ -24,11 +24,8 @@ import org.jspecify.annotations.NullMarked;
 public final class NativeHandle implements AutoCloseable {
   private static final SymbolLookup SYMBOLS = load();
   private static final MethodHandle CREATE = bind("create", FunctionDescriptor.of(ADDRESS));
-  private static final Optional<MethodHandle> EXPORT =
-      SYMBOLS
-          .find("qk_java_raft_export")
-          .map(symbol ->
-              Linker.nativeLinker().downcallHandle(symbol, FunctionDescriptor.of(ADDRESS)));
+  private static final Optional<MethodHandle> EXPORT = backup("export");
+  private static final Optional<MethodHandle> SEED = backup("seed");
   private static final Optional<MethodHandle> PIN =
       SYMBOLS
           .find("qk_java_raft_pin")
@@ -71,6 +68,13 @@ public final class NativeHandle implements AutoCloseable {
     return Linker.nativeLinker().downcallHandle(symbol, signature);
   }
 
+  private static Optional<MethodHandle> backup(String operation) {
+    return SYMBOLS
+        .find("qk_java_raft_" + operation)
+        .map(
+            symbol -> Linker.nativeLinker().downcallHandle(symbol, FunctionDescriptor.of(ADDRESS)));
+  }
+
   private static Optional<MethodHandle> bpcon(String operation) {
     var call = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG);
     return SYMBOLS
@@ -87,6 +91,12 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the Raft bridge}
   public static NativeHandle raft() {
     return new NativeHandle(CREATE);
+  }
+
+  /// {@return a private recovery handle with no transport or client routes}
+  public static NativeHandle raftSeed() {
+    return new NativeHandle(
+        SEED.orElseThrow(() -> new UnsupportedOperationException("Build with -Pbackup=true")));
   }
 
   /// The worker owns one reservation. The voter borrows the job only while it selects an image.
