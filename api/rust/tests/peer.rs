@@ -5,7 +5,7 @@
 
 use quorumkit::raft::{
     Backup, BackupError, BackupOptions, CommitPosition, Entry, LogPosition, Peer, PeerError,
-    Request, StateMachine, WriteOutcome,
+    Request, SeedCheck, SeedError, SeedMode, SeedOptions, StateMachine, WriteOutcome, restore_seed,
 };
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -230,6 +230,80 @@ fn snapshot_state_sizes() -> Result<(), PeerError> {
     assert_eq!(back.state()?.total, 5);
     assert_eq!(back.progress().last_update, Some(last));
     Ok(())
+}
+
+#[test]
+fn resume_a_seed_after_the_decoder_panics() {
+    let registry = Registry::new();
+    let root = registry.0.join("restore");
+    let request = |decision| SeedOptions {
+        workspace: &root,
+        owner: "alice",
+        generation: 5,
+        decision,
+        group: "fees-east",
+        local: "a",
+        snapshot_format: "receipts/1",
+        workspace_bytes: 256 << 20,
+        reserve_bytes: 1 << 20,
+    };
+    let accept = |_: SeedCheck, bytes: &[u8]| bytes == [2, 41, 7, 7, 42, 2, 9];
+    let wrong = [0; 64];
+    assert!(matches!(
+        restore_seed(request(&wrong), SeedMode::Create, accept),
+        Err(SeedError::Unavailable | SeedError::Review)
+    ));
+    assert!(!root.exists());
+
+    let Some(worker) = env::var_os("QUORUMKIT_SEED_FIXTURE") else {
+        return;
+    };
+    let status = std::process::Command::new(worker)
+        .arg("--prepare")
+        .arg(&registry.0)
+        .status()
+        .unwrap();
+    assert!(status.success() && !registry.0.join("site").exists());
+    let ticket: [u8; 64] = fs::read(registry.0.join("ticket"))
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        restore_seed(request(&wrong), SeedMode::Create, accept),
+        Err(SeedError::Review)
+    );
+    assert_eq!(
+        restore_seed(request(&ticket), SeedMode::Create, |_, _| false),
+        Err(SeedError::Application(SeedCheck::Source))
+    );
+    assert!(!root.join("import").exists());
+
+    // A panic must drop the native job before a fresh attempt can open
+    // the workspace. The private image cannot become a public voter yet.
+    let refusal = catch_unwind(|| {
+        restore_seed(request(&ticket), SeedMode::Create, |phase, bytes| {
+            if phase == SeedCheck::Reopened {
+                panic!("application refused the reopened book");
+            }
+            accept(phase, bytes)
+        })
+    });
+    assert!(refusal.is_err() && root.join("building/quorumkit/image").exists());
+    assert!(!root.join("seed").exists());
+    assert_eq!(
+        restore_seed(request(&ticket), SeedMode::Create, accept),
+        Err(SeedError::Review)
+    );
+
+    let receipt = restore_seed(request(&ticket), SeedMode::Resume, accept).unwrap();
+    assert_eq!(receipt.source.group, "fees");
+    assert_eq!(receipt.source.position, LogPosition { term: 8, index: 21 });
+    assert_eq!(receipt.target.group, "fees-east");
+    assert_eq!(receipt.target.position, LogPosition { term: 2, index: 1 });
+    assert_eq!(
+        restore_seed(request(&ticket), SeedMode::Resume, accept),
+        Ok(receipt)
+    );
 }
 
 #[test]
