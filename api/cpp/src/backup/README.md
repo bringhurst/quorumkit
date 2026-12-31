@@ -135,6 +135,26 @@ object leaves the transfer in `kReconcile`. Reopening a canceled job
 cannot issue another create. Keep the delivery records and operator
 inventory safe from deletion and rollback.
 
+## How many jobs can a slow site accumulate?
+
+Use one `Schedule` per enrolled group and destination. Leave the interval
+off for manual requests only. `Observe` samples the desired cut on the
+owner's monotonic clock. Pass the published index to copy existing images
+or the applied index to request a local save when the voter falls behind.
+A stable offset spreads the checks across the interval.
+
+The owner can run one job and keep one newer requested index. A retry
+keeps the original job's deadline and minimum cut. Exponential backoff
+uses a separate random stream and stops at the configured ceiling.
+Expiry asks the owner to stop waiting. Finish or fence the work before
+releasing its ticket. On restart recover the job and confirmation records,
+then start a new clock with one overdue check.
+
+`raft_backup_schedule` holds a job through three more intervals. It
+retries the first job once and finds one newer request at index 5.
+Only a verified receipt advances coverage. A late ticket from the old
+owner cannot finish a new attempt.
+
 ## Which upload counts?
 
 Keep a private operator directory per source instance and destination
