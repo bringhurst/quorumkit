@@ -72,6 +72,30 @@ one writer sequence, honest reports, authenticated senders and durable
 saves. A failed save stops the disk until it recovers a complete image.
 No receipt can recover data after the loss of every intact copy.
 
+## How much of the file survived?
+
+Start at offset 70 in log 7. Record 41 has an empty payload. Record 42
+has three bytes. [Each frame][frames] starts with four eight-byte numbers:
+the request ID, log ID, log offset and payload length. The first frame
+starts at byte 0 and the second at byte 32. The host syncs both frames
+and publishes a marker for two records through byte 67, exclusive.
+
+Crash part way through record 43. Run `lake build HistoryTests.Batch`
+from the checkout root to [cut the third frame at each byte][cuts].
+Reopen with a stale index that points to byte 100. The scan still finds
+`[0, 32]`. A cut inside the first 67 bytes stops recovery.
+
+Keep the marker and change the second record's offset to 72.
+[positions][frame-proof] checks every offset, including 71 for that
+second record. It also checks the log, replica and request numbers.
+The storage model assumes the host preserves synced bytes and publishes
+the marker by atomic replacement followed by a directory sync. The
+position check alone cannot detect a changed payload or an old disk.
+
+[frames]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Batch.lean
+[cuts]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Batch.lean
+[frame-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Batch.lean
+
 <span id="can-bo-read-past-the-seal" />
 
 ## Can Bob read past the seal?
