@@ -1,18 +1,19 @@
 ---
 sidebar_label: Lose the last ACK
-description: Carry Bob's receipt across a reconnect and slow down a repair.
+description: Recover Bob's saved result after a reconnect and slow down a repair.
 ---
 
 # Can Bob retry on a new connection?
 
 Take one request, number 42, for a copy of Steve's file. The writer
-saves the fee at offset 0 in segment 7. Bob loses the reply and the
-connection. Close the segment. When Bob reconnects, the new stream
+saves the fee in the first record of segment 7 at offset 24 in log 1.
+Bob loses the reply and the connection. Close the segment. When Bob
+reconnects, the new stream
 starts counting from one again. How will the writer know he paid?
 
 [Look up request 42](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Requests.lean)
-in the latest complete snapshot. The same bytes earn the original
-receipt. Different bytes yield a conflict. Try omitting the number.
+in the latest complete snapshot. The same bytes give Bob the original
+position. Different bytes yield a conflict. Try omitting the number.
 
 ```sh
 lake build QuorumKit.SegmentedLog.History HistoryTests.Stream
@@ -20,7 +21,7 @@ lake env lean --run lean/examples/segmented-log/Stream.lean
 ```
 
 ```text
-request 42: segment 7, offset 0, charges 1
+request 42: log 1, offset 24, charges 1
 new connection without a request ID: unknown
 fixed: 16 ticks, 72 bytes, peak backlog 2
 adaptive: 12 ticks, 72 bytes, peak backlog 4
@@ -66,5 +67,5 @@ Record each request with its answer at the source. Start empty and
 mark a lost event with `gap`. The observer checks the source's admission
 policy for one recording generation.
 
-[Move the whole district](recordings.md). Can Bob still read his
-receipt when a second group takes over his key?
+[Move the whole district](recordings.md). Can Bob still find his
+payment when a second group takes over his key?

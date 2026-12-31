@@ -86,7 +86,7 @@ private def encode (charge : Fee) : String :=
 
 private def decode (fields : String) : Option Fee := do
   let [request, key, name, log, offset] := fields.splitOn " " | none
-  return ⟨← request.toNat?, (← key.toNat?, name), ⟨← log.toNat?, 0, ← offset.toNat?⟩⟩
+  return ⟨← request.toNat?, (← key.toNat?, name), ⟨← log.toNat?, ← offset.toNat?⟩⟩
 
 private def image (charges : List Fee) := String.intercalate "," (charges.map encode)
 
@@ -183,7 +183,9 @@ private def append (tape : Tape) (book : Directory 16) (segment : Segment) (tail
     writer := writer.hear flushed.ack
     tape.note s!"ack {segment.lineage} {segment.generation} {copy} {flushed.ack.count}"
 
-  unless position.offset < writer.committed do throw (IO.userError "behind")
+  -- The ACKs count records in this segment. The reply names a log offset.
+  unless frame.index < writer.committed do throw (IO.userError "behind")
+
   tape.commit segment.lineage s!"issue {encode charge}"
   tape.note s!"issue {encode charge}"
   if lose then tape.note s!"lost {number}" else tape.note s!"reply {encode charge}" true

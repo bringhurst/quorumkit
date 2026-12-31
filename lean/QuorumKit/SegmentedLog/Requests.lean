@@ -10,14 +10,16 @@ and the original position together. Include them in every snapshot.
 
 namespace QuorumKit.SegmentedLog
 
+/-- A log ID and a zero-based record offset from the start of that log.
+Rolling or deleting a segment never resets the offset. -/
 structure Address where
   lineage : Nat
-  segment : Nat
   offset : Nat
   deriving DecidableEq, Repr
 
-def Segment.address (segment : Segment) (offset : Nat) : Address :=
-  ⟨segment.lineage, segment.number, offset⟩
+/-- A frame counts from the first record in its own segment. -/
+def Segment.address (segment : Segment) (index : Nat) : Address :=
+  ⟨segment.lineage, segment.start + index⟩
 
 /-- All callers share a request ID space for the life of this log. -/
 structure AppendRecord (Value : Type) where

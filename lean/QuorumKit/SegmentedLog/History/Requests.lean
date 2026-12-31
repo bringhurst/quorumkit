@@ -22,6 +22,20 @@ theorem recorded (saved : record records item = some next) :
     -- The failed collision check rules out both kinds of reuse for every row.
     simpa using available
 
+/-- A log offset names one record even when two segment descriptions
+cover it. Changing the segment number cannot let a second request reuse
+that position. For example, index 1 at start 24 is index 0 at start 25. -/
+theorem position_taken {old new : Segment} {i j : Nat} {prior : AppendRecord Value}
+    (found : prior ∈ records) (first : prior.position = old.address i) (second : item.position = new.address j)
+    (log : old.lineage = new.lineage) (offset : old.start + i = new.start + j) :
+    record records item = none := by
+  have same : prior.position = item.position := by
+    rw [first, second]
+    simp [Segment.address, log, offset]
+  cases accepted : record records item with
+  | none => rfl
+  | some _ => exact False.elim (((recorded accepted).2 prior found).2 same)
+
 theorem original_position [DecidableEq Value] (saved : record records item = some next) :
     retry next (some item.request) item.value = .committed item.position := by
   simp [retry, (recorded saved).1]

@@ -25,7 +25,8 @@ private def reconnect : IO Unit := do
 
   let .committed original := retry records (some 42) "Steve" | throw (IO.userError "retry")
   let .unknown := retry records none "Steve" | throw (IO.userError "missing ID")
-  IO.println s!"request 42: segment {original.segment}, offset {original.offset}, charges {records.length}"
+
+  IO.println s!"request 42: log {original.lineage}, offset {original.offset}, charges {records.length}"
   IO.println "new connection without a request ID: unknown"
 
 private def transfer (adaptive : Bool) : IO Unit := do
