@@ -1,0 +1,85 @@
+import QuorumKit.SegmentedLog.History.Replication
+
+/-!
+# Which copy has offset one?
+
+Give two disks a different record at the same offset. Only the one on
+the in-sync pair commits. Exercise each guard before allowing the third
+disk back into the in-sync set.
+-/
+
+namespace HistoryTests.Replication
+open QuorumKit.SegmentedLog.Replication
+
+private def pair := Policy.inSync 2
+
+private def run (initial : State Nat) (policy : Policy) (actions : List (Action Nat)) :=
+  actions.foldlM (fun s action => s.step policy s.metadata.epoch action) initial
+
+-- A spare outside this assignment has no log in this group. A malformed
+-- roster cannot turn into a two-disk group by repeating a name.
+private def outsiders : Option Bool := do
+  let group ← State.start 1 [2, 3]
+  let actions : List (Action Nat) := [.fetch 4, .sync 4, .truncate 4 0, .crash 4, .restart 4]
+  return actions.all fun action => (group.step pair 0 action).isNone
+
+#guard outsiders == some true
+#guard (State.start (α := Nat) 1 [1, 2]).isNone
+#guard (State.start (α := Nat) 1 [2, 2]).isNone
+
+private def first : Option (State Nat) := do
+  run (← State.start 3 [1, 2]) .all [
+    .append 41, .sync 3, .fetch 1, .sync 1, .fetch 2, .sync 2, .advance 1,
+    .append 99, .sync 3, .configure 1 [1, 2]]
+
+private def recover : Option (List Nat) := do
+  let s ← first
+  guard (s.step .all 1 (.append 42)).isNone
+  guard (s.step pair 0 (.append 42)).isNone
+
+  -- Replica 2 saw the second record in memory. Its crash loses that
+  -- fetch. A second sync by the leader cannot speak for replica 2.
+  let pending ← run s pair [.append 42, .sync 1, .fetch 2, .sync 1]
+  guard ((pending.copies 2).log.length = 2)
+  guard (pending.step pair 1 (.advance 2)).isNone
+  let restarted ← run pending pair [.crash 2, .restart 2]
+  guard ((restarted.copies 2).log = [41])
+
+  -- Lose a member between admission and completion. A duplicate ID
+  -- cannot fill the empty slot. Even a valid smaller set must wait.
+  guard (restarted.step pair 1 (.configure 1 [1, 1])).isNone
+  let alone ← restarted.step pair 1 (.configure 1 [1])
+  guard (alone.step pair 2 (.advance 2)).isNone
+  guard (alone.step pair 2 (.append 43)).isNone
+
+  let saved ← run restarted pair [.fetch 2, .sync 2, .advance 2, .crash 1]
+  guard saved.read.isNone
+  guard (saved.step pair 1 (.configure 3 [3])).isNone
+  guard (saved.step pair 1 (.configure 2 [2, 3])).isNone
+
+  -- Log end 2 on disk 3 includes a divergent suffix. Truncate that
+  -- suffix and fetch the new one. A fetch alone cannot qualify disk 3.
+  let leader ← saved.step pair 1 (.configure 2 [2])
+  guard (leader.read = some [41, 42])
+  guard (leader.step pair 2 (.fetch 3)).isNone
+  guard (leader.step pair 1 (.advance 2)).isNone
+  let fetched ← run leader pair [.truncate 3 1, .fetch 3]
+  guard (fetched.step pair 2 (.configure 2 [2, 3])).isNone
+  let restored ← run fetched pair [.sync 3, .configure 2 [2, 3]]
+  guard (restored.step pair 3 (.truncate 3 1)).isNone
+  let next ← run restored pair [.append 43, .sync 2, .fetch 3, .sync 3, .advance 3, .configure 3 [3]]
+  next.read
+
+example : recover = some [41, 42, 43] := by decide
+
+-- Full replication loses availability until all three disks return.
+private def full : Option (List Nat) := do
+  let s ← first
+  let restored ← run s .all [.truncate 3 1, .configure 1 [1, 2, 3], .append 42, .sync 1, .fetch 2, .sync 2]
+  guard (restored.step .all 2 (.advance 2)).isNone
+  let ready ← run restored .all [.fetch 3, .sync 3, .advance 2, .crash 1, .configure 2 [2, 3]]
+  ready.read
+
+example : full = some [41, 42] := by decide
+
+end HistoryTests.Replication
