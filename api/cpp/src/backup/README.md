@@ -245,6 +245,65 @@ reads 7 and request 41's saved result from the archive.
    the callback. Follow [stock bootstrap](../../../../compat/braft/docs/bootstrap.md)
    to initialize every member of a new group from the same book.
 
+## Which position belongs to a replacement group?
+
+The old group saved 9 and both fee results at term 8, index 21. Its
+voter lists still describe a joint change. The replacement has three
+new identities. A starts alone. Which cut can A send to B?
+
+Run this disposable drill from the checkout root on macOS or Linux:
+
+```sh
+cmake -S . -B build -DQUORUMKIT_BUILD_BRAFT_COMPAT=ON -DQUORUMKIT_BUILD_BACKUP=ON
+cmake --build build --parallel 4 --target raft_recovery_claim raft_seed raft_seed_power
+ctest --test-dir build -V --no-tests=error -R '^raft_(recovery_claim|seed|seed_power)$'
+```
+
+Expect three passing cases. A's own opening entry gives it term 2,
+index 1 and the single voter A. `raft_seed_power` interrupts the process
+26 times at directory syncs. Twenty attempts reopen. Six stop for
+review because creation started and the voter lacks a complete store.
+The child exits leave the names visible at the time of the interruption.
+`raft_seed` also checks both possible names after a lost publication.
+
+This procedure needs an operator who has fenced the old processes,
+restarts, routes, controllers and external writers. Reconcile later
+payments, calls with unknown outcomes, leases, sessions and effects.
+Keep client traffic and automatic application work off. The seed path
+copies application bytes unchanged. Use it only if the application can
+check the saved results and prevent old authority from taking effect.
+Keep stock braft on its [own bootstrap procedure](../../../../compat/braft/docs/bootstrap.md).
+
+1. Allocate one private workspace per target on a local volume with
+   durable syncs. Protect it from changes, copies and rollback. Keep
+   the recovery decision and ticket independently. The operator owns
+   the global assignment of target names. A local directory lock only
+   excludes a second writer to that directory.
+2. `Approval::Issue` ties the ticket to the workspace, owner generation,
+   original receipt, new instance, group, ordered roster and references
+   to approval, fence and loss records. `Claim::Create` requires an empty
+   workspace. `Claim::Resume` checks `approved` against the ticket. An
+   unreadable record or a different decision stops recovery.
+3. `Download` reads and authenticates the archive. The application checks
+   the old book and retry table before the worker syncs `verified`. A
+   restart checks that copy against the decision. Only A needs the copy.
+   The archive can go offline now.
+4. Check `Seed::Source` before `Begin`. Create writes `import`. Resume
+   requires that record. `Build` writes `starting` before creating a
+   voter in `building`. Once `starting` exists, only reopen is allowed.
+   Leave a failed reopen closed for investigation. Never remove a marker
+   or reset a voter to make another attempt.
+5. `Build` runs a private one-voter election and saves the book through
+   the ordinary snapshot path. `Reopen` starts a fresh reader. Decode
+   the returned bytes from empty application state and verify the results
+   again. Any failure ends the attempt. `Publish` records `reopened`,
+   renames the store to `seed`, syncs the workspace and writes `published`.
+   A missing reply can resume the same import before the voter starts.
+6. The receipt identifies the old and new groups with separate positions.
+   A future owner opens `seed` as an ordinary voter. Keep clients closed
+   through both learner promotions, failover and external reconciliation.
+   This drill ends before the first promotion.
+
 ## How many jobs can a slow site accumulate?
 
 Use one `Schedule` per enrolled group and destination. Leave the interval

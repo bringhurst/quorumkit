@@ -3,7 +3,6 @@
 #include "destination.hpp"
 
 #include <fcntl.h>
-#include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -13,6 +12,7 @@
 
 #include "../instance.hpp"
 #include "../storage/file.hpp"
+#include "publish.hpp"
 
 namespace quorumkit::backup {
 namespace {
@@ -70,17 +70,6 @@ void CheckFile(const struct stat& info) {
   }
 }
 
-int Publish(int directory, const char* from, const char* to) {
-#ifdef __APPLE__
-  return renameatx_np(directory, from, directory, to, RENAME_EXCL);
-#elif defined(__linux__)
-  return renameat2(directory, from, directory, to, RENAME_NOREPLACE);
-#else
-  errno = ENOTSUP;
-  return -1;
-#endif
-}
-
 // Private names have no meaning to the reader. A crash can leave one
 // behind. A fresh attempt must never reopen or truncate that file.
 class Stage {
@@ -117,7 +106,7 @@ class Stage {
 
   Creation Commit(const std::string& name, Deadline deadline) {
     deadline.Check();
-    if (Publish(directory_, name_.c_str(), name.c_str()) < 0) {
+    if (detail::PublishNew(directory_, name_.c_str(), name.c_str()) < 0) {
       if (errno == EEXIST) return Creation::kExists;
       if (errno == EIO) return Creation::kUnknown;
       throw std::system_error(storage::SysError());
