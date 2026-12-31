@@ -7,7 +7,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from records import check_removals, check_snapshot, check_store, history, record
+from records import (
+    check_removals,
+    check_snapshot,
+    check_store,
+    check_transfer,
+    history,
+    record,
+)
 from voters import enroll, launch, report, reports
 
 from quorumkit import raft
@@ -128,8 +135,8 @@ async def restore(root: Path, command: list[str], term: int) -> None:
     check_snapshot(root, term, restarted=True)
 
 
-async def rotations(sdk: Path) -> None:
-    commands = {
+def programs(sdk: Path) -> dict[str, list[str]]:
+    return {
         "C": ["./native/resize_c"],
         "C++": ["./native/resize_cpp"],
         "Java": [
@@ -144,17 +151,47 @@ async def rotations(sdk: Path) -> None:
         "Rust": ["./target/debug/resize"],
     }
 
+
+async def transfer(root: Path, writer: list[str], reader: list[str]) -> None:
+    """Promote B over TLS after A has dropped the first two entries."""
+    enroll(root, ("a", "b"))
+    pair = {"a": [*writer, "transfer"], "b": [*reader, "transfer"]}
+    assert not (root / "log-b").exists()
+    async with asyncio.timeout(30), launch(pair, root) as voters:
+        a = voters["a"]
+        term = await view(a, "2 3 a")
+        await position(a, term, 5)
+        assert await view(a, "5 5 ab") == term
+        # Applying Gus requires a new majority after the install and
+        # promotion. It also checks replay of Shirley above the cut.
+        assert await reports(voters) == dict.fromkeys(pair, "SteveShirleyGus")
+    check_transfer(root, term)
+
+    # Reopen both stores in the opposite hosts. The old vote and local
+    # identity stay with each disk. A new election must confirm Gus at 6.
+    swapped = {"a": [*reader, "replay"], "b": [*writer, "replay"]}
+    async with (
+        asyncio.timeout(30),
+        launch(swapped, root, "registry", str(term), "6") as voters,
+    ):
+        assert await reports(voters) == dict.fromkeys(
+            swapped, "SteveShirleyGus"
+        )
+
+
+async def rotations(sdk: Path) -> None:
+    commands = programs(sdk)
     languages = list(commands)
     for _ in commands:
         print("Leader to last learner:", *languages, flush=True)
-        programs = dict(
+        rotation = dict(
             zip(PEERS, (commands[name] for name in languages), strict=True)
         )
         with TemporaryDirectory(prefix="Raft resize ") as directory:
             root = Path(directory)
             enroll(root, PEERS)
             async with asyncio.timeout(30):
-                removed = await resize(root, programs)
+                removed = await resize(root, rotation)
 
             # Start every reader with the original 19 entries. Only one
             # process may use A's key and listen on its port at a time.
@@ -170,7 +207,7 @@ async def rotations(sdk: Path) -> None:
             # Use the original writer to snapshot A after all readers have
             # closed. Give each reader the same cut and the same suffix.
             async with asyncio.timeout(15):
-                term = await reopen(root, programs["a"], removed, snapshot=True)
+                term = await reopen(root, rotation["a"], removed, snapshot=True)
 
             for reader, command in commands.items():
                 print("Restore:", languages[0], "->", reader, flush=True)

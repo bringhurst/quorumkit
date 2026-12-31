@@ -101,6 +101,59 @@ def check_snapshot(root: Path, term: int, *, restarted: bool) -> None:
     assert segment.read_bytes() == suffix
 
 
+def check_transfer(root: Path, term: int) -> None:
+    """Read both disks without using the SDK or building another 64 MiB copy."""
+    size = 64 * 1024 * 1024
+    header = (
+        b"QKRI\x01"
+        + sized(b"registry")
+        + sized(b"padded/1")
+        + struct.pack(">QQI", term, 2, 1)
+        + sized(b"a")
+        + struct.pack(">II", 0, size)
+    )
+    prefix = struct.pack(">I", len(header) + size + 4) + header + b"Steve"
+    suffix = (
+        record(term, 2, b"Shirley")
+        + configuration(term, "ab", "a")
+        + configuration(term, "ab")
+        + record(term, 2, b"Gus")
+    )
+    for local in ("a", "b"):
+        store = root / f"log-{local}" / "quorumkit"
+        initial = (
+            struct.pack(">I", 1) + sized(b"a") if local == "a" else bytes(4)
+        )
+        identity = sized(sized(b"registry") + sized(local.encode()) + initial)
+        assert (store / "identity.v1").read_bytes() == identity, local
+
+        # A starts at term 1 and elects itself in term 2. B learns the term
+        # during catch-up and keeps its own empty vote after installation.
+        assert term == 2
+        vote = b"a" if local == "a" else b"0.0.0.0:0:0"
+        hard_state = sized(b"\x08\x02\x12" + bytes([len(vote)]) + vote)
+        assert (store / "raft_meta/raft_meta").read_bytes() == hard_state, local
+
+        # The first four bytes count the record. The checksum covers the
+        # following bytes through the last zero of the application image.
+        with (store / "image").open("rb") as image:
+            assert image.read(len(prefix)) == prefix, local
+            checksum = zlib.crc32(prefix[4:])
+            left = size - 5
+            while left:
+                block = image.read(min(left, 1024 * 1024))
+                assert block and block.count(b"\0") == len(block), (local, left)
+                checksum = zlib.crc32(block, checksum)
+                left -= len(block)
+            assert image.read(5) == struct.pack(">I", checksum), local
+
+        log = store / "log"
+        assert (log / "log_meta").read_bytes() == sized(b"\x08\x03"), local
+        (segment,) = log.glob("log_inprogress_*")
+        assert segment.name == "log_inprogress_00000000000000000003", local
+        assert segment.read_bytes() == suffix, local
+
+
 def check_removals(saved: dict[str, int]) -> None:
     # During removal the joint entry needs both majorities. The final
     # entry needs a majority of the new voters alone (Raft §6).

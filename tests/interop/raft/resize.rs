@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 use std::{env, io};
 
 const WAIT: Duration = Duration::from_millis(50);
+const IMAGE_SIZE: usize = 64 * 1024 * 1024;
 
 #[derive(Default)]
-struct Edits(Vec<String>);
+struct Edits<const PADDED: bool>(Vec<String>);
 
-impl StateMachine for Edits {
-    const SNAPSHOT_FORMAT: Option<&'static str> = Some("names/1");
+impl<const PADDED: bool> StateMachine for Edits<PADDED> {
+    const SNAPSHOT_FORMAT: Option<&'static str> = Some(if PADDED { "padded/1" } else { "names/1" });
 
     fn apply(&mut self, entry: Entry<'_>) -> io::Result<()> {
         let name = std::str::from_utf8(entry.data).map_err(io::Error::other)?;
@@ -23,11 +24,23 @@ impl StateMachine for Edits {
     }
 
     fn snapshot(&self) -> io::Result<Vec<u8>> {
-        Ok(self.0.concat().into_bytes())
+        let mut bytes = self.0.concat().into_bytes();
+        if PADDED {
+            assert_eq!(bytes, b"Steve");
+            bytes.resize(IMAGE_SIZE, 0);
+        }
+        Ok(bytes)
     }
 
     fn prepare_restore(&self, image: Entry<'_>) -> io::Result<Self> {
         assert!(self.0.is_empty());
+        if PADDED {
+            assert_eq!(image.position.index, 2);
+            assert_eq!(image.data.len(), IMAGE_SIZE);
+            assert!(image.data.starts_with(b"Steve"));
+            assert!(image.data[5..].iter().all(|byte| *byte == 0));
+            return Ok(Self(vec![String::from("Steve")]));
+        }
         assert_eq!(image.position.index, 20);
 
         let text = std::str::from_utf8(image.data).map_err(io::Error::other)?;
@@ -35,7 +48,7 @@ impl StateMachine for Edits {
     }
 }
 
-fn membership(peer: &mut Peer<Edits>, term: u64) -> Result<Membership, PeerError> {
+fn membership(peer: &mut Peer<impl StateMachine>, term: u64) -> Result<Membership, PeerError> {
     let read = peer.read_membership(Instant::now(), term)?;
     loop {
         if let Some(view) = peer.check_membership(read)? {
@@ -60,7 +73,12 @@ enum Edit {
     Remove,
 }
 
-fn change(peer: &mut Peer<Edits>, term: u64, edit: Edit, names: &[&str]) -> Result<(), PeerError> {
+fn change(
+    peer: &mut Peer<impl StateMachine>,
+    term: u64,
+    edit: Edit,
+    names: &[&str],
+) -> Result<(), PeerError> {
     for name in names {
         let approved = membership(peer, term)?;
         let change = match edit {
@@ -93,13 +111,21 @@ fn change(peer: &mut Peer<Edits>, term: u64, edit: Edit, names: &[&str]) -> Resu
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().collect();
-    let [_, phase, local, log, keys, running, last @ ..] = args.as_slice() else {
+    if matches!(args.get(1).map(String::as_str), Some("transfer" | "replay")) {
+        run::<true>(&args)
+    } else {
+        run::<false>(&args)
+    }
+}
+
+fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let [_, phase, local, log, keys, running, last @ ..] = args else {
         return Err("expected phase, peer, log, keys and run file".into());
     };
 
-    let reopen = matches!(phase.as_str(), "reopen" | "snapshot" | "restore");
+    let reopen = matches!(phase.as_str(), "reopen" | "snapshot" | "restore" | "replay");
     let leader = local == "a";
-    let edits = Edits::default();
+    let edits = Edits::<PADDED>::default();
     let now = Instant::now();
     let mut peer = if reopen {
         Peer::reopen("registry", local, log, edits, now)?
@@ -109,7 +135,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Peer::join_as_learner("registry", local, log, edits, now)?
     };
 
-    peer.connect(keys, Duration::from_millis(500))?;
+    peer.connect(keys, Duration::from_millis(if PADDED { 9000 } else { 500 }))?;
     if reopen {
         let [group, term, index, ..] = last else {
             return Err("expected group, term and index".into());
@@ -125,6 +151,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         loop {
             if let Some(state) = peer.read_at_least(&committed)? {
                 println!("{}", state.0.concat());
+                if phase == "replay" {
+                    while Path::new(running).try_exists()? {
+                        peer.step(WAIT)?;
+                    }
+                    return Ok(());
+                }
                 if phase == "restore" {
                     return Ok(());
                 }
@@ -141,7 +173,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         term = peer.status()?.term;
-        if reopen {
+        if PADDED {
+            peer.propose(Instant::now(), term, b"Steve")?;
+            peer.snapshot(Instant::now())?;
+            peer.propose(Instant::now(), term, b"Shirley")?;
+            change(&mut peer, term, Edit::Add, &["b"])?;
+            membership(&mut peer, term)?;
+            peer.propose(Instant::now(), term, b"Gus")?;
+        } else if reopen {
             let disk = last.get(3).ok_or("expected B's directory")?;
             membership(&mut peer, term)?.retire("b", disk)?;
 
@@ -157,7 +196,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let expected = if reopen { 3 } else { 2 };
+    let expected = if reopen || PADDED { 3 } else { 2 };
     while peer.state()?.0.len() < expected {
         peer.step(WAIT)?;
     }
@@ -167,12 +206,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    let marker = Path::new(if leader { phase } else { running });
+    let marker = Path::new(if leader && !PADDED { phase } else { running });
     while marker.try_exists()? {
         peer.step(WAIT)?;
     }
 
-    if leader {
+    if leader && !PADDED {
         change(&mut peer, term, Edit::Remove, &["e", "d", "c", "b"])?;
         membership(&mut peer, term)?;
     }
