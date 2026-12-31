@@ -20,6 +20,14 @@ example : high.arc.join low.arc = some west.arc := by decide
 example : (Arc.mk (15 : Fin 16) 0).halve = none := by decide
 example : (Arc.mk (0 : Fin 16) 0).halve = some (⟨0, 8⟩, ⟨8, 0⟩) := by decide
 
+-- An edit can split a full turn in half. A cut at an arbitrary key
+-- still works for a range query and fails the directory edit check.
+example : Native.halves 0 0 0 0x8000000000000000 0x8000000000000000 0 := by decide
+example : Native.halves 0xfffffffffffffffc 4 0xfffffffffffffffc 0 0 4 := by decide
+example : ¬ Native.halves 1042 1046 1042 1043 1043 1046 := by decide
+example : ¬ Native.halves 1042 1046 1042 1044 1045 1046 := by decide
+example : ¬ Native.halves 0 0 0 0 0 0 := by decide
+
 private def page : Cache 16 := ⟨[west], by decide⟩
 private def book : RangeMap 16 := ⟨⟨[high, low, rest], by decide⟩, by decide⟩
 

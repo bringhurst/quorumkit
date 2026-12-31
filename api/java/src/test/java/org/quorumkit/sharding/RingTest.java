@@ -119,6 +119,37 @@ class RingTest {
   }
 
   @Test
+  void aMoveInvalidatesTheMerge() {
+    var old = new Row(FULL, 7, 2);
+    var left = new Row(new Range(0, Long.MIN_VALUE), 7, 3);
+    var right = new Row(new Range(Long.MIN_VALUE, 0), 9, 4);
+    var parent = new Row(FULL, 7, 6);
+
+    try (var map = Ring.complete(List.of(old));
+        var halves = map.split(old, left, right);
+        var moved = halves.reassign(right, 8, 5)) {
+      assertEquals(old, map.lookup(-1L).orElseThrow());
+      assertEquals(left, halves.lookup(Long.MAX_VALUE).orElseThrow());
+      assertEquals(right, halves.lookup(Long.MIN_VALUE).orElseThrow());
+      assertEquals(List.of(right, left), halves.overlaps(FULL));
+
+      assertThrows(IllegalArgumentException.class, () -> mergeStale(moved, left, right, parent));
+      var current = moved.lookup(-1L).orElseThrow();
+      try (var merged = moved.merge(left, current, parent)) {
+        assertEquals(parent, merged.lookup(-1L).orElseThrow());
+        assertEquals(parent, merged.lookup(0).orElseThrow());
+        assertFalse(parent.allows(0, old.atTerm(90), 90, /* retired= */ false));
+      }
+    }
+  }
+
+  private static void mergeStale(Ring moved, Row left, Row right, Row parent) {
+    try (var merged = moved.merge(left, right, parent)) {
+      throw new AssertionError(merged.overlaps(FULL));
+    }
+  }
+
+  @Test
   void aLateCorrectionCannotReachTheNewOwner() {
     var old = new Row(new Range(1042, 1046), 7, 2);
     var neighbor = new Row(new Range(1046, 0), 9, 2);

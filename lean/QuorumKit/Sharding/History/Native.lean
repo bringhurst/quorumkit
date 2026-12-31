@@ -107,6 +107,62 @@ theorem width_eq (a b : UInt64) :
   · rw [Nat.mod_eq_of_lt (by omega : 2^64 - a.toNat + b.toNat < 2^64)]
     simp [same, before]
 
+/-- A proper split has no full-turn child. This is why the two low
+words alone determine whether the children have equal widths. -/
+private theorem same_width {start stop cut : UInt64} (valid : canSplit start stop cut) :
+    width start cut = width cut stop ↔ (arc start cut).width = (arc cut stop).width := by
+  have inside := (Bool.and_eq_true _ _).mp valid
+  have first : start ≠ cut := by simpa [ne_comm] using inside.2
+  have second : cut ≠ stop := by
+    have member := inside.1
+    rw [contains_eq] at member
+    have different : token start ≠ token cut := mt (same_token ..).mp first
+    intro same
+    subst stop
+    -- A proper arc excludes its stop on either side of zero.
+    simp only [Arc.contains_iff, arc] at member
+    omega
+
+  simp only [← width_eq, first, second, ↓reduceIte, UInt64.toNat_inj]
+
+theorem halves_iff (start stop a b c d : UInt64) :
+    halves start stop a b c d ↔ (arc start stop).halve = some (arc a b, arc c d) := by
+  rw [Arc.halve_iff]
+  change _ ↔ (arc start stop).split (token c) = _ ∧ _
+  rw [split_eq]
+  by_cases valid : canSplit start stop c
+  · -- The split fixes both outer endpoints and both copies of the cut.
+    -- Substituting those four words leaves just the width comparison.
+    simp only [halves, valid, Bool.and_eq_true, beq_iff_eq, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq, arc, Arc.mk.injEq, same_token]
+    have equal := same_width valid
+    grind
+  · simp [halves, valid]
+
+/-- An exact source match and a later epoch on each child authorize the
+same split as the directory check. The host orders and publishes the edit. -/
+theorem split_current (table : RangeMap (2^64)) (operation version : Nat)
+    (start stop group epoch a b left first c d right second : UInt64)
+    (present : row start stop group epoch ∈ table.rows)
+    (shape : halves start stop a b c d) (newer : epoch < first) (later : epoch < second) :
+    Edit.current ⟨operation, version, [row start stop group epoch], [row a b left first, row c d right second]⟩ table := by
+  have divided := (halves_iff ..).mp shape
+  simp [Edit.current, Edit.shape, row, divided, UInt64.lt_iff_toNat_lt.mp newer,
+    UInt64.lt_iff_toNat_lt.mp later] at present ⊢
+  exact present
+
+/-- Check both old assignments at merge time. A move of either child
+invalidates the pair even when the outer endpoints still match. -/
+theorem merge_current (table : RangeMap (2^64)) (operation version : Nat)
+    (start stop group epoch a b left first c d right second : UInt64)
+    (one : row a b left first ∈ table.rows) (two : row c d right second ∈ table.rows)
+    (shape : halves start stop a b c d) (newer : first < epoch) (later : second < epoch) :
+    Edit.current ⟨operation, version, [row a b left first, row c d right second], [row start stop group epoch]⟩ table := by
+  have divided := (halves_iff ..).mp shape
+  simp [Edit.current, Edit.shape, row, divided, UInt64.lt_iff_toNat_lt.mp newer,
+    UInt64.lt_iff_toNat_lt.mp later] at one two ⊢
+  exact ⟨one, two⟩
+
 private theorem round_trip (k : Fin (2^64)) : token k.val.toUInt64 = k := by
   apply Fin.ext
   simp [token]

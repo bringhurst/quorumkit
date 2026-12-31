@@ -119,4 +119,28 @@ theorem halves (divided : arc.halve = some (left, right)) :
     omega
   · simp [halve, even] at divided
 
+/-- A host can check a proposed cut by comparing the widths. The only
+cut that passes is the midpoint used by `halve`, including across zero. -/
+theorem halve_iff : arc.halve = some (left, right) ↔
+    arc.split right.start = some (left, right) ∧ left.width = right.width := by
+  refine ⟨halves, ?_⟩
+  rintro ⟨divided, equal⟩
+  have total := split_width divided
+  have even : arc.width % 2 = 0 := by omega
+  have half : arc.width / 2 = left.width := by omega
+
+  -- Walking the left child's width from the parent start reaches the
+  -- cut. If the child crosses zero, remove one full turn first.
+  suffices midpoint : (arc.start.val + left.width) % size = right.start.val by
+    simp only [halve, even, ↓reduceIte, half, midpoint, Fin.eta]
+    exact divided
+
+  generalize right.start = cut at divided
+  obtain ⟨⟨_, different⟩, rfl, rfl⟩ := children divided
+  simp only [width]
+  split
+  · rw [Nat.add_sub_of_le (by omega), Nat.mod_eq_of_lt cut.isLt]
+  · rw [show arc.start.val + (size - arc.start.val + cut.val) = size + cut.val by omega,
+      Nat.add_mod_left, Nat.mod_eq_of_lt cut.isLt]
+
 end QuorumKit.Sharding.Arc

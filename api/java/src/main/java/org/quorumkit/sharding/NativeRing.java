@@ -49,6 +49,10 @@ final class NativeRing {
       bind("row_allows", JAVA_BOOLEAN, ROW, JAVA_LONG, JAVA_BOOLEAN, JAVA_LONG, ROUTE);
   private static final MethodHandle REASSIGN =
       bind("ring_reassign", JAVA_INT, ADDRESS, ROW, JAVA_LONG, JAVA_LONG, ADDRESS);
+  private static final MethodHandle SPLIT_ROW =
+      bind("ring_split", JAVA_INT, ADDRESS, ROW, ROW, ROW, ADDRESS);
+  private static final MethodHandle MERGE_ROWS =
+      bind("ring_merge", JAVA_INT, ADDRESS, ROW, ROW, ROW, ADDRESS);
   private static final MethodHandle CREATE =
       bind("ring_create", JAVA_INT, ADDRESS, JAVA_LONG, JAVA_BOOLEAN, ADDRESS);
   private static final MethodHandle DESTROY =
@@ -228,6 +232,37 @@ final class NativeRing {
       }
 
       return index(status, out, "Stale assignment or epoch");
+    }
+  }
+
+  static MemorySegment splitRow(MemorySegment handle, Row expected, Row left, Row right) {
+    return edit(SPLIT_ROW, handle, expected, left, right);
+  }
+
+  static MemorySegment mergeRows(MemorySegment handle, Row left, Row right, Row parent) {
+    return edit(MERGE_ROWS, handle, left, right, parent);
+  }
+
+  // Both calls pass three rows by value. The result owns a new copy of the edited map.
+  private static MemorySegment edit(
+      MethodHandle change, MemorySegment handle, Row first, Row second, Row third) {
+    try (var arena = Arena.ofConfined()) {
+      var a = arena.allocate(ROW);
+      var b = arena.allocate(ROW);
+      var c = arena.allocate(ROW);
+      writeRow(a, first);
+      writeRow(b, second);
+      writeRow(c, third);
+
+      var out = arena.allocate(ADDRESS);
+      int status;
+      try {
+        status = (int) change.invokeExact(handle, a, b, c, out);
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+
+      return index(status, out, "Stale assignment or invalid halves");
     }
   }
 

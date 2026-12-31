@@ -67,6 +67,38 @@ public final class Ring implements AutoCloseable {
     }
   }
 
+  /// Replace one assignment with two equal halves. Commit the map and fence the old writer before
+  /// activating either child.
+  ///
+  /// @param expected assignment to replace
+  /// @param left first clockwise half with a later assignment epoch
+  /// @param right second half with a later assignment epoch
+  /// @return a new index with its own lifetime
+  /// @throws IllegalArgumentException for a stale assignment, stale epoch or invalid halves
+  /// @throws IllegalStateException after close
+  @MustBeClosed
+  public Ring split(Row expected, Row left, Row right) {
+    synchronized (lock) {
+      return new Ring(NativeRing.splitRow(open(), expected, left, right));
+    }
+  }
+
+  /// Replace two equal halves with one row. Commit the map and fence both writers before activating
+  /// the parent.
+  ///
+  /// @param left expected first clockwise half
+  /// @param right expected second half
+  /// @param parent new assignment with an epoch later than both children
+  /// @return a new index with its own lifetime
+  /// @throws IllegalArgumentException for a stale assignment, stale epoch or invalid halves
+  /// @throws IllegalStateException after close
+  @MustBeClosed
+  public Ring merge(Row left, Row right, Row parent) {
+    synchronized (lock) {
+      return new Ring(NativeRing.mergeRows(open(), left, right, parent));
+    }
+  }
+
   /// Find the group that owns one key.
   ///
   /// @param key unsigned key to look up

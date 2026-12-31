@@ -57,6 +57,43 @@ fn handoff() {
 }
 
 #[test]
+fn split_and_merge() {
+    let old = row(0, 0, 7);
+    let left = Row {
+        generation: 3,
+        ..row(0, 1 << 63, 7)
+    };
+    let right = Row {
+        generation: 4,
+        ..row(1 << 63, 0, 9)
+    };
+    let parent = Row {
+        generation: 6,
+        ..old
+    };
+
+    let map = Ring::complete(&[old]).unwrap();
+    let halves = map.split(old, left, right).unwrap();
+    assert_eq!(map.lookup(u64::MAX), Some(&old));
+    assert_eq!(halves.lookup((1 << 63) - 1), Some(&left));
+    assert_eq!(halves.lookup(1 << 63), Some(&right));
+    assert_eq!(halves.overlaps(old.range), [right, left]);
+
+    // An approved merge names both assignments. Moving one half invalidates it.
+    let moved = halves.reassign(right, 8, 5).unwrap();
+    assert_eq!(
+        moved.merge(left, right, parent).unwrap_err(),
+        Error::Invalid
+    );
+    let current = *moved.lookup(u64::MAX).unwrap();
+    let merged = moved.merge(left, current, parent).unwrap();
+    drop(moved);
+    assert_eq!(merged.lookup(0), Some(&parent));
+    assert_eq!(merged.lookup(u64::MAX), Some(&parent));
+    assert!(!parent.allows(0, old.at_term(90), 90, false));
+}
+
+#[test]
 fn ownership() {
     let a = row(0, 4, 7);
     let b = row(4, 8, 8);

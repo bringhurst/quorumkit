@@ -202,6 +202,26 @@ impl Ring {
         NonNull::new(out).map(Self).ok_or(Error::Unavailable)
     }
 
+    /// Replace an exact assignment with equal clockwise halves. Each half
+    /// needs a later epoch. Fence the old writer before serving either half.
+    pub fn split(&self, expected: Row, left: Row, right: Row) -> Result<Self, Error> {
+        let mut out = ptr::null_mut();
+
+        // SAFETY: the source stays alive. The returned index owns its rows.
+        check(unsafe { quorumkit_ring_split(self.0.as_ptr(), expected, left, right, &mut out) })?;
+        NonNull::new(out).map(Self).ok_or(Error::Unavailable)
+    }
+
+    /// Merge the two exact halves under an epoch later than both source
+    /// epochs. Fence both writers before serving the new assignment.
+    pub fn merge(&self, left: Row, right: Row, parent: Row) -> Result<Self, Error> {
+        let mut out = ptr::null_mut();
+
+        // SAFETY: the source stays alive. The returned index owns its rows.
+        check(unsafe { quorumkit_ring_merge(self.0.as_ptr(), left, right, parent, &mut out) })?;
+        NonNull::new(out).map(Self).ok_or(Error::Unavailable)
+    }
+
     /// Borrow the unique row or return `None` for a gap in a cache.
     pub fn lookup(&self, key: u64) -> Option<&Row> {
         // SAFETY: the pointer is null or points into the immutable index.
@@ -264,6 +284,20 @@ unsafe extern "C" {
         expected: Row,
         group: u64,
         generation: u64,
+        out: *mut *mut c_void,
+    ) -> i32;
+    fn quorumkit_ring_split(
+        ring: *const c_void,
+        expected: Row,
+        left: Row,
+        right: Row,
+        out: *mut *mut c_void,
+    ) -> i32;
+    fn quorumkit_ring_merge(
+        ring: *const c_void,
+        left: Row,
+        right: Row,
+        parent: Row,
         out: *mut *mut c_void,
     ) -> i32;
     fn quorumkit_ring_lookup(ring: *const c_void, key: u64) -> *const Row;

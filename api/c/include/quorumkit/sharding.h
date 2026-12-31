@@ -80,6 +80,15 @@ void quorumkit_ring_destroy(quorumkit_ring* ring);
 quorumkit_ring_status quorumkit_ring_reassign(const quorumkit_ring* ring, quorumkit_row expected, uint64_t group,
                                               uint64_t generation, quorumkit_ring** out);
 
+// Split an exact row into equal clockwise halves or merge two exact
+// halves into one row. Give each new row a later epoch than every source.
+// Both calls copy the index and preserve gaps. On failure *out is NULL.
+// Commit the map and fence all sources before activating the targets.
+quorumkit_ring_status quorumkit_ring_split(const quorumkit_ring* ring, quorumkit_row expected, quorumkit_row left,
+                                           quorumkit_row right, quorumkit_ring** out);
+quorumkit_ring_status quorumkit_ring_merge(const quorumkit_ring* ring, quorumkit_row left, quorumkit_row right,
+                                           quorumkit_row parent, quorumkit_ring** out);
+
 // Return the unique row or NULL for a gap. A hit lives until destroy.
 const quorumkit_row* quorumkit_ring_lookup(const quorumkit_ring* ring, uint64_t key);
 

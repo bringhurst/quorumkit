@@ -78,6 +78,8 @@ quorumkit_range_within
 quorumkit_ring_create
 quorumkit_ring_destroy
 quorumkit_ring_lookup
+quorumkit_ring_merge
 quorumkit_ring_overlaps
 quorumkit_ring_reassign
+quorumkit_ring_split
 quorumkit_row_allows

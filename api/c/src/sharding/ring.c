@@ -16,6 +16,7 @@ uint8_t quorumkit_lean_ring_overlaps(uint64_t, uint64_t, uint64_t, uint64_t);
 uint8_t quorumkit_lean_ring_within(uint64_t, uint64_t, uint64_t, uint64_t);
 uint8_t quorumkit_lean_ring_split(uint64_t, uint64_t, uint64_t);
 uint8_t quorumkit_lean_ring_join(uint64_t, uint64_t, uint64_t, uint64_t);
+uint8_t quorumkit_lean_ring_halves(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 uint64_t quorumkit_lean_ring_width(uint64_t, uint64_t);
 uint64_t quorumkit_lean_ring_cut(uint64_t, uint8_t, uint64_t, uint8_t);
 
@@ -111,6 +112,22 @@ static bool valid(const quorumkit_ring* ring, bool complete) {
   return true;
 }
 
+// Reserve space for a fresh index before copying any caller-owned rows.
+static quorumkit_ring_status allocate(size_t count, quorumkit_ring** out) {
+  if (count > (SIZE_MAX - sizeof(quorumkit_ring)) / sizeof(quorumkit_row)) {
+    return QUORUMKIT_RING_INVALID;
+  }
+
+  quorumkit_ring* ring = malloc(sizeof(*ring) + count * sizeof(quorumkit_row));
+  if (!ring) {
+    return QUORUMKIT_RING_NO_MEMORY;
+  }
+
+  ring->count = count;
+  *out = ring;
+  return QUORUMKIT_RING_OK;
+}
+
 quorumkit_ring_status quorumkit_ring_create(const quorumkit_row* rows, size_t count, bool require_complete,
                                             quorumkit_ring** out) {
   if (!out) {
@@ -118,16 +135,16 @@ quorumkit_ring_status quorumkit_ring_create(const quorumkit_row* rows, size_t co
   }
 
   *out = NULL;
-  if ((!rows && count) || count > (SIZE_MAX - sizeof(quorumkit_ring)) / sizeof(*rows)) {
+  if (!rows && count) {
     return QUORUMKIT_RING_INVALID;
   }
 
-  quorumkit_ring* ring = malloc(sizeof(*ring) + count * sizeof(*rows));
-  if (!ring) {
-    return QUORUMKIT_RING_NO_MEMORY;
+  quorumkit_ring* ring;
+  quorumkit_ring_status status = allocate(count, &ring);
+  if (status != QUORUMKIT_RING_OK) {
+    return status;
   }
 
-  ring->count = count;
   if (count) {
     memcpy(ring->rows, rows, count * sizeof(*rows));
     qsort(ring->rows, count, sizeof(*rows), compare_stop);
@@ -166,6 +183,19 @@ const quorumkit_row* quorumkit_ring_lookup(const quorumkit_ring* ring, uint64_t 
   return quorumkit_range_contains(row->range, key) ? row : NULL;
 }
 
+// The key may still have an owner after another edit. Check the exact
+// old endpoints, owner and epoch before replacing any rows.
+static const quorumkit_row* source(const quorumkit_ring* ring, quorumkit_row expected, uint64_t generation) {
+  const quorumkit_row* owner = quorumkit_ring_lookup(ring, expected.range.start);
+  if (!owner || !quorumkit_lean_ring_reassign(owner->range.start, owner->range.stop, owner->group, owner->generation,
+                                              expected.range.start, expected.range.stop, expected.group,
+                                              expected.generation, generation)) {
+    return NULL;
+  }
+
+  return owner;
+}
+
 quorumkit_ring_status quorumkit_ring_reassign(const quorumkit_ring* ring, quorumkit_row expected, uint64_t group,
                                               uint64_t generation, quorumkit_ring** out) {
   if (!out) {
@@ -173,10 +203,8 @@ quorumkit_ring_status quorumkit_ring_reassign(const quorumkit_ring* ring, quorum
   }
 
   *out = NULL;
-  const quorumkit_row* owner = quorumkit_ring_lookup(ring, expected.range.start);
-  if (!owner || !quorumkit_lean_ring_reassign(owner->range.start, owner->range.stop, owner->group, owner->generation,
-                                              expected.range.start, expected.range.stop, expected.group,
-                                              expected.generation, generation)) {
+  const quorumkit_row* owner = source(ring, expected, generation);
+  if (!owner) {
     return QUORUMKIT_RING_INVALID;
   }
 
@@ -192,6 +220,68 @@ quorumkit_ring_status quorumkit_ring_reassign(const quorumkit_ring* ring, quorum
   copy->rows[owner - ring->rows] = (quorumkit_row){owner->range, group, generation};
   *out = copy;
   return QUORUMKIT_RING_OK;
+}
+
+// Only a split or its inverse can reach this point. The new rows cover
+// exactly the keys removed. A cut at zero may change the first row.
+static quorumkit_ring_status replace(const quorumkit_ring* ring, const quorumkit_row* first,
+                                     const quorumkit_row* second, const quorumkit_row* targets, size_t count,
+                                     quorumkit_ring** out) {
+  quorumkit_ring* copy;
+  const size_t kept = ring->count - (second ? 2 : 1);
+  const quorumkit_ring_status status = allocate(kept + count, &copy);
+  if (status != QUORUMKIT_RING_OK) {
+    return status;
+  }
+
+  size_t next = 0;
+  for (size_t i = 0; i < ring->count; ++i) {
+    const quorumkit_row* row = &ring->rows[i];
+    if (row != first && row != second) {
+      copy->rows[next++] = *row;
+    }
+  }
+
+  memcpy(copy->rows + next, targets, count * sizeof(*targets));
+  qsort(copy->rows, copy->count, sizeof(*targets), compare_stop);
+  *out = copy;
+  return QUORUMKIT_RING_OK;
+}
+
+static bool halves(quorumkit_range parent, quorumkit_range left, quorumkit_range right) {
+  return quorumkit_lean_ring_halves(parent.start, parent.stop, left.start, left.stop, right.start, right.stop);
+}
+
+quorumkit_ring_status quorumkit_ring_split(const quorumkit_ring* ring, quorumkit_row expected, quorumkit_row left,
+                                           quorumkit_row right, quorumkit_ring** out) {
+  if (!out) {
+    return QUORUMKIT_RING_INVALID;
+  }
+
+  *out = NULL;
+  const quorumkit_row* parent = source(ring, expected, left.generation);
+  if (!parent || !source(ring, expected, right.generation) || !halves(expected.range, left.range, right.range)) {
+    return QUORUMKIT_RING_INVALID;
+  }
+
+  const quorumkit_row children[] = {left, right};
+  return replace(ring, parent, NULL, children, 2, out);
+}
+
+quorumkit_ring_status quorumkit_ring_merge(const quorumkit_ring* ring, quorumkit_row left, quorumkit_row right,
+                                           quorumkit_row parent, quorumkit_ring** out) {
+  if (!out) {
+    return QUORUMKIT_RING_INVALID;
+  }
+
+  *out = NULL;
+  const quorumkit_row* first = source(ring, left, parent.generation);
+  const quorumkit_row* second = source(ring, right, parent.generation);
+  if (!first || !second || first == second || !halves(parent.range, left.range, right.range)) {
+    return QUORUMKIT_RING_INVALID;
+  }
+
+  return replace(ring, first, second, &parent, 1, out);
 }
 
 size_t quorumkit_ring_overlaps(const quorumkit_ring* ring, quorumkit_range query, quorumkit_row* hits,

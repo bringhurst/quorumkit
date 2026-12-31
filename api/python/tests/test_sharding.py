@@ -151,6 +151,35 @@ def test_handoff() -> None:
         changed.reassign(owner, 7, 4)
 
 
+def test_split_and_merge() -> None:
+    old = Row(Range(0, 0), 7, 2)
+    left = Row(Range(0, 1 << 63), 7, 3)
+    right = Row(Range(1 << 63, 0), 9, 4)
+    parent = Row(old.range, 7, 6)
+
+    with Ring([old]) as ring, ring.split(old, left, right) as halves:
+        assert ring.lookup(LAST) == old
+        assert halves.lookup((1 << 63) - 1) == left
+        assert halves.lookup(1 << 63) == right
+        assert halves.overlaps(old.range) == [right, left]
+        rejects("three rows", ring.split, old, left, None)
+        rejects("three rows", halves.merge, 1, right, parent)
+
+        # Moving one half invalidates a merge approved against the old pair.
+        with halves.reassign(right, 8, 5) as moved:
+            with pytest.raises(ValueError, match="Stale assignment"):
+                moved.merge(left, right, parent)
+            current = moved.lookup(LAST)
+            assert current is not None
+            merged = moved.merge(left, current, parent)
+
+    with merged:
+        assert merged.lookup(0) == merged.lookup(LAST) == parent
+        assert not parent.allows(0, old.at_term(90), term=90, retired=False)
+    with pytest.raises(RuntimeError, match="closed"):
+        halves.merge(left, right, parent)
+
+
 def test_limits() -> None:
     all_keys = Range(0, 0)
     for bad in [-1, SIZE, SIZE + 1]:

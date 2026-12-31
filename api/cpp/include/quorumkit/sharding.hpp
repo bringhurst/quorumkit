@@ -126,6 +126,23 @@ class Ring final {
     return Ring(handle);
   }
 
+  // An assignment split needs equal halves and two later epochs.
+  // Range::Split can still cut a query at any interior key.
+  Ring Split(Row expected, Row left, Row right) const {
+    quorumkit_ring* handle;
+    const auto status = quorumkit_ring_split(ring_.get(), expected.Native(), left.Native(), right.Native(), &handle);
+    Check(status, "Stale assignment or invalid split");
+    return Ring(handle);
+  }
+
+  // Match both assignments again. The new epoch must exceed both old ones.
+  Ring Merge(Row left, Row right, Row parent) const {
+    quorumkit_ring* handle;
+    const auto status = quorumkit_ring_merge(ring_.get(), left.Native(), right.Native(), parent.Native(), &handle);
+    Check(status, "Stale assignment or invalid merge");
+    return Ring(handle);
+  }
+
   std::optional<Row> Lookup(uint64_t key) const {
     const auto* hit = quorumkit_ring_lookup(ring_.get(), key);
     if (!hit) {
