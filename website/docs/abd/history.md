@@ -159,6 +159,40 @@ With a majority reachable, working disks and eventual delivery of retries
 and replies, even a server that has moved on to Shirley can help Bob finish.
 A partition can leave him waiting.
 
+## What if B goes back to yesterday's disk?
+
+A saves Steve and loses power before either copy leaves the office.
+Bob reads through A and B. He gets Steve after both doors acknowledge
+his write-back. A closes. Carol asks B and C. C has only Gale. Which
+answer can B justify after a restart?
+
+From the checkout root, use the [native build tools](../how-to/build-and-test.md)
+to run the three C++ register peers on separate memory stores:
+
+```sh
+cmake -S tests -B build/sign
+cmake --build build/sign --target abd_rollback
+build/sign/abd_rollback
+```
+
+```text
+one writer, latest B: Bob Steve, Carol Steve, legal order
+all writers, latest B: Bob Steve, Carol Steve, legal order
+one writer, old B: Bob Steve, Carol Gale, conflict at event 6
+all writers, old B: Bob Steve, Carol Gale, conflict at event 6
+```
+
+The [host](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/abd/rollback.cpp)
+tries every short prefix of B's record. Reopen also rejects B's old bytes
+paired with its new generation. Restore the whole old record and those
+checks pass. Now both B and C have Gale. Carol's reply at event 6 has
+no place in [a legal order][broken] after Bob read Steve. The history
+checker sees just the calls and their outcomes.
+
+B is the only door shared by the two majorities. The host must protect
+its latest generation and bytes together. Leave B stopped if you cannot
+establish which save came last. Each run exits with no disk files.
+
 ## Find the shortest bad morning
 
 How many messages does it take to catch the missing write-back? Try

@@ -155,6 +155,10 @@ add_executable(installed_abd ../cpp/abd/register_test.cpp)
 target_link_libraries(installed_abd PRIVATE QuorumKit::Abd)
 add_test(NAME installed_abd COMMAND installed_abd)
 
+add_executable(installed_abd_rollback ../simulation/abd/rollback.cpp)
+target_link_libraries(installed_abd_rollback PRIVATE QuorumKit::Abd)
+add_test(NAME installed_abd_rollback COMMAND installed_abd_rollback)
+
 add_executable(installed_sign ../../api/cpp/examples/abd/sign.cpp)
 target_link_libraries(installed_sign PRIVATE QuorumKit::Abd)
 add_test(NAME installed_sign COMMAND installed_sign)
@@ -185,7 +189,7 @@ set_tests_properties(installed_takeover PROPERTIES PASS_REGULAR_EXPRESSION "Rece
 set(installed_tests vote correction_c correction_cpp installed_c
     installed_history_c installed_history_cpp readings_c readings_cpp
     installed_sharding_c installed_sharding_cpp route_c route_cpp check_lookup
-    installed_abd_c installed_abd_peer installed_abd installed_sign
+    installed_abd_c installed_abd_peer installed_abd installed_abd_rollback installed_sign
     installed_paxos_c installed_grid_c installed_fast_c installed_fast_cpp
     installed_ring_c installed_ring_cpp
     installed_paxos installed_paxos_catch_up installed_paxos_checkpoint_copy

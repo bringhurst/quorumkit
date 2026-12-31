@@ -292,6 +292,12 @@ target_link_libraries(abd_callers PRIVATE QuorumKit::AbdSimulation)
 add_test(NAME abd_callers COMMAND abd_callers)
 set_tests_properties(abd_callers PROPERTIES LABELS simulation TIMEOUT 60)
 
+add_executable(abd_rollback simulation/abd/rollback.cpp)
+target_compile_options(abd_rollback PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_link_libraries(abd_rollback PRIVATE QuorumKit::Abd)
+add_test(NAME abd_rollback COMMAND abd_rollback)
+set_tests_properties(abd_rollback PROPERTIES LABELS simulation)
+
 add_executable(abd_schedule simulation/abd/schedule.cpp)
 target_compile_options(abd_schedule PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(abd_schedule PRIVATE QuorumKit::Abd)
