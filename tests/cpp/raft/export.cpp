@@ -8,6 +8,7 @@
 #include <future>
 
 #include "quorumkit/raft/backup.hpp"
+#include "quorumkit/raft/seed.hpp"
 
 namespace {
 
@@ -132,5 +133,22 @@ int main() {
     assert(error.code() == std::errc::operation_not_supported && fs::is_empty(spool));
   }
 #endif
+  // Installed SDKs expose the same ABI in both builds. No approval
+  // exists in this fresh directory. Neither call may create a voter.
+  const auto empty = root / "restore";
+  fs::create_directory(empty);
+  fs::permissions(empty, fs::perms::owner_all);
+  const quorumkit::raft::SeedOptions seed{empty, "alice", 1, {}, "fees-east", "a", "test-sum/1", 1 << 20, 4096};
+  try {
+    (void)quorumkit::raft::RestoreSeed(seed, quorumkit::raft::SeedMode::kCreate, [](auto, auto) { return true; });
+    assert(false);
+#ifdef QUORUMKIT_RAFT_BACKUP
+  } catch (const std::runtime_error&) {
+#else
+  } catch (const std::system_error& error) {
+    assert(error.code() == std::errc::operation_not_supported);
+#endif
+  }
+  assert(fs::is_empty(empty));
   fs::remove_all(root);
 }
