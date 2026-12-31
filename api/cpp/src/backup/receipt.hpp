@@ -12,6 +12,12 @@ struct Receipt {
   uint64_t confirmed_ms;  // UTC milliseconds since the Unix epoch after read-back.
 };
 
+namespace detail {
+// The recovery decision includes the exact record from the inventory.
+std::string EncodeReceipt(const Receipt& receipt);
+Receipt DecodeReceipt(std::string_view bytes);
+}  // namespace detail
+
 using CheckApplication = std::function<void(const raft::peer::ImageView&)>;
 
 struct RaftGroup {};

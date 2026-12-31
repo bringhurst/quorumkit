@@ -32,7 +32,9 @@ storage::File Lock(const Inventory& inventory, const std::string& job, int mode)
 
 std::string Name(const std::string& job) { return "receipt-" + job; }
 
-std::string Encode(const Receipt& receipt) {
+}  // namespace
+
+std::string detail::EncodeReceipt(const Receipt& receipt) {
   const auto& plan = receipt.plan;
   peer::Writer out;
   out.data = kHeader;
@@ -53,7 +55,7 @@ std::string Encode(const Receipt& receipt) {
   return std::move(out.data);
 }
 
-Receipt Decode(std::string_view data) {
+Receipt detail::DecodeReceipt(std::string_view data) {
   // The operator protects this inventory. Its checksum detects accidental
   // damage. The recovery key authenticates the selected remote objects.
   Digest checksum;
@@ -85,6 +87,8 @@ Receipt Decode(std::string_view data) {
   return receipt;
 }
 
+namespace {
+
 std::optional<Receipt> Read(const Inventory& inventory, int directory, const std::string& job) {
   std::optional<std::string> data;
   if (auto error = files::ReadProtoFile(inventory.path, Name(job).c_str(), kMaxReceipt, data)) {
@@ -92,7 +96,7 @@ std::optional<Receipt> Read(const Inventory& inventory, int directory, const std
   }
   if (!data) return std::nullopt;
 
-  auto receipt = Decode(*data);
+  auto receipt = detail::DecodeReceipt(*data);
   if (receipt.destination != inventory.destination || !inventory.Matches(receipt.plan) ||
       receipt.plan.source.job != job) {
     throw std::runtime_error("Wrong recovery receipt");
@@ -165,7 +169,7 @@ Receipt Inventory::Record(const Plan& plan) const {
   const auto lock = Lock(*this, plan.source.job, LOCK_EX);
   if (auto previous = Read(*this, lock.Get(), plan.source.job)) {
     // A lost reply never changes the time of the first confirmation.
-    if (Encode(*previous) != Encode({plan, destination, previous->confirmed_ms})) {
+    if (detail::EncodeReceipt(*previous) != detail::EncodeReceipt({plan, destination, previous->confirmed_ms})) {
       throw std::runtime_error("Conflicting recovery receipt");
     }
     return *previous;
@@ -174,7 +178,7 @@ Receipt Inventory::Record(const Plan& plan) const {
   Receipt receipt{plan, destination, static_cast<uint64_t>(now)};
   receipt.plan.source.minimum = plan.Through();
   const auto name = Name(plan.source.job);
-  if (auto error = files::WriteProtoFile(path, name.c_str(), Encode(receipt)).error) {
+  if (auto error = files::WriteProtoFile(path, name.c_str(), detail::EncodeReceipt(receipt)).error) {
     throw std::system_error(error);
   }
   return receipt;
