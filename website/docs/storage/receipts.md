@@ -44,14 +44,14 @@ with a virtual tick. Read lines at the same tick in file order.
 | `own` | key, group, generation | The service, when the writer starts |
 | `retire` | key, group, generation | The service, when the writer stops for good |
 | `record` | request number, key, bytes in hex, group, generation, lineage, offset | The book, once per durable charge |
-| `issue` | request number, lineage, offset | The book, when it saves the receipt |
+| `issue` | request number, lineage, offset | The book, when it saves the result |
 | `reply` | request number, lineage, offset | The caller, on each delivery |
 
 West saves Bob's request at offset 1 in history 4. East finds the same
 request number and bytes. Both replies name `(4, 1)`. A new owner can
 start another history. It must keep the old positions readable.
 The [receipt contract](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Storage.lean)
-checks each reply against a saved charge. `ReceiptBook.same_request` proves
+checks each reply against a saved charge. `SavedResults.same_request` proves
 that two replies for the same request agree.
 
 Try removing `6 retire 14 west 1` from a copy of the trace. The

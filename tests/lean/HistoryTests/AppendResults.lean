@@ -1,17 +1,17 @@
-import QuorumKit.HistoryChecks.Proofs.AppendReceipts
+import QuorumKit.HistoryChecks.Proofs.AppendResults
 import QuorumKit.HistoryChecks.ReplicatedLog
-import QuorumKit.SegmentedLog.History.Receipts
+import QuorumKit.SegmentedLog.History.AppendResults
 
 /-!
-# Can a late save hide an early receipt?
+# Can a late save hide an early commit?
 
 Give the three readers the same final log each time. Move C's last ACK
-across the issue of receipt seven. Lose the recording of that ACK in a
+past the commit of record seven. Lose the recording of that ACK in a
 third run. Only the operator can tell the three runs apart.
 -/
 
-namespace HistoryTests.AppendReceipts
-open QuorumKit.HistoryChecks AppendReceipts
+namespace HistoryTests.AppendResults
+open QuorumKit.HistoryChecks AppendResults
 
 private def stream : Stream := ⟨17, 9⟩
 private def caughtUp : Ack := ⟨stream, 3, 7⟩
@@ -41,10 +41,10 @@ private def stale : Ack := { caughtUp with stream.generation := 8 }
 #guard checkRead early.offset 6 (List.range 7) == some true
 #guard checkRead early.offset 6 (List.range 6 ++ [9]) == some false
 
-private def bob : Charge (Nat × Nat) String := ⟨2, (17, 6), "Gale"⟩
+private def bob : RecordedAppend (Nat × Nat) String := ⟨2, (17, 6), "Gale"⟩
 #guard (conflict [bob, bob]).isNone
 #guard (conflict [bob, { bob with position := (18, 0) }]).isSome
 #guard (conflict [bob, { bob with request := 3 }]).isSome
 #guard (conflict [bob, { bob with value := "Steve" }]).isSome
 
-end HistoryTests.AppendReceipts
+end HistoryTests.AppendResults

@@ -1,4 +1,4 @@
-import QuorumKit.HistoryChecks.AppendReceipts
+import QuorumKit.HistoryChecks.AppendResults
 import QuorumKit.HistoryChecks.Ownership
 import QuorumKit.HistoryChecks.ReplicatedLog
 
@@ -12,11 +12,11 @@ operator cannot vouch for every step of the handoff.
 -/
 
 open QuorumKit.HistoryChecks
-open AppendReceipts Ownership
+open AppendResults Ownership
 
 namespace Replay
 
-abbrev Fee := Charge (Nat × Nat) (Nat × String)
+abbrev Fee := RecordedAppend (Nat × Nat) (Nat × String)
 
 inductive Fact where
   | call (request key : Nat) (name : String)

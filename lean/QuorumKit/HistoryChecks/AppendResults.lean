@@ -1,12 +1,12 @@
 /-!
-# Was the last copy ready when the writer issued the receipt?
+# Had every replica saved the record when the writer reported success?
 
 Cut the ACK tape at issue. Later saves can make every final list agree.
 Keep a hole in that tape separate from a complete tape with no ACK
 from the last disk. Check the read and the seal independently.
 -/
 
-namespace QuorumKit.HistoryChecks.AppendReceipts
+namespace QuorumKit.HistoryChecks.AppendResults
 
 structure Stream where
   segment : Nat
@@ -49,12 +49,12 @@ def checkIssue (issue : Issue) : Result :=
 
 def checkSeal (offset length : Nat) : Bool := decide (offset < length)
 
-/-- A short read leaves the charge unseen. A covering read must match. -/
+/-- A short read leaves the record unseen. A covering read must match. -/
 def checkRead {Value : Type} [DecidableEq Value] (offset : Nat) (expected : Value)
     (records : List Value) : Option Bool :=
   records[offset]?.map (· == expected)
 
-structure Charge (Position Value : Type) where
+structure RecordedAppend (Position Value : Type) where
   request : Nat
   position : Position
   value : Value
@@ -62,8 +62,8 @@ structure Charge (Position Value : Type) where
 
 /-- Resolve the original positions through the committed lineage first. -/
 def conflict {Position Value : Type} [DecidableEq Position] [DecidableEq Value]
-    (charges : List (Charge Position Value)) : Option (Charge Position Value × Charge Position Value) :=
-  charges.findSome? fun first => charges.findSome? fun second =>
+    (records : List (RecordedAppend Position Value)) : Option (RecordedAppend Position Value × RecordedAppend Position Value) :=
+  records.findSome? fun first => records.findSome? fun second =>
     if (first.request = second.request ∨ first.position = second.position) ∧ first ≠ second then
       some (first, second)
     else none
@@ -78,4 +78,4 @@ def checkPath (source installed : Option (List (Nat × Nat))) : Option Bool := d
 def checkPosition (path : List (Nat × Nat)) (log offset : Nat) : Bool :=
   path.any fun tip => tip.1 == log && checkSeal offset tip.2
 
-end QuorumKit.HistoryChecks.AppendReceipts
+end QuorumKit.HistoryChecks.AppendResults

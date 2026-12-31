@@ -1,5 +1,5 @@
 import QuorumKit.SegmentedLog.History.Inventory
-import QuorumKit.Specification.AppendReceipts
+import QuorumKit.Specification.AppendResults
 
 /-!
 # Where can Bob read a charge after the roll?
@@ -10,21 +10,21 @@ time of the reply plays no part in the argument.
 -/
 
 namespace QuorumKit.SegmentedLog.History
-open Specification.AppendReceipts
+open Specification.AppendResults
 
 variable {Value : Type} {segment : Segment} {writer : Writer segment Value}
   {offset : Nat} {record : Value} {records : List Value}
 
-theorem issued_receipt (valid : segment.valid) (promised : offset < writer.committed) :
+theorem all_copies_saved (valid : segment.valid) (promised : offset < writer.committed) :
     Issued offset segment.copies writer.counts := by
   exact ((committed_iff (writerState := writer) valid (offset + 1)).mp promised).2
 
 /-- Use `survives` for a seal and `after_repair` for a replacement. -/
-theorem covered_receipt (promised : offset < writer.committed)
+theorem read_committed_record (promised : offset < writer.committed)
     (recorded : writer.issued[offset]? = some record)
     (covers : writer.issued.take writer.committed <+: records) :
     Sealed offset records.length ∧ Matches offset record records := by
-  -- The writer issued the receipt while this offset was inside its committed prefix.
+  -- The writer saved the result while this offset was inside its committed prefix.
   have present : (writer.issued.take writer.committed)[offset]? = some record := by
     simp [promised, recorded]
   have fits := (List.getElem?_eq_some_iff.mp present).choose

@@ -23,7 +23,7 @@ ID and parent image. Keep log IDs and operation IDs unique in the service.
 
 [The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Lineage.lean)
 follows a position through the branch. [Check the inherited
-path](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/AppendReceipts.lean)
+path](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/AppendResults.lean)
 against the committed source at activation. A missing link leaves that
 check open. Read the original log to check the bytes.
 

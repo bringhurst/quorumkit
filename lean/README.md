@@ -70,10 +70,10 @@ Run `lake build HistoryTests.Readers` for examples without a protocol.
 
 [Move a district](examples/storage/District.lean) with the model directory,
 C++ Raft groups or the Java simulator. [Replay its saved observations](examples/history_checks/Recordings.lean)
-without a live group. `AppendReceipts` checks each receipt against the
-saves, seal, reads and path through the logs. `Ownership` checks all
-grants and accepted writes, including a move with no requests. Both proof paths use the contracts
-in [Specification](QuorumKit/Specification/).
+without a live group. `AppendResults` checks each saved result against
+the disk writes, seal, reads and path through the logs. `Ownership` checks
+all grants and accepted writes, including a move with no requests.
+Both proof paths use the contracts in [Specification](QuorumKit/Specification/).
 
 Checker rules can import `Foundation` and other checker rules. Checker
 proofs can also import `Specification`. Keep the protocol and checker

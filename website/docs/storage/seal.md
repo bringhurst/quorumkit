@@ -184,18 +184,18 @@ between opening a file and releasing that particular ticket.
 [file-race]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Retention.lean
 [pins]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Retention.lean
 
-## Could a late save hide an early receipt?
+## Did the writer wait for the last ACK? {#could-a-late-save-hide-an-early-receipt}
 
-Run `lake build HistoryTests.AppendReceipts`. Give each reader the same
-seven charges at the end of the run. In the [first run](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/AppendReceipts.lean),
+Run `lake build HistoryTests.AppendResults`. Give each reader the same
+seven charges at the end of the run. In the [first run](https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/AppendResults.lean),
 C's seventh ACK reaches the writer before issue. In the second it arrives
 later. All three lists pass the prefix check. `checkIssue` names copy 3
 and its count of 6 in the second run. Mark a gap in the ACK tape and it
 returns `missing`. The final lists still pass.
 
-[The checker proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AppendReceipts.lean)
-uses the same [receipt rules](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AppendReceipts.lean)
-as the [writer proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Receipts.lean).
+[The checker proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AppendResults.lean)
+uses the same [append rules](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/AppendResults.lean)
+as the [writer proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/AppendResults.lean).
 Cut the tape at issue even if the reply arrives after the seal. Compare
 bytes only on a read that covers the original offset. A short read gives
 `none`. A seal of seven confirms the length alone.
