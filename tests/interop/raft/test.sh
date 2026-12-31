@@ -22,7 +22,14 @@ awk '/^```java$/ { print_code = (++example == 2); next }
 javac -proc:none -cp "${sdk}/quorumkit-all.jar" -d "${work}" \
   "${work}/RegistryPeer.java" tests/interop/raft/BackupBook.java
 
+checks=(test_fee_replay.py installed.py backup_pairs.py)
 if [[ ${QUORUMKIT_TEST_BACKUP:-OFF} == ON ]]; then
+  export QUORUMKIT_RECOVERY_CLIENT="${work}/client"
+  cmake -S api/cpp/examples/raft -B "$QUORUMKIT_RECOVERY_CLIENT" -DQuorumKit_DIR="${sdk}/lib/cmake/QuorumKit"
+  cmake --build "$QUORUMKIT_RECOVERY_CLIENT" --target book_cpp handoff_cpp --parallel 2
+  cp tests/interop/raft/recovery_guide.py website/docs/raft/recover-book.md "${work}"
+  checks+=(recovery_guide.py)
+
   export QUORUMKIT_ARCHIVE_WORKER="$PWD/api/java/build/native/backup_exchange"
   export QUORUMKIT_SEED_FIXTURE="$PWD/api/java/build/native/seed_exchange"
   test -x "$QUORUMKIT_ARCHIVE_WORKER"
@@ -75,4 +82,4 @@ java --enable-native-access=ALL-UNNAMED -Djava.library.path="${sdk}/lib" \
 # Keep the installed wheel and give pytest only the copied clients and recordings.
 export QUORUMKIT_CONSUMER="${consumer}"
 uv run --locked --no-sync --project "${project}" python -I -Werror -m pytest -qs \
-  test_fee_replay.py installed.py backup_pairs.py
+  "${checks[@]}"

@@ -15,6 +15,11 @@ endif()
 if(TARGET QuorumKit::Archive AND TARGET QuorumKit::RaftPeer)
   add_executable(book_cpp book.cpp)
   target_link_libraries(book_cpp PRIVATE QuorumKit::RaftPeer)
+
+  if(TARGET QuorumKit::Transport)
+    add_executable(handoff_cpp handoff.cpp)
+    target_link_libraries(handoff_cpp PRIVATE QuorumKit::RaftPeer)
+  endif()
 endif()
 
 if(TARGET QuorumKit::RaftPeer AND TARGET QuorumKit::Transport)

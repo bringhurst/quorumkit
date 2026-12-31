@@ -155,10 +155,17 @@ def check_transfer(root: Path, term: int) -> None:
 
 
 def recovery_store(
-    root: Path, local: str, term: int, index: int, roster: str, book: bytes
+    root: Path,
+    local: str,
+    term: int,
+    index: int,
+    roster: str,
+    book: bytes,
+    *,
+    seed: str = "restore",
 ) -> Path:
     """Read the seed and both learners without using any binding."""
-    disk = root / ("restore/seed" if local == "a" else f"log-{local}")
+    disk = root / (f"{seed}/seed" if local == "a" else f"log-{local}")
     store = disk / "quorumkit"
     initial = struct.pack(">I", 1) + sized(b"a") if local == "a" else bytes(4)
     identity = sized(b"fees-east") + sized(local.encode()) + initial
