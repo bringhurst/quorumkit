@@ -32,6 +32,14 @@ private def back := ready ++ ["11 down 2", "12 up 2"]
 #guard run (initial ++ ["4 inventory 4 30 2 0 255", "5 publish 4 30 2", "6 inventory 5 20 2 0 255",
   "7 inventory 5 30 2 0 255", "8 retire 5 10 1", "9 end"]) == .conflict 8 "unsafe retirement"
 
+-- Losing the report invalidates its reading. The same disk ID must
+-- still name the original host after an outage or a directory change.
+#guard run (initial ++ ["4 inventory 4 30 3 0 255", "5 down 3", "6 inventory 4 30 4 0 255", "7 end"]) ==
+  .conflict 6 "copy changed host"
+#guard run (removed ++ ["9 inventory 6 10 4 0 255", "10 end"]) == .conflict 9 "copy changed host"
+#guard run (initial ++ ["4 inventory 4 40 4 0 255", "5 inventory 4 30 3 0 255", "6 publish 4 30 3",
+  "7 inventory 5 40 1 0 255", "8 end"]) == .conflict 7 "copy changed host"
+
 -- Repeating host 2's report cannot replace the inventory of the spare.
 #guard run (initial ++ ["4 publish 4 30 3", "5 end"]) == .conflict 4 "unverified spare"
 #guard run (added ++ ["6 inventory 5 20 2 0 255", "7 inventory 5 20 2 0 255", "8 retire 5 10 1", "9 end"]) ==

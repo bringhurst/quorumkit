@@ -47,6 +47,7 @@ structure State where
   bytes : List Nat
   copies : List Disk := []
   reports : List Report := []
+  locations : List Disk := []
   offline : List Nat := []
   phase : Phase := .initial
 
@@ -58,6 +59,14 @@ def Event.reportsAfter (event : Event) (reports : List Report) : List Report :=
   | .down host => reports.filter (·.disk.host != host)
   | .publish .. | .retire .. => []
   | _ => reports
+
+/-- Copy IDs name one host for the whole recording. Keep this index
+when an outage or a new revision clears the inventory. -/
+def Event.locationsAfter (event : Event) (locations : List Disk) : List Disk :=
+  match event with
+  | .member disk => locations.insert disk
+  | .inventory report => locations.insert report.disk
+  | _ => locations
 
 namespace State
 
@@ -110,7 +119,7 @@ def decision (s : State) (event : Event) : Except String State := Id.run do
 
     -- The new disk can share an address with the old one. It cannot
     -- use an existing copy ID on another host.
-    let known := s.copies ++ s.reports.map Report.disk
+    let known := s.copies ++ s.locations
     if known.any (fun disk => disk.id == report.disk.id && disk.host != report.disk.host) then
       return .error "copy changed host"
     return .ok s
@@ -131,7 +140,9 @@ def decision (s : State) (event : Event) : Except String State := Id.run do
 next round start with an empty inbox. -/
 def step (s : State) (event : Event) : Except String State := do
   let next ← s.decision event
-  return { next with reports := event.reportsAfter s.reports }
+  return { next with
+    reports := event.reportsAfter s.reports
+    locations := event.locationsAfter s.locations }
 
 end State
 

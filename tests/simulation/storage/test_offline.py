@@ -52,6 +52,24 @@ def test_outage(tmp_path: Path, host: int, revision: int) -> None:
     replay(path, good, 0, "ok")
 
 
+def test_one_host_per_disk(tmp_path: Path) -> None:
+    # Disk 40 answered on host 5. The outage clears its old reading.
+    # Reusing its ID on host 4 would let this whole replacement pass.
+    path = tmp_path / "moved.events"
+    outage = ["inventory 4 40 5 42 0 255", "down 5"]
+    rows = [*START[:4], *outage, *READY[4:], DELETE]
+    replay(path, number(rows), 1, "event 7: copy changed host")
+
+    # Retirement removes disk 10 from the directory. It still names
+    # host 1 until the last reader and the delete have finished.
+    rows = [*RETIRED, "inventory 6 10 5 42 0 255", *survivors(6), DELETE]
+    replay(path, number(rows), 1, "event 11: copy changed host")
+
+    # A new disk can occupy the same address after restart.
+    rows = [*START[:4], "inventory 4 50 4 42 0 255", "down 4", "up 4"]
+    replay(path, number([*rows, *READY[4:], DELETE]), 0, "ok")
+
+
 def test_missing_inventory(tmp_path: Path) -> None:
     # Losing a row from the recorder leaves the next number unchanged.
     rows = [*READY, "down 2", "up 2", inspect(6, 2), DELETE]

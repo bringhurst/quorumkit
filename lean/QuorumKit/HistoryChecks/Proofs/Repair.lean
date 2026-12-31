@@ -86,6 +86,51 @@ theorem replay_reports {before : List Event} (ok : replay s line events = .ok t)
       rw [step] at ok
       simpa using ih (before := before ++ [event]) (s := next) (line := line + 1) ok (extend prior step)
 
+private theorem locations {event : Event} (step : s.step event = .ok t) :
+    t.locations = event.locationsAfter s.locations := by
+  unfold State.step at step
+  cases choice : s.decision event <;> rw [choice] at step <;> cases step
+  rfl
+
+/-- An outage discards the reading. The identity of the disk survives
+both outages and directory changes, including retirement. -/
+theorem remembered {disk : Disk} (known : disk ∈ s.locations) (run : replay s line events = .ok t) :
+    disk ∈ t.locations := by
+  induction events generalizing s line with
+  | nil =>
+    simp [replay] at run
+    exact run ▸ known
+  | cons event rest ih =>
+    rw [replay] at run
+    cases step : s.step event with
+    | error => simp [step] at run
+    | ok next =>
+      rw [step] at run
+      apply ih (s := next) (line := line + 1) _ run
+      rw [locations step]
+      cases event <;> simp [Event.locationsAfter, known]
+
+/-- A fresh report on a new host needs a fresh disk ID. The first
+observation can be a founding member or an inventory of a spare. -/
+theorem same_host {first : Event} {disk : Disk} {report : Report} {after last : State}
+    (start : s.step first = .ok after) (seen : disk ∈ first.locationsAfter [])
+    (run : replay after line events = .ok t) (read : t.step (.inventory report) = .ok last)
+    (id : disk.id = report.disk.id) : disk.host = report.disk.host := by
+  have known : disk ∈ after.locations := by
+    rw [locations start]
+    cases first <;> simp [Event.locationsAfter] at seen ⊢ <;> simp [seen]
+  have member := remembered known run
+
+  -- The original disk still participates in the host check, even if
+  -- every report in the old round has gone away.
+  have mismatch (different : disk.host ≠ report.disk.host) :
+      (t.copies ++ t.locations).any (fun d => d.id == report.disk.id && d.host != report.disk.host) = true := by
+    exact List.any_eq_true.mpr ⟨disk, List.mem_append_right _ member, by simp [id, different]⟩
+  apply Classical.byContradiction
+  intro different
+  simp only [State.step, State.decision, mismatch different, ↓reduceIte, Id.run] at read
+  repeat' first | contradiction | split at read
+
 /-- A slice may start after retirement. Either the target and revision
 were already fixed there, or we need a retirement row in this slice. -/
 private def Origin (s t : State) (events : List Event) : Prop :=
