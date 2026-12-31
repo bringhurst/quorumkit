@@ -15,7 +15,7 @@ struct Source {
   std::string job;       // Unique within this queue. Never reuse after a failed copy.
   std::string group;
   std::string format;
-  uint64_t minimum_index;
+  uint64_t minimum;  // Inclusive index or slot in this enrolled source.
 };
 
 struct Budget {

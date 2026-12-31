@@ -10,6 +10,7 @@
 
 #include "protection.hpp"
 #include "proto_file.hpp"
+#include "spool.hpp"
 
 namespace quorumkit::backup {
 namespace {
@@ -115,8 +116,7 @@ std::string Marker(const Source& source, const peer::Generation& image) {
 }
 
 void CheckSource(const Source& source, const peer::ImageView& view) {
-  if (view.group != source.group || view.format != source.format ||
-      view.snapshot.position.index < source.minimum_index) {
+  if (view.group != source.group || view.format != source.format || view.snapshot.position.index < source.minimum) {
     throw std::runtime_error("Backup does not cover the requested source and cut");
   }
 }
@@ -136,11 +136,8 @@ std::optional<std::string> ReadFile(const fs::path& directory, const char* name,
   return bytes;
 }
 
-peer::Generation ReadCopy(const fs::path& directory, const Source& expected, std::string_view marker) {
-  auto bytes = ReadFile(directory, "image", peer::kImage);
-  if (!bytes) throw std::runtime_error("Missing backup image");
-
-  auto record = std::make_shared<const std::string>(std::move(*bytes));
+peer::Generation ReadCopy(std::string bytes, const Source& expected, std::string_view marker) {
+  auto record = std::make_shared<const std::string>(std::move(bytes));
   peer::Generation image{record, peer::ReadImage(*record)};
   CheckSource(expected, image.view);
   if (marker != Marker(expected, image)) throw std::runtime_error("Backup marker does not match the image");
@@ -149,14 +146,40 @@ peer::Generation ReadCopy(const fs::path& directory, const Source& expected, std
 
 }  // namespace
 
-Copy::Copy(fs::path spool, Source source, Budget budget)
-    : spool_(std::move(spool)), source_(std::move(source)), lease_(Lease(spool_, source_, LOCK_EX)) {
-  if (fs::symlink_status(spool_ / source_.job).type() != fs::file_type::not_found) {
+storage::File detail::ReserveRecord(const fs::path& spool, const Source& source, Budget budget, size_t maximum) {
+  auto lease = Lease(spool, source, LOCK_EX);
+  if (fs::symlink_status(spool / source.job).type() != fs::file_type::not_found) {
     throw std::system_error(std::make_error_code(std::errc::file_exists));
   }
+
   // Two length prefixes, two rounded files, job and parent directories.
-  Reserve(spool_, lease_.Get(), budget, peer::kImage + kMaxMarker + 8, 4);
+  if (maximum > UINT64_MAX - kMaxMarker - 8) throw std::length_error("Backup record too large");
+  Reserve(spool, lease.Get(), budget, maximum + kMaxMarker + 8, 4);
+  return lease;
 }
+
+void detail::WriteRecord(const fs::path& spool, const Source& source, const storage::File& lease,
+                         std::string_view record) {
+  if (mkdirat(lease.Get(), source.job.c_str(), 0700) < 0) throw std::system_error(storage::SysError());
+  Check(storage::SyncDirectory(lease.Get()));
+  Check(files::WriteProtoFile(spool / source.job, "image", record).error);
+}
+
+std::string detail::ReadRecord(const fs::path& directory, size_t maximum) {
+  auto bytes = ReadFile(directory, "image", maximum);
+  if (!bytes) throw std::runtime_error("Missing backup image");
+  return std::move(*bytes);
+}
+
+void detail::PublishMarker(const fs::path& directory, std::string_view marker) {
+  if (marker.empty() || marker.size() > kMaxMarker) throw std::length_error("Invalid ready marker");
+  Check(files::WriteProtoFile(directory, "ready", marker).error);
+}
+
+Copy::Copy(fs::path spool, Source source, Budget budget)
+    : spool_(std::move(spool)),
+      source_(std::move(source)),
+      lease_(detail::ReserveRecord(spool_, source_, budget, peer::kImage)) {}
 
 storage::File ReserveParts(const fs::path& spool, const Source& source, Budget budget, uint64_t bytes,
                            uint64_t objects) {
@@ -176,7 +199,7 @@ bool Copy::Pin(peer::Endpoint& voter) {
   if (voter.config().group_id != source_.group || voter.Format() != source_.format) {
     throw std::invalid_argument("Wrong backup group or snapshot format");
   }
-  auto image = voter.PinSnapshot(source_.minimum_index);
+  auto image = voter.PinSnapshot(source_.minimum);
   if (!image) {
     phase_ = Phase::kNotReady;
     return false;
@@ -197,11 +220,8 @@ void Copy::Step() {
     phase_ = Phase::kFailed;
     auto lease = std::move(lease_);
     auto image = std::exchange(image_, std::nullopt).value();
-    if (mkdirat(lease.Get(), source_.job.c_str(), 0700) < 0) throw std::system_error(storage::SysError());
-    Check(storage::SyncDirectory(lease.Get()));
-
     ready_ = Marker(source_, image);
-    Check(files::WriteProtoFile(directory, "image", *image.record).error);
+    detail::WriteRecord(spool_, source_, lease, *image.record);
     lease_ = std::move(lease);
     phase_ = Phase::kCopied;
     return;
@@ -212,12 +232,12 @@ void Copy::Step() {
   // voter and its original generation can already be gone.
   phase_ = Phase::kFailed;
   auto lease = std::move(lease_);
-  (void)ReadCopy(directory, source_, ready_);
-  Check(files::WriteProtoFile(directory, "ready", ready_).error);
+  (void)ReadCopy(detail::ReadRecord(directory, peer::kImage), source_, ready_);
+  detail::PublishMarker(directory, ready_);
   phase_ = Phase::kReady;
 }
 
-std::optional<peer::Generation> OpenReady(const fs::path& spool, const Source& expected) {
+std::optional<detail::Detached> detail::OpenRecord(const fs::path& spool, const Source& expected, size_t maximum) {
   const auto lease = Lease(spool, expected, LOCK_SH);
   const auto directory = spool / expected.job;
   storage::File job(openat(lease.Get(), expected.job.c_str(), kDirectory));
@@ -226,15 +246,21 @@ std::optional<peer::Generation> OpenReady(const fs::path& spool, const Source& e
     throw std::system_error(storage::SysError());
   }
 
-  const auto marker = ReadFile(directory, "ready", kMaxMarker);
+  auto marker = ReadFile(directory, "ready", kMaxMarker);
   if (!marker) return std::nullopt;
-  auto image = ReadCopy(directory, expected, *marker);
+  auto record = ReadRecord(directory, maximum);
 
   // The writer could have died between renaming ready and syncing the
   // directory. Confirm both names before returning a durable local copy.
   Check(storage::SyncDirectory(job.Get()));
   Check(storage::SyncDirectory(lease.Get()));
-  return image;
+  return Detached{std::move(record), std::move(*marker)};
+}
+
+std::optional<peer::Generation> OpenReady(const fs::path& spool, const Source& expected) {
+  auto pair = detail::OpenRecord(spool, expected, peer::kImage);
+  if (!pair) return std::nullopt;
+  return ReadCopy(std::move(pair->record), expected, pair->marker);
 }
 
 }  // namespace quorumkit::backup

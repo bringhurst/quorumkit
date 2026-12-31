@@ -138,10 +138,13 @@ a missing part stops the job. Retrying with a new nonce would change the
 bytes under an existing name.
 
 The manifest starts with `QKBM` and version byte 1. It records the
-protocol `native-raft`, instance, job, group, format, key reference,
-capture time in UTC milliseconds, term, index, record length and part
-count. A four-byte count precedes each string. The part count also
-uses four bytes. The other integers use eight. All use network order.
+protocol, instance, job, group, format, key reference, capture time in
+UTC milliseconds, cut, record length and part count. For `native-raft`
+the cut contains the term and index. For `direct-paxos` it contains
+the last applied slot, first slot with saved results and a SHA3-512
+fingerprint of the fixed policy. A four-byte count precedes each string.
+The part count also uses four bytes. The other integers use eight.
+All use network order.
 The SHA3-512 digest of the record comes next, followed by the digests
 of the protected parts in order. The record length fixes every range.
 The worker seals the whole manifest and puts its digest in the plan.
@@ -166,6 +169,40 @@ an uncertain call permits only a read of that manifest key. A missing
 object leaves the transfer in `kReconcile`. Reopening a canceled job
 cannot issue another create. Keep the delivery records and operator
 inventory safe from deletion and rollback.
+
+## Can the worker check a direct Paxos book?
+
+Bob paid 7 in slot 1. A worker pins that checkpoint. The voter saves
+9 in slot 2 before the worker encodes the first book. The second upload
+finishes first. Which receipt names the latest recovery point?
+
+Run from the checkout root with the same tools as the Raft queue:
+
+```sh
+cmake -S . -B build -DQUORUMKIT_BUILD_RAFT_PEER=ON -DQUORUMKIT_BUILD_BACKUP=ON
+cmake --build build --parallel 4 --target paxos_archive
+ctest --test-dir build --no-tests=error --output-on-failure -R '^paxos_archive$'
+```
+
+Expect one passing case. It checks counts and named sets. The worker
+reads 7 and 9 after deleting the queue. Coverage stays at slot 2.
+`TillRecoveryTest` in the Java build with `-Pbackup=true` sends the same
+records through the worker and checks request 41's original result.
+
+1. Give `CheckpointArchive` the trusted policy. Keep its enrollment in
+   a private inventory for this instance and destination. Reserve the
+   maximum 8 MiB state and 2 KiB for metadata before taking a pin.
+2. Ask the voter to pin its latest published book after applying a
+   complete step. Release the pin after encoding the [application
+   record](../../../../website/docs/paxos/checkpoint.md#which-book-did-the-worker-copy).
+   `CheckpointJob::Finish` checks the bytes and the saved results before
+   marking the job ready. The `QKJC` version 1 marker names the instance,
+   job, group, format, Paxos cut, record length and digest.
+3. `Prepare` checks the copy against the enrollment. `Upload` uses the
+   same immutable part names, deadlines and progress records as Raft.
+   `Confirm` verifies the destination bytes and the application's result
+   table before syncing the receipt. `Verify` can recover the book from
+   that receipt offline. Neither operation creates an acceptor.
 
 ## How many jobs can a slow site accumulate?
 
@@ -195,16 +232,16 @@ destination and asks the application to check its state and saved results.
 After both checks, sync one receipt for the job. A second confirmation of
 the same plan returns the original confirmation time.
 
-`Inventory::Latest` compares indexes within that one instance. A late
+`Inventory::Latest` compares cuts within that one enrollment. A late
 upload at 2 leaves coverage at 3. A damaged receipt stops the scan.
 Keep the selected receipt and the key reference in independent recovery
 records. If the named object is missing, check the loss before choosing
 an older recovery point.
 
-The version 1 `QKBR` record names the destination, instance, job, group,
-format and recovery key reference. The instance and job identify the
-manifest at `v1/<instance>/<job>/manifest`. The record includes the term,
-index, capture time, confirmation time, image length and SHA3-512 digest
-of the protected manifest. The final SHA3-512 checksum covers the receipt
+The version 2 `QKBR` record names the protocol, destination, instance,
+job, group, format and recovery key reference. The instance and job
+identify the manifest at `v1/<instance>/<job>/manifest`. The record
+includes the same cut as the manifest, capture time, confirmation time,
+image length and SHA3-512 digest of the protected manifest. The final SHA3-512 checksum covers the receipt
 body, including its version. The operator protects this directory from
 unauthorized changes and rollback.

@@ -14,13 +14,20 @@ struct Receipt {
 
 using CheckApplication = std::function<void(const raft::peer::ImageView&)>;
 
+struct RaftGroup {};
+struct PaxosGroup {
+  Digest policy;
+};
+
 // Give each destination and source instance a separate inventory. The
 // operator keeps it and the recovery key available if the source is lost.
 struct Inventory {
   std::filesystem::path path;
   std::string destination;
   std::string instance;
+  std::variant<RaftGroup, PaxosGroup> enrollment = RaftGroup{};
 
+  bool Matches(const Plan& plan) const;
   std::optional<Receipt> Find(const std::string& job) const;
 
   // Compare cuts in this one enrolled group. A later confirmation can
@@ -31,6 +38,10 @@ struct Inventory {
   // state and saved results. A failure must throw before recording success.
   Receipt Confirm(const Plan& plan, Protection protection, Destination& remote, Deadline deadline,
                   const CheckApplication& application) const;
+
+ private:
+  friend class CheckpointArchive;
+  Receipt Record(const Plan& plan) const;
 };
 
 }  // namespace quorumkit::backup

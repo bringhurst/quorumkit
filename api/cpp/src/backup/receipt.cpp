@@ -8,13 +8,14 @@
 #include <stdexcept>
 
 #include "proto_file.hpp"
+#include "record.hpp"
 
 namespace quorumkit::backup {
 namespace {
 
 namespace peer = raft::peer;
 namespace files = braft::detail;
-constexpr std::string_view kHeader = "QKBR\x01";
+constexpr std::string_view kHeader = "QKBR\x02";
 constexpr size_t kMaxReceipt = 4096;
 
 storage::File Lock(const Inventory& inventory, const std::string& job, int mode) {
@@ -39,13 +40,14 @@ std::string Encode(const Receipt& receipt) {
   const auto& plan = receipt.plan;
   peer::Writer out;
   out.data = kHeader;
+  out.Bytes(detail::Protocol(plan.cut));
   out.Bytes(receipt.destination);
   out.Bytes(plan.source.instance);
   out.Bytes(plan.source.job);
   out.Bytes(plan.source.group);
   out.Bytes(plan.source.format);
   out.Bytes(plan.key_reference);
-  out.Position(plan.cut);
+  detail::WriteCut(out, plan.cut);
   out.Long(plan.captured_ms);
   out.Long(receipt.confirmed_ms);
   out.Long(plan.image_bytes);
@@ -66,6 +68,7 @@ Receipt Decode(std::string_view data) {
 
   peer::Reader in(data.substr(kHeader.size()));
   Receipt receipt{};
+  const auto protocol = in.Name();
   receipt.destination = in.Name();
   auto& plan = receipt.plan;
   plan.source.instance = in.Name();
@@ -73,17 +76,15 @@ Receipt Decode(std::string_view data) {
   plan.source.group = in.Name();
   plan.source.format = in.Name();
   plan.key_reference = in.Name();
-  plan.cut = in.Position();
+  plan.cut = detail::ReadCut(in, protocol);
   // A recovered receipt covers its actual cut. A caller's lower bound
   // on the original request no longer participates in verification.
-  plan.source.minimum_index = plan.cut.index;
+  plan.source.minimum = plan.Through();
   plan.captured_ms = in.Number();
   receipt.confirmed_ms = in.Number();
   plan.image_bytes = in.Number();
-  if (!plan.cut.index || !plan.cut.term || !plan.image_bytes || plan.image_bytes > peer::kImage ||
-      in.data.size() != plan.manifest.size()) {
-    throw peer::InvalidPacket();
-  }
+  plan.Check();
+  if (in.data.size() != plan.manifest.size()) throw peer::InvalidPacket();
   std::memcpy(plan.manifest.data(), in.data.data(), plan.manifest.size());
   return receipt;
 }
@@ -96,7 +97,7 @@ std::optional<Receipt> Read(const Inventory& inventory, int directory, const std
   if (!data) return std::nullopt;
 
   auto receipt = Decode(*data);
-  if (receipt.destination != inventory.destination || receipt.plan.source.instance != inventory.instance ||
+  if (receipt.destination != inventory.destination || !inventory.Matches(receipt.plan) ||
       receipt.plan.source.job != job) {
     throw std::runtime_error("Wrong recovery receipt");
   }
@@ -107,6 +108,15 @@ std::optional<Receipt> Read(const Inventory& inventory, int directory, const std
 }
 
 }  // namespace
+
+bool Inventory::Matches(const Plan& plan) const {
+  if (plan.source.instance != instance) return false;
+  if (const auto* group = std::get_if<PaxosGroup>(&enrollment)) {
+    const auto* book = std::get_if<CheckpointCut>(&plan.cut);
+    return book && book->policy == group->policy;
+  }
+  return std::holds_alternative<raft::LogPosition>(plan.cut);
+}
 
 std::optional<Receipt> Inventory::Find(const std::string& job) const {
   const auto lock = Lock(*this, job, LOCK_SH);
@@ -127,9 +137,8 @@ std::optional<Receipt> Inventory::Latest(std::string_view group) const {
 
     // Use the job name to break ties between copies of the same cut.
     // Neither directory order nor wall time can establish coverage.
-    const auto cut = found->plan.cut;
-    if (!best || cut.index > best->plan.cut.index ||
-        (cut.index == best->plan.cut.index && job < best->plan.source.job)) {
+    const auto through = found->plan.Through();
+    if (!best || through > best->plan.Through() || (through == best->plan.Through() && job < best->plan.source.job)) {
       best = std::move(found);
     }
   }
@@ -138,7 +147,7 @@ std::optional<Receipt> Inventory::Latest(std::string_view group) const {
 
 Receipt Inventory::Confirm(const Plan& plan, Protection protection, Destination& remote, Deadline deadline,
                            const CheckApplication& application) const {
-  if (!application || plan.source.instance != instance || !peer::ValidName(destination)) {
+  if (!application || !Matches(plan) || !peer::ValidName(destination)) {
     throw std::invalid_argument("Check the inventory and application verifier");
   }
 
@@ -147,6 +156,11 @@ Receipt Inventory::Confirm(const Plan& plan, Protection protection, Destination&
   const auto image = Verify(plan, protection, remote, deadline);
   application(image.view);
   deadline.Check();
+  return Record(plan);
+}
+
+Receipt Inventory::Record(const Plan& plan) const {
+  if (!Matches(plan)) throw std::invalid_argument("Wrong archive enrollment");
   const auto time = std::chrono::system_clock::now().time_since_epoch();
   const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(time).count();
   if (now < 0) throw std::runtime_error("Missing UTC confirmation time");
@@ -161,7 +175,7 @@ Receipt Inventory::Confirm(const Plan& plan, Protection protection, Destination&
   }
 
   Receipt receipt{plan, destination, static_cast<uint64_t>(now)};
-  receipt.plan.source.minimum_index = plan.cut.index;
+  receipt.plan.source.minimum = plan.Through();
   const auto name = Name(plan.source.job);
   if (auto error = files::WriteProtoFile(path, name.c_str(), Encode(receipt)).error) {
     throw std::system_error(error);

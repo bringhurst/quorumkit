@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     const auto plan = backup::Prepare(spool, kSource, kBudget, 1000, kKey, deadline);
     backup::Upload(spool, plan, kKey, {"west", *site, kBudget}, deadline);
     auto saved = inventory.Confirm(plan, kKey, *site, deadline, Check);
-    assert(saved.plan.cut.index == 3);
+    assert(saved.plan.Through() == 3);
     return 0;
   }
 

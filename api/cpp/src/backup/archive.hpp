@@ -3,6 +3,7 @@
 // can confirm publication at the destination.
 #pragma once
 
+#include <variant>
 #include <vector>
 
 #include "protection.hpp"
@@ -10,13 +11,31 @@
 
 namespace quorumkit::backup {
 
+// The two tables of 64 masks, instance, names and framing fit in 2 KiB
+// beyond the 8 MiB state limit. Check the reservation against both.
+inline constexpr uint64_t kCheckpointRecord = 8 * 1024 * 1024 + 2048;
+
+// The policy fingerprint covers the group, size and both counts or
+// both mask tables. A Paxos slot has no Raft term.
+struct CheckpointCut {
+  uint64_t slot;
+  uint64_t results_from;
+  Digest policy;
+};
+
+using Cut = std::variant<raft::LogPosition, CheckpointCut>;
+
 struct Plan {
   Source source;
   std::string key_reference;
   uint64_t captured_ms;  // UTC milliseconds since the Unix epoch at the source.
-  raft::LogPosition cut;
+  Cut cut;
   uint64_t image_bytes;
   Digest manifest;
+
+  // Compare positions only after matching the protocol and enrollment.
+  uint64_t Through() const;
+  void Check() const;
 };
 
 // Prepare all protected bytes on the worker's volume. Reopening the

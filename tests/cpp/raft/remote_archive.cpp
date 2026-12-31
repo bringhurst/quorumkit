@@ -85,7 +85,7 @@ void Send() {
   const auto plan = backup::Prepare("queue", kSource, kSpace, 1000, kKey, Wait());
   backup::Upload("queue", plan, kKey, {"west", *remote, kSpace}, Wait());
   const auto receipt = kInventory.Confirm(plan, kKey, *remote, Wait(), Check);
-  assert(receipt.plan.cut.index == 2);
+  assert(receipt.plan.Through() == 2);
 }
 
 void Recover() {

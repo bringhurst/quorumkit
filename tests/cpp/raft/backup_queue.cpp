@@ -134,7 +134,7 @@ void WrongGeneration(const fs::path& spool) {
   changed.instance = "replacement";
   Refuses<std::runtime_error>([&] { (void)OpenReady(spool, changed); });
   changed = kFirst;
-  changed.minimum_index = 3;
+  changed.minimum = 3;
   Refuses<std::runtime_error>([&] { (void)OpenReady(spool, changed); });
 
   // Both records have valid checksums. The marker names just one.
