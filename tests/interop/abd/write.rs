@@ -2,7 +2,7 @@
 //! counter three. Change the sign again and delay the new copy.
 
 use quorumkit::abd::{Image, Options, RegisterError, Request, Step, Store, Tag, Writers};
-use std::{fs, io};
+use std::{env, fs, io};
 
 // The parent holds both directory locks for this clean handoff.
 struct Disk(&'static str);
@@ -47,8 +47,14 @@ fn main() -> Result<(), RegisterError> {
         encoding: b"bytes",
     };
     let mut first = Disk("first/image");
-    let mut second = Disk("second/image");
     let mut a = config.reopen(0, &mut first)?;
+    if env::args().nth(1).as_deref() == Some("serve") {
+        let step = a.receive(1, &fs::read("request")?)?;
+        fs::write("response", packet(&step, 1))?;
+        return Ok(());
+    }
+
+    let mut second = Disk("second/image");
     let mut b = config.reopen(1, &mut second)?;
     assert_eq!(a.status()?.local, b.status()?.local);
 

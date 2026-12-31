@@ -29,13 +29,24 @@ final class SignHandoff {
     var initial = "Gale".getBytes(UTF_8);
     var bytes = Codec.of(byte[]::clone, byte[]::clone);
 
+    // Run a single copy or query as door A. The next process must
+    // recover the value from this directory before it can answer.
+    if (args.length == 1 && args[0].equals("serve")) {
+      try (var disk = new FileStore(Path.of("first"));
+          var a = group.reopen(0, disk, initial, bytes)) {
+        var step = a.receive(1, Files.readAllBytes(Path.of("request")));
+        Files.write(Path.of("response"), packet(step, 1));
+      }
+      return;
+    }
+
     try (var first = new FileStore(Path.of("first"));
         var second = new FileStore(Path.of("second"));
         var a = group.reopen(0, first, initial, bytes);
         var b = group.reopen(1, second, initial, bytes)) {
       var last = a.receive(1, Files.readAllBytes(Path.of("large-copy")));
       if (b.receive(0, packet(last, 1)).written().isPresent()) {
-        throw new AssertionError("A receipt escaped after restart");
+        throw new AssertionError("A write completed after restart");
       }
 
       var query = a.beginRead();

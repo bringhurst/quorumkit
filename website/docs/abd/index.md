@@ -105,7 +105,8 @@ Reopen B in Rust and start a third write. Can the old reply finish it?
 
 Build and move the [Java SDK](../how-to/package.md#will-the-java-bridge-find-the-driver).
 Keep `kit` from that example. From the repository root, with Python 3.11
-or later, `venv`, pip and Rust 1.85 or later, run:
+or later, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and Rust 1.85 or later, run:
 
 ```sh
 ./tests/interop/abd/test.sh "$kit/sdk"
@@ -123,8 +124,15 @@ What will Python read after the last restart?
 
 [The test](https://github.com/bringhurst/quorumkit/blob/master/tests/interop/abd/handoff.py)
 checks both disk images and the packet left at each handoff. It closes
-one host before opening the next. For a power cut during a save, try
-[the two cuts in C](./c.md#can-a-one-door-register-reply-right-away).
+one host before opening the next.
+
+Then each SDK saves a 65,536-byte value at A. All five SDKs take a turn
+reopening A and answering B's query. That's 25 writer and reader pairs.
+B already has its own copy. Check the bytes in A's report before B
+chooses a value. B can hide a stale report by choosing its own copy.
+Writing the same tag back to A leaves its disk generation at 2.
+
+For a power cut during a save, try [the two cuts in C](./c.md#can-a-one-door-register-reply-right-away).
 
 ## Follow the proof
 
