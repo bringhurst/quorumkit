@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.zip.Adler32;
 import org.jspecify.annotations.NullMarked;
@@ -31,7 +32,7 @@ class LimitTest {
     record.putInt(format.length).put(format).putLong(1).putLong(promise).putLong(cut);
     record.putInt(state.length).put(state).putInt(lastVote ? 1 : 0);
     if (lastVote) {
-      record.putLong(65536).putLong(1).put((byte) 1).putInt(0);
+      record.putLong(cut + 65536).putLong(1).put((byte) 1).putInt(0);
     }
 
     record.putInt(record.position());
@@ -62,6 +63,35 @@ class LimitTest {
   }
 
   @Test
+  void aManagedCheckpointFreesTheNextSlot() throws Exception {
+    var network = new RegistryNetwork();
+    var disk = base(1, 1, /* lastVote= */ true);
+    var group = Paxos.majority("file", 1).withCheckpoints("name/1");
+    var names = NAMES.snapshotsWith("name/1", Codec.utf8());
+    var wait = Duration.ofSeconds(10);
+
+    try (var client = group.reopenClient(0, disk, names, network)) {
+      // The last saved vote fills the new ballot with holes. Even a read
+      // would need one more slot. A local save can still run.
+      assertEquals(
+          Limit.SLOTS,
+          assertThrows(LimitException.class, () -> client.submit("Bob", wait)).limit());
+      assertEquals(0, client.progress().status().headroom().orElseThrow());
+      assertEquals(new Client.Checkpoint(65537, /* advanced= */ true), client.saveCheckpoint(wait));
+      assertEquals(
+          new Client.Checkpoint(65537, /* advanced= */ false), client.saveCheckpoint(wait));
+      assertEquals(65536, client.progress().status().headroom().orElseThrow());
+      assertEquals("Bob", client.submit("Bob"));
+      assertEquals(65538, client.progress().status().delivered());
+    }
+
+    try (var back = group.reopenClient(0, disk, names, network)) {
+      assertEquals(65537, back.progress().status().cut());
+      assertEquals("Bob", back.readWithQuorum());
+    }
+  }
+
+  @Test
   void spendTheLastBallotAndKeepVoting() throws IOException {
     var disk = base(-2L, 0, /* lastVote= */ false);
 
@@ -83,11 +113,15 @@ class LimitTest {
     try (var peer = group.reopen(0, disk, names)) {
       assertEquals("Alice", peer.readLocal());
       peer.prepare();
+      assertEquals(2, peer.status().headroom().orElseThrow());
       assertEquals(Long.MAX_VALUE - 1, peer.submit("Bob").submittedSlot());
+      assertEquals(1, peer.status().headroom().orElseThrow());
       var ticket = peer.beginReadBarrier().startedRead().orElseThrow();
       assertEquals(Long.MAX_VALUE, ticket.slot());
       assertEquals("Bob", peer.readThrough(ticket).orElseThrow().state());
+      assertEquals(0, peer.status().headroom().orElseThrow());
       assertEquals(Long.MAX_VALUE, peer.saveCheckpoint());
+      assertEquals(0, peer.status().headroom().orElseThrow());
     }
 
     try (var back = group.reopen(0, disk, names)) {
@@ -98,6 +132,27 @@ class LimitTest {
     }
     var outside = base(4, Long.MIN_VALUE, /* lastVote= */ false);
     assertThrows(IllegalStateException.class, () -> group.reopen(0, outside, names));
+  }
+
+  @Test
+  void issuedCommandsAndMarkersCountBeforeDelivery() throws IOException {
+    var group = Paxos.majority("file", 3);
+    try (var desks = new Simulation<>(group, 42, NAMES)) {
+      desks.prepare(0);
+      desks.drain();
+      assertEquals(65536, desks.status(0).headroom().orElseThrow());
+
+      // Hold every packet. Neither the write nor the read has a quorum yet.
+      desks.submit(0, "Steve");
+      desks.beginReadBarrier(0);
+      var waiting = desks.status(0);
+      assertEquals(0, waiting.delivered());
+      assertEquals(2, waiting.issued().orElseThrow());
+      assertEquals(65534, waiting.headroom().orElseThrow());
+      desks.drain();
+      assertEquals(2, desks.status(0).delivered());
+      assertEquals(waiting.headroom(), desks.status(0).headroom());
+    }
   }
 
   @Test

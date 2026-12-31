@@ -56,6 +56,9 @@ class Bridge final : public quorumkit::java::Handle {
     output_.Long(status.ballot);
     output_.Long(status.promised);
     output_.Long(status.delivered);
+    output_.Long(status.last_open);
+    output_.Long(status.issued.value_or(0));  // The phase distinguishes a new leader from a follower.
+    output_.Count(status.checkpoint_bytes);
     if (checkpoints_) {
       output_.Long(status.cut);
       output_.Byte(step.restored.has_value());

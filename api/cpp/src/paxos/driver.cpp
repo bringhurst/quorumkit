@@ -46,7 +46,15 @@ class Driver::State {
 
   Status GetStatus() const {
     CheckRunning();
-    return {phase_, ballot_, disk_.promised, delivered_, checkpoint_.Cut()};
+    const Slot cut = checkpoint_.Cut();
+    return {phase_,
+            ballot_,
+            disk_.promised,
+            delivered_,
+            cut,
+            LastOpenSlot(cut),
+            checkpoint_.Get().state.size(),
+            phase_ == Phase::kLeader ? std::optional{Issued()} : std::nullopt};
   }
 
   std::optional<Checkpoint> GetCheckpoint() const {
@@ -278,13 +286,17 @@ class Driver::State {
 
   std::string_view Format() const { return options_.Format(); }
 
+  // A checkpoint removes old proposals. If it covers every issued slot,
+  // the next command starts immediately after the cut.
+  Slot Issued() const { return proposals_.empty() ? checkpoint_.Cut() : proposals_.rbegin()->first; }
+
   Slot NextSlot() const {
     CheckRunning();
     if (phase_ != Phase::kLeader) {
       throw std::logic_error("Prepare a ballot before submitting commands");
     }
 
-    const Slot last = proposals_.empty() ? checkpoint_.Cut() : proposals_.rbegin()->first;
+    const Slot last = Issued();
     if (last >= LastOpenSlot(checkpoint_.Cut())) {
       throw LogFull();
     }

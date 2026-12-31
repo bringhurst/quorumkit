@@ -345,10 +345,10 @@ Java to C++. Each reply includes B's status and one packet for A.
 
 | Call | Request bytes | Reply with `Journal.directory` | Reply with `Journal.Storage` |
 | --- | ---: | ---: | ---: |
-| Vote for a 64-byte command | 146 | 153 | 359 |
-| Repeat that vote | 146 | 153 | 153 |
-| Vote for a read marker | 86 | 153 | 299 |
-| Promise with nine votes and a marker | 69 | 967 | 1,096 |
+| Vote for a 64-byte command | 146 | 173 | 379 |
+| Repeat that vote | 146 | 173 | 173 |
+| Vote for a read marker | 86 | 173 | 319 |
+| Promise with nine votes and a marker | 69 | 987 | 1,116 |
 
 The directory owner writes the files in C++. A Java store gets each
 batch with 24 bytes for the cursor and length. The new command adds

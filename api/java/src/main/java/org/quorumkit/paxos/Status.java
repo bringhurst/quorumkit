@@ -1,5 +1,6 @@
 package org.quorumkit.paxos;
 
+import java.util.OptionalLong;
 import org.jspecify.annotations.NullMarked;
 
 /// One local observation. Another peer may already have a higher ballot. Ballots use all 64 bits.
@@ -10,16 +11,26 @@ import org.jspecify.annotations.NullMarked;
 /// @param promised highest ballot saved on this peer's disk
 /// @param delivered last slot applied, including no-ops and restored state
 /// @param cut last slot covered by a saved checkpoint, or zero
+/// @param lastOpen inclusive end of this voter's local window
+/// @param checkpointBytes bytes of application state in the local checkpoint
+/// @param issued highest slot issued by the leader, or the cut before its first proposal
 @NullMarked
-public record Status(Phase phase, long ballot, long promised, long delivered, long cut) {
-  /// Describe a full log.
+public record Status(
+    Phase phase,
+    long ballot,
+    long promised,
+    long delivered,
+    long cut,
+    long lastOpen,
+    int checkpointBytes,
+    OptionalLong issued) {
+  /// A missing decision can hold back delivery while the leader fills later slots.
   ///
-  /// @param phase current role
-  /// @param ballot current proposal ballot or zero
-  /// @param promised highest promise on disk
-  /// @param delivered last applied slot
-  public Status(Phase phase, long ballot, long promised, long delivered) {
-    this(phase, ballot, promised, delivered, 0);
+  /// @return slots left for commands and read markers, empty on a peer that cannot issue them
+  public OptionalLong headroom() {
+    return issued.isPresent()
+        ? OptionalLong.of(lastOpen - issued.getAsLong())
+        : OptionalLong.empty();
   }
 
   /// Progress through one attempt to lead the log.

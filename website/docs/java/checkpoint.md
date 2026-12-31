@@ -126,6 +126,18 @@ the requests. It closes the slots through `status().delivered()` and
 returns the new cut. Finish any pending reads first. The driver drops
 read tickets through the cut. A new read needs a new marker.
 
+A issues a charge and a read marker. Neither has a second vote yet.
+`delivered()` still says zero. `issued()` says two. A can fit 65,534
+more slots before the first checkpoint. Use `status().headroom()` in
+Java or `GetStatus().Headroom()` in C++ to count them. Each reports an
+empty result on a follower. A follower knows the end of its own window
+and the size of its last checkpoint. Only the leader assigns new slots.
+
+The window ends at `lastOpen()`, including that slot. Each checkpoint
+can move the end up to slot `Long.MAX_VALUE`. Saving that last slot
+leaves zero headroom. A checkpoint also preserves the promise on disk.
+It cannot free up another ballot.
+
 `Journal.directory(path)` gives Java and C++ the same [files and writer lock](../paxos/power.md#which-file-should-b-trust).
 A checkpoint starts a new base with the current promise and every vote
 above the cut. The next vote appends one batch. After a crash, call
@@ -140,6 +152,65 @@ leave B asking for the first page all afternoon. The [managed cashier](./cashier
 repeats a missing page request on the same ballot. If that retry also
 times out, a new ballot can find another copy. [Try losing the page][timer]
 once and then losing every copy in the first ballot.
+
+## Can a full till still save a checkpoint?
+
+Yes. On a [managed cashier](./cashiers.md), call
+`client.saveCheckpoint(Duration.ofSeconds(5))`. The owner finishes any
+read that still needs its marker or waits for that caller to leave. It
+then saves through the last consecutive decision. The save uses no
+slot. Calling it again with nothing new to save returns the same `cut()`
+with `advanced()` false. A full-log group refuses the call.
+
+Call `client.progress()` to see the last completed event, the checkpoint
+size in bytes and how many callers are waiting. Callers that overlap
+one save share the result. A timeout can leave a save in progress.
+A failed disk operation stops the owner. Keep the directory and reopen
+it to find the last publication that survived.
+
+### How much room should A keep?
+
+By default each open starts with manual saves. To ask a managed peer to
+save as its window fills, call `client.checkpointWhenRemaining(1024)`.
+That leaves 1,024 slots for work in flight. Choose the reserve from the
+peak rate of commands and read markers, the worst time to save and retry,
+and the work that can arrive before the next check. At 200 slots per
+second, four seconds cost 800 slots. Another 100 queued requests bring
+the estimate to 900 slots.
+
+The leader counts every issued slot. A follower uses the end of its
+own delivered prefix. Enable the policy on each voter that needs it.
+A hole can prevent a cut. A codec can refuse to encode the book. In
+either case the leader protects the reserve by refusing new calls. Let
+the missing decisions arrive. After an encoding error, check the failure
+in `progress()` and retry the save manually. A stalled disk can still
+stop progress on that peer.
+
+### What does Bob get on a retry?
+
+Try a [one-voter C++ driver](https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/paxos/fees.cpp)
+with the [installed SDK](../how-to/package.md). From the repository root:
+
+```sh
+cmake -S api/cpp/examples/paxos -B build/fees -DCMAKE_PREFIX_PATH="$HOME/.local/quorumkit"
+cmake --build build/fees --target fees
+./build/fees/fees
+```
+
+Bob pays 7 under request 41 and loses the reply. The driver saves a
+checkpoint. Bob pays 2 under request 42. A second driver opens the
+same memory journal and prepares a new ballot. Can Bob still recover
+his first answer?
+
+```text
+Cut 1, slots left 65535 -> 65536
+Request 41: 7, total 9
+```
+
+The first charge lives in the checkpoint. The next vote brings back
+the second charge. The book stores one byte each for the request number,
+amount and original total. It rejects another amount under request 41.
+All data disappears when the process exits.
 
 ## Can C use a late page if the checksum matches?
 

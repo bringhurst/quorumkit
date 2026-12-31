@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
@@ -59,8 +60,11 @@ public final class Replica<S, C, R> implements AutoCloseable {
       throw new IllegalArgumentException("Peer outside the group");
     }
 
-    if (group.checkpointFormat().isPresent() && machine.snapshots().isEmpty()) {
-      throw new IllegalArgumentException("Give the checkpoint group a state codec");
+    // Match the codec before taking the lease. A wrong reader could accept
+    // the same number of bytes and restore a different application state.
+    if (group.checkpointFormat().isPresent()
+        && !group.checkpointFormat().equals(machine.snapshotFormat())) {
+      throw new IllegalArgumentException("Give the checkpoint group a matching state codec");
     }
 
     this.group = group;
@@ -384,8 +388,20 @@ public final class Replica<S, C, R> implements AutoCloseable {
     long ballot = reply.getLong();
     long promised = reply.getLong();
     long delivered = reply.getLong();
+    long lastOpen = reply.getLong();
+    long issued = reply.getLong();
+    int checkpointBytes = reply.getInt();
     long cut = group.checkpointFormat().isPresent() ? reply.getLong() : 0;
-    return new Status(phase, ballot, promised, delivered, cut);
+
+    return new Status(
+        phase,
+        ballot,
+        promised,
+        delivered,
+        cut,
+        lastOpen,
+        checkpointBytes,
+        phase == Status.Phase.LEADER ? OptionalLong.of(issued) : OptionalLong.empty());
   }
 
   private static byte[] bytes(ByteBuffer reply) {
@@ -401,6 +417,12 @@ public final class Replica<S, C, R> implements AutoCloseable {
     if (closed) {
       throw new StoppedException();
     }
+  }
+
+  // An encoder can refuse before the native call. A failure after admission
+  // closes the journal and requires recovery, even with the same exception type.
+  boolean stopped() {
+    return closed;
   }
 
   private void stop() {

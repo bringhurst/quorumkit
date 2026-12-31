@@ -145,6 +145,18 @@ struct Status {
   Ballot promised;  // Highest promise on disk.
   Slot delivered;   // Last slot released, including a restored checkpoint.
   Slot cut = 0;     // Last slot covered by the checkpoint on disk.
+  Slot last_open;   // Inclusive end of this voter's local window.
+  std::size_t checkpoint_bytes;
+  std::optional<Slot> issued;  // Leader only. Includes read markers and slots waiting for votes.
+
+  // A hole can hold back delivery while later proposals fill the window.
+  // Only a leader knows which slot it would issue next.
+  [[nodiscard]] std::optional<Slot> Headroom() const {
+    if (!issued) {
+      return std::nullopt;
+    }
+    return last_open - *issued;
+  }
 };
 
 // Fast and Ring Paxos borrow one store per drawing until close. Keep its
