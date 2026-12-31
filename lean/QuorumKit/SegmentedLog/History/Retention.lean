@@ -16,12 +16,26 @@ variable {Value : Type} [DecidableEq Value] {segment first : Segment} {file afte
   {archive : Archive segment Value} {target : Target} {reports : List (Inventory Value)}
   {purpose : Use} {token : Pin}
 
+/-- Comparing the log ID alone would allow an old generation to open
+or delete a copy at the same offset. Check both assignments first. -/
+theorem assignment (ok : sameLog first segment) :
+    first.valid ∧ segment.valid ∧ first.lineage = segment.lineage ∧
+    first.generation = segment.generation ∧ (first.number = segment.number → first = segment) := by
+  simp only [sameLog, Bool.and_eq_true, decide_eq_true_eq] at ok
+  exact ⟨ok.1.1, ok.1.2, ok.2⟩
+
+theorem pin_assignment (step : file.pin first archive purpose = some (after, token)) :
+    sameLog first segment := by
+  simp [File.pin, available, guard, Option.bind_eq_some_iff] at step
+  exact step.1.1
+
 theorem pinned (step : file.pin first archive purpose = some (after, token)) :
     first.lineage = segment.lineage ∧ first.number ≤ segment.number ∧
     archive.fetch file.image = some archive.records ∧ token ∈ after.pins ∧
     token = ⟨segment, file.image.copy, file.incarnation, file.next, purpose⟩ ∧ after.next = file.next + 1 := by
-  simp [File.pin, guard, Option.bind_eq_some_iff] at step
-  obtain ⟨⟨origin, live, _⟩, intact, rfl, rfl⟩ := step
+  have origin := (assignment (pin_assignment step)).2.2.1
+  simp [File.pin, available, guard, Option.bind_eq_some_iff] at step
+  obtain ⟨⟨_, live, _⟩, intact, rfl, rfl⟩ := step
   obtain ⟨data, read⟩ := Option.ne_none_iff_exists.mp intact
   rw [(fetched read.symm).2] at read
   exact ⟨origin, live, read.symm, List.mem_cons_self, rfl, rfl⟩
@@ -85,6 +99,11 @@ theorem Holding.present (run : Holding token file) : token ∈ file.pins := by
     exact List.mem_cons_of_mem _ ih
   | close _ _ different ih => exact (List.mem_erase_of_ne different).mpr ih
 
+theorem delete_assignment (ok : file.canErase target first archive reports) :
+    sameLog first segment := by
+  simp only [File.canErase, Bool.and_eq_true] at ok
+  exact ok.1.2
+
 /-- Apply the archive's replica-count proof only when the segment is
 live. For an expired copy, the end offset must also be out of reach. -/
 theorem delete_safe (ok : file.canErase target first archive reports) :
@@ -94,9 +113,10 @@ theorem delete_safe (ok : file.canErase target first archive reports) :
     ((segment.number < first.number ∧ segment.start + archive.records.length ≤ first.start) ∨
       (target.copy ∉ archive.copies ∧ segment.copies.length ≤ archive.copies.length ∧ archive.copies.Nodup ∧
         ∀ other ∈ archive.copies, Inventory.mk segment archive.revision other archive.records ∈ reports)) := by
+  have origin := (assignment (delete_assignment ok)).2.2.1
   simp only [File.canErase, File.matchesTarget, Bool.and_eq_true, decide_eq_true_eq,
-    List.isEmpty_iff, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨identity, copy, revision, image, current⟩, idle⟩, origin⟩, permission⟩ := ok
+    List.isEmpty_iff] at ok
+  obtain ⟨⟨⟨⟨identity, copy, revision, image, current⟩, idle⟩, _⟩, permission⟩ := ok
   refine ⟨identity, copy, revision, image, current, idle, origin, ?_⟩
   split at permission
   · rename_i past

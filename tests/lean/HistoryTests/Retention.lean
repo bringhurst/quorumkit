@@ -63,4 +63,12 @@ private def retire := { target with revision := 2 }
 #guard !(old.canErase target source moved reports)
 #guard old.canErase retire source moved reports
 
+-- The directory and the target agree. A log start from a different
+-- assignment still cannot authorize a pin or deletion on this disk.
+#guard (file.pin { source with generation := 2 } archive .consumer).isNone
+#guard (file.pin { source with writer := 2 } archive .repair).isNone
+#guard !(file.canErase target { next with generation := 2 } archive [])
+#guard !(file.canErase target { next with copies := [2, 2, 4] } archive [])
+#guard !(old.canErase retire { source with writer := 2 } moved reports)
+
 end HistoryTests.Retention

@@ -43,6 +43,17 @@ structure File (Value : Type) where
 
 variable {Value : Type} {segment : Segment}
 
+/-- A roll keeps the generation. If the log starts on this very segment,
+the directory must also name the same writer and copies. A new generation
+can reuse the number and offset while all the old files still exist. -/
+def sameLog (first segment : Segment) : Bool :=
+  first.valid && segment.valid && decide (first.lineage = segment.lineage ∧
+    first.generation = segment.generation ∧ (first.number = segment.number → first = segment))
+
+/-- A reader or repair can only open a segment at or after the start. -/
+def available (first segment : Segment) : Bool :=
+  sameLog first segment && decide (first.number ≤ segment.number ∧ first.start ≤ segment.start)
+
 namespace File
 
 def matchesTarget (file : File Value) (target : Target) (archive : Archive segment Value) : Bool :=
@@ -53,7 +64,7 @@ def matchesTarget (file : File Value) (target : Target) (archive : Archive segme
 An open after expiration must refresh its cursor. -/
 def pin [DecidableEq Value] (file : File Value) (first : Segment) (archive : Archive segment Value)
     (purpose : Use) : Option (File Value × Pin) := do
-  guard (first.lineage = segment.lineage ∧ first.number ≤ segment.number ∧ first.start ≤ segment.start)
+  guard (available first segment)
   guard ((archive.fetch file.image).isSome)
 
   let token := Pin.mk segment file.image.copy file.incarnation file.next purpose
@@ -73,7 +84,7 @@ replication policy. An expired segment needs the committed start beyond
 its complete seal. Check the segment number too, since a seal can be empty. -/
 def canErase [DecidableEq Value] (file : File Value) (target : Target) (first : Segment) (archive : Archive segment Value)
     (reports : List (Inventory Value)) : Bool :=
-  file.matchesTarget target archive && file.pins.isEmpty && first.lineage == segment.lineage &&
+  file.matchesTarget target archive && file.pins.isEmpty && sameLog first segment &&
     if segment.number < first.number then decide (segment.start + archive.records.length ≤ first.start)
     else archive.canErase target.copy file.image reports
 

@@ -309,6 +309,35 @@ between opening a file and releasing that particular ticket.
 [file-race]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Retention.lean
 [pins]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Retention.lean
 
+### Can the archive still read three copies?
+
+The archive copies records 41 and 42 from disk 3 to disk 4. The
+metadata group adds 4, then retires 3. Bob closes his reader and
+the repair finishes. Lose contact with 4. Can the archive unlink 3?
+
+Run `lake build HistoryTests.Reclamation` from the checkout root.
+In [move][erase-run], the archive still needs three readable copies.
+It checks 1, 2 and 4 again at deletion. Losing disk 4's report stops
+the unlink. [erased_live][erase-proof] counts the files after a successful
+unlink. The host must check that the remaining disks are on separate
+machines and keep them intact through deletion.
+
+In `expire`, the partition advances its first readable offset to 2.
+Crash after saving that command and before applying it. Recovery applies
+the saved command. After the last close, the archive can remove the
+expired file. Bob can read 43 at offset 2. Alice can still recover
+`(7, 1)` from the request table.
+
+Repeat the repair with the same offsets in a new generation. The
+[copy owner][files] checks both ends of the partition before using a
+file. A directory from the old generation cannot complete the repair.
+The host must check the committed directory for each segment between
+those ends. A new writer cannot start from a directory entry alone.
+
+[erase-run]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Reclamation.lean
+[erase-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Reclamation.lean
+[files]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/Reclamation.lean
+
 ## Did the writer wait for the last ACK? {#could-a-late-save-hide-an-early-receipt}
 
 Run `lake build HistoryTests.AppendResults`. Give each reader the same
