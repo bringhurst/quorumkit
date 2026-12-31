@@ -30,6 +30,27 @@ void Refuses(Action action) {
   }
 }
 
+// The final Paxos slot can hold a checkpoint. A Raft snapshot must
+// still leave room for the first surviving index in the signed field.
+void CutBoundaries() {
+  Plan plan{kFirst, "december", 1000, CheckpointCut{INT64_MAX, 1, {}}, 100, {}};
+  plan.Check();
+  assert(plan.Through() == INT64_MAX);
+  const auto reject = [&](Cut cut) {
+    plan.cut = cut;
+    try {
+      plan.Check();
+      assert(false);
+    } catch (const std::invalid_argument&) {
+    }
+  };
+  reject(raft::LogPosition{1, INT64_MAX});
+  reject(raft::LogPosition{0, 2});
+  reject(CheckpointCut{3, 4, {}});
+  reject(CheckpointCut{3, 0, {}});
+  reject(CheckpointCut{1, 1, {}});
+}
+
 class Link : public Destination {
  public:
   explicit Link(Destination& store) : store_(store) {}
@@ -170,7 +191,7 @@ void Recover(const fs::path& root) {
     Refuses([&] { (void)Prepare(spool, kFirst, {1024, 1}, 1000, key, Wait()); });
     assert(!fs::exists(spool / ".outbox"));
     older = Prepare(spool, kFirst, kBudget, 1000, key, Wait());
-    assert(older.cut.index == 2 && older.image_bytes > first.size());
+    assert(std::get<raft::LogPosition>(older.cut).index == 2 && older.image_bytes > first.size());
 
     Link link(*destination);
     link.offline = true;
@@ -182,7 +203,7 @@ void Recover(const fs::path& root) {
     // A remote outage cannot hold the local voter or its next save.
     Save(voter, now, spool, kLater, "42:2", later);
     newer = Prepare(spool, kLater, kBudget, 2000, key, Wait());
-    assert(newer.cut.index == 3);
+    assert(std::get<raft::LogPosition>(newer.cut).index == 3);
   }
   fs::remove_all(disk);
 
@@ -215,7 +236,7 @@ void Recover(const fs::path& root) {
   assert(resumed.read_backs == 3);
   const auto late =
       inventory.Confirm(again, key, *destination, Wait(), [&](const auto& image) { assert(image.state == first); });
-  assert(late.plan.cut.index == 2 && inventory.Find("later")->plan.cut.index == 3);
+  assert(late.plan.Through() == 2 && inventory.Find("later")->plan.Through() == 3);
 
   const auto missing = spool / ".outbox/v1/registry-2026/first/parts/1";
   assert(fs::remove(missing));
@@ -226,6 +247,9 @@ void Recover(const fs::path& root) {
   // Use only the selected plan, recovery key and destination. A late
   // completion cannot change the book identified by the newer plan.
   const Inventory independent{root / "receipts", "west", "registry-2026"};
+  const Inventory different{inventory.path, "west", inventory.instance, PaxosGroup{}};
+  Refuses([&] { (void)different.Find("first"); });
+  Refuses([&] { (void)different.Latest("fees"); });
   const auto selected = independent.Latest("fees");
   assert(selected && selected->confirmed_ms == confirmed.confirmed_ms);
   assert(Verify(selected->plan, key, *destination, Wait()).view.state == later);
@@ -234,7 +258,7 @@ void Recover(const fs::path& root) {
   wrong.manifest = older.manifest;
   Refuses([&] { (void)Verify(wrong, key, *destination, Wait()); });
   wrong = newer;
-  ++wrong.cut.index;
+  ++std::get<raft::LogPosition>(wrong.cut).index;
   Refuses([&] { (void)Verify(wrong, key, *destination, Wait()); });
 
   const auto part = site / "v1/registry-2026/first/parts/1";
@@ -264,6 +288,7 @@ void Recover(const fs::path& root) {
 int main() {
   auto pattern = (std::filesystem::temp_directory_path() / "quorumkit-archive.XXXXXX").string();
   assert(mkdtemp(pattern.data()));
+  quorumkit::backup::CutBoundaries();
   quorumkit::backup::Recover(pattern);
   std::filesystem::remove_all(pattern);
 }

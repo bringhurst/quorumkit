@@ -1,7 +1,7 @@
 # A local queue uses the checked native image. The voter never links a remote provider.
 find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
 add_library(quorumkit_backup_queue STATIC
-  archive.cpp delivery.cpp destination.cpp protection.cpp queue.cpp receipt.cpp schedule.cpp
+  archive.cpp cut.cpp delivery.cpp destination.cpp protection.cpp queue.cpp receipt.cpp schedule.cpp
 )
 set_target_properties(quorumkit_backup_queue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(quorumkit_backup_queue PRIVATE -Wall -Wextra -Werror)

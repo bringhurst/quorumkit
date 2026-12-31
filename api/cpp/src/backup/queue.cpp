@@ -115,8 +115,7 @@ std::string Marker(const Source& source, const peer::Generation& image) {
 }
 
 void CheckSource(const Source& source, const peer::ImageView& view) {
-  if (view.group != source.group || view.format != source.format ||
-      view.snapshot.position.index < source.minimum_index) {
+  if (view.group != source.group || view.format != source.format || view.snapshot.position.index < source.minimum) {
     throw std::runtime_error("Backup does not cover the requested source and cut");
   }
 }
@@ -176,7 +175,7 @@ bool Copy::Pin(peer::Endpoint& voter) {
   if (voter.config().group_id != source_.group || voter.Format() != source_.format) {
     throw std::invalid_argument("Wrong backup group or snapshot format");
   }
-  auto image = voter.PinSnapshot(source_.minimum_index);
+  auto image = voter.PinSnapshot(source_.minimum);
   if (!image) {
     phase_ = Phase::kNotReady;
     return false;

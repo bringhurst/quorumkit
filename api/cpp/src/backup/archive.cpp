@@ -29,24 +29,20 @@ uint64_t Size(const Plan& plan, uint32_t number) {
 // Version 1 has one file. The record length fixes the count and length
 // of every part. The ordered digests cover the protected objects.
 std::string Header(const Plan& plan, Protection protection) {
-  ValidateKey(Object(plan.source), 0);
-  if (!peer::ValidName(plan.source.group) || !peer::ValidName(plan.source.format) ||
-      !peer::ValidName(plan.key_reference) || plan.key_reference != protection.reference ||
-      plan.cut.index < plan.source.minimum_index || !plan.cut.term || !plan.cut.index) {
-    throw std::invalid_argument("Invalid archive selection");
-  }
+  plan.Check();
+  if (plan.key_reference != protection.reference) throw std::invalid_argument("Wrong archive key reference");
 
   peer::Writer out;
   out.data = "QKBM";
   out.Byte(1);
-  out.Bytes("native-raft");
+  out.Bytes(detail::Protocol(plan.cut));
   out.Bytes(plan.source.instance);
   out.Bytes(plan.source.job);
   out.Bytes(plan.source.group);
   out.Bytes(plan.source.format);
   out.Bytes(plan.key_reference);
   out.Long(plan.captured_ms);
-  out.Position(plan.cut);
+  detail::WriteCut(out, plan.cut);
   out.Long(plan.image_bytes);
   out.Count(Count(plan));
   return std::move(out.data);
@@ -266,10 +262,13 @@ std::string detail::VerifyRecord(const Plan& plan, Protection protection, Destin
 }
 
 peer::Generation Verify(const Plan& plan, Protection protection, Destination& destination, Deadline deadline) {
+  const auto* cut = std::get_if<raft::LogPosition>(&plan.cut);
+  if (!cut) throw std::invalid_argument("Expected a Raft image");
+
   auto record = std::make_shared<const std::string>(detail::VerifyRecord(plan, protection, destination, deadline));
   auto image = peer::ReadImage(*record);
   if (image.group != plan.source.group || image.format != plan.source.format ||
-      image.snapshot.position.term != plan.cut.term || image.snapshot.position.index != plan.cut.index) {
+      image.snapshot.position.term != cut->term || image.snapshot.position.index != cut->index) {
     throw std::runtime_error("Archive image does not match the selected cut");
   }
   deadline.Check();

@@ -138,9 +138,11 @@ a missing part stops the job. Retrying with a new nonce would change the
 bytes under an existing name.
 
 The manifest starts with `QKBM` and version byte 1. It records the
-protocol `native-raft`, instance, job, group, format, key reference,
-capture time in UTC milliseconds, term, index, record length and part
-count. A four-byte count precedes each string. The part count also
+protocol, instance, job, group, format, key reference, capture time in
+UTC milliseconds, cut, record length and part count. For `native-raft`
+the cut contains the term and index. For `direct-paxos` it contains
+the last applied slot, first slot with saved results and a SHA3-512
+fingerprint of the fixed policy. A four-byte count precedes each string. The part count also
 uses four bytes. The other integers use eight. All use network order.
 The SHA3-512 digest of the record comes next, followed by the digests
 of the protected parts in order. The record length fixes every range.
@@ -201,10 +203,11 @@ Keep the selected receipt and the key reference in independent recovery
 records. If the named object is missing, check the loss before choosing
 an older recovery point.
 
-The version 1 `QKBR` record names the destination, instance, job, group,
-format and recovery key reference. The instance and job identify the
-manifest at `v1/<instance>/<job>/manifest`. The record includes the term,
-index, capture time, confirmation time, image length and SHA3-512 digest
+The version 2 `QKBR` record names the protocol, destination, instance,
+job, group, format and recovery key reference. The instance and job
+identify the manifest at `v1/<instance>/<job>/manifest`. The record
+includes the same cut as the manifest, capture time, confirmation time,
+image length and SHA3-512 digest
 of the protected manifest. The final SHA3-512 checksum covers the receipt
 body, including its version. The operator protects this directory from
 unauthorized changes and rollback.
