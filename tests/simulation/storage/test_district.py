@@ -26,10 +26,10 @@ def test_six_views() -> None:
             )
             continue
 
-        assert checks.receipts == "pass"
+        assert checks.results == "pass"
         assert checks.lists == "pass"
         for claim, result in asdict(checks).items():
-            if claim not in ("receipts", "lists"):
+            if claim not in ("results", "lists"):
                 assert result.startswith("missing"), claim
 
 
@@ -134,7 +134,7 @@ def test_changed_fact(tmp_path: Path) -> None:
     for legal in ("duplicate", "delayed"):
         assert set(asdict(checks[legal]).values()) == {"pass"}, checks[legal]
 
-    assert checks["conflict"].receipts == "fail ticks 42,93 request 42"
+    assert checks["conflict"].results == "fail ticks 42,93 request 42"
     assert "stale" in checks["stale"].ownership
     for incomplete in ("gap", "dropped"):
         assert checks[incomplete].ownership == "missing link at 58"
@@ -147,14 +147,14 @@ def test_changed_fact(tmp_path: Path) -> None:
     assert checks["missing"].issue == "missing ACK at 42"
     assert checks["unseen"].issue == "missing issue at 32"
     assert checks["sealed"].issue == "fail tick 61 issue after seal"
-    assert checks["suffix"].receipts == "fail ticks 160,161 request 42"
+    assert checks["suffix"].results == "fail ticks 160,161 request 42"
     for name in ("early", "missing"):
         assert checks[name].lists == "pass"
 
     assert checks["wrong"].lists == "fail ticks 159,160 log 7 offset 1"
-    assert checks["wrong"].receipts.startswith("fail")
+    assert checks["wrong"].results.startswith("fail")
     assert checks["lineage"].lineage == "fail tick 136 key 1"
-    assert checks["reuse"].receipts == "fail tick 147 request 41 reused"
+    assert checks["reuse"].results == "fail tick 147 request 41 reused"
     assert checks["disk"].journal == "fail tick 41 wrong charge on disk 3"
     assert checks["roster"].journal == "fail tick 74 incomplete prepare roster"
     for change, problem in {

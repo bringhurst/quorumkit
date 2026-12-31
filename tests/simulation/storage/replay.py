@@ -1,6 +1,6 @@
 """Replay one district recording. No voter, model or network participates.
 
-Lean reads the original events for the log, receipt and grant checks.
+Lean checks the log, append results and grants in the original events.
 Here we check the district's journal links, disk copies and reservation book.
 Start with empty disks, an empty allocator and one journal per group.
 """
@@ -136,7 +136,9 @@ class Requests:
                 if request not in self.issued:
                     raise Missing(f"tick {event.tick} issue {request}")
                 if self.issued[request] != Charge(*event.fields):
-                    raise Conflict(f"tick {event.tick} wrong receipt {request}")
+                    raise Conflict(
+                        f"tick {event.tick} wrong result for request {request}"
+                    )
             case _:
                 # Other observations belong to the map and repair checks.
                 return
@@ -485,7 +487,7 @@ class Findings:
     """Each claim has its own verdict, even in a partial recording."""
 
     lists: str
-    receipts: str
+    results: str
     issue: str
     ownership: str
     lineage: str

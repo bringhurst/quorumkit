@@ -1,6 +1,6 @@
 ---
-sidebar_label: Receipts after a move
-description: Follow a repeated receipt for request 2 across a district boundary.
+sidebar_label: Retry after a move
+description: Follow two replies to request 2 across a district boundary.
 ---
 
 # Did Bob pay twice?
@@ -13,17 +13,20 @@ Bob asks for *Shirley* in the same district, key 14. The west office
 records both fees. Bob hears nothing. By the time he tries again,
 the east office has taken over.
 
-Count the charges, the receipts and the replies before you run the check.
+Count the charges, saved results and replies before you run the check.
 
-From the repository root, with Python 3.11 or newer:
+Start at the checkout root with Python 3.11 or newer. Bob needs only
+the recording and the reader. Copy both to an empty directory.
 
 ```sh
-cd tests/simulation/storage
-python3 history.py retry.case
+work=$(mktemp -d)
+cp tests/simulation/storage/history.py tests/simulation/storage/retry.case "$work/"
+(cd "$work" && python3 history.py retry.case)
+rm -r "$work"
 ```
 
 ```text
-2 charges, 2 receipts, 3 replies
+2 charges, 2 saved results, 3 replies
 ```
 
 <span id="follow-the-order-number" />
@@ -50,16 +53,21 @@ with a virtual tick. Read lines at the same tick in file order.
 West saves Bob's request at offset 1 in history 4. East finds the same
 request number and bytes. Both replies name `(4, 1)`. A new owner can
 start another history. It must keep the old positions readable.
-The [receipt contract](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Storage.lean)
+The [retry contract](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Specification/Storage.lean)
 checks each reply against a saved charge. `SavedResults.same_request` proves
 that two replies for the same request agree.
 
 Try removing `6 retire 14 west 1` from a copy of the trace. The
 [observer](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/history.py)
 reports `two owners` when east starts. Restore that line and repeat
-`5 issue 2 4 1`. The observer reports `duplicate receipt`. Run
-`uv run --locked pytest test_history.py` here to check both failures.
-[uv](https://docs.astral.sh/uv/getting-started/installation/) installs pytest.
+`5 issue 2 4 1`. The observer reports `result saved twice`.
+
+Run both cases from the checkout root with
+[uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+```sh
+uv run --locked pytest tests/simulation/storage/test_history.py
+```
 
 ## What can go wrong?
 

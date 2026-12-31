@@ -1,7 +1,9 @@
-"""Does the guide print the same receipt and counts as the program?"""
+"""Does the guide show the same replies and counts as the program?"""
 
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,11 +24,16 @@ class TestGuide:
         output = subprocess.check_output(command, cwd=directory, text=True)
         assert output == blocks[-1], page
 
-    def test_receipts(self) -> None:
+    def test_saved_results(self, tmp_path: Path) -> None:
+        # Bob has only the reader and the recording. Ignore modules in
+        # the source tree and the user's Python search path.
+        for name in ("history.py", "retry.case"):
+            shutil.copyfile(Path(__file__).with_name(name), tmp_path / name)
+
         self.check_output(
             "receipts.md",
-            ["python3", "-B", "history.py", "retry.case"],
-            Path(__file__).resolve().parent,
+            [sys.executable, "-I", "-S", "history.py", "retry.case"],
+            tmp_path,
         )
 
     def test_recordings(self) -> None:

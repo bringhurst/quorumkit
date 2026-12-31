@@ -1,16 +1,16 @@
 ---
 sidebar_label: Replay two recordings
 slug: /storage/shop
-description: Follow Bob’s receipt through a split, a repair and a merge. Replay the caller’s recording before opening the operator’s.
+description: Follow Bob's payment through a split, a repair and a merge. Replay the caller's recording before opening the operator's.
 ---
 
-# Where is Bob's receipt?
+# Where is Bob's payment?
 
-Bob presents a receipt from a district that no longer exists. On the
-back he has written the number of the district that replaced it.
-That one no longer exists either.
+Bob has a reply from a district that no longer exists. He wrote down
+the number of the district that replaced it. That one no longer exists
+either.
 
-The receipt says **log 7, offset 1**. Where would you look for the fee?
+The reply says **log 7, offset 1**. Where would you look for the fee?
 
 <span id="start-with-the-customers-copy" />
 
@@ -20,10 +20,10 @@ This is a longer run than [the two replies for request 2](receipts.md).
 Alice files request 41 for *Steve* at key 14. Bob files request 42 for
 *Shirley* at key 1. Both go to group 7. Bob loses the reply. By the
 time he tries again, the Registry has split the district at zero.
-Bob gets his receipt. Then the districts merge.
+Bob gets his reply. Then the districts merge.
 
 [Read the eleven observations](https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/recordings/native/caller.case).
-After the header each line starts with a tick. Each receipt gives the
+After the header each line starts with a tick. Each reply gives the
 request number, key, name, log and zero-based offset. Compare the two
 reads of log 7. Can you tell whether the old writer stopped before
 the new one began?
@@ -42,7 +42,7 @@ python3 -B tests/simulation/storage/replay.py \
 ```text
 registry2 native caller
   lists: pass
-  receipts: pass
+  results: pass
   issue: missing issues
   ownership: missing grants
   lineage: missing paths
@@ -51,7 +51,7 @@ registry2 native caller
   copies: missing retirement
 registry2 native operator
   lists: pass
-  receipts: pass
+  results: pass
   issue: pass
   ownership: pass
   lineage: pass
@@ -75,7 +75,8 @@ segment zero, starting offset zero, writer 1 and disks 1, 2 and 4. The
 recorder restores that assignment from the snapshot. Replace disk 4
 with 3 in the journal. Replay reports the mismatch at tick 146.
 
-The Lean checks cover lists, receipts, issue, grants and inherited paths.
+Lean checks the lists, saved results, grants and inherited paths. It
+checks that the service issued each reply before the caller saw it.
 The host must justify the starting state, identities, decoding and order.
 
 <span id="run-the-shop" />
@@ -113,7 +114,7 @@ No result here establishes the correctness of a host implementation.
    `[8,12)`. The writers use separate data disks 1, 2 and 3 on A, B and C.
    D has disk 4 in a fourth zone. Groups 7 and 13 use metadata voters
    `a`, `b` and `m`. The other groups use `a`, `b` and `c`.
-2. Issue both receipts. Lose Bob's reply. Only C has a third, pending charge.
+2. Save both results. Lose Bob's reply. Only C has a third, pending charge.
    Pause reader 2. Isolate host C. Freeze group 7 and seal from A and B
    at length two. Crash the coordinator before opening either child.
    At tick 63 the next leader recovers the same six journal entries.

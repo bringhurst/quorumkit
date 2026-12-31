@@ -55,7 +55,7 @@ alone.
 A request ID names the sender, its run and a sequence number. Use a
 fresh run number on restart. Save the ID with the action. A second
 delivery in that generation gets `duplicate`. A request that spans
-generations needs its own [receipt](receipts.md).
+generations needs a [saved result](receipts.md) that moves with the key.
 
 [The proof](https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Routing.lean)
 connects a child's admission to the unique row in the committed map.
