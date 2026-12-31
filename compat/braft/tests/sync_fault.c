@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -56,16 +57,39 @@ static int close_with_fault(int fd, int (*release)(int)) {
   return result;
 }
 
+// Return the same error with either version at the destination. This
+// test observes the live names. A power cut can still change them.
+static int rename_with_fault(int from, const char* source, int to, const char* target,
+                             int (*publish)(int, const char*, int, const char*)) {
+  if (!matches(to, getenv("QUORUMKIT_RENAME_IO_ERROR"))) {
+    return publish(from, source, to, target);
+  }
+  if (getenv("QUORUMKIT_ERROR_AFTER_RENAME") && publish(from, source, to, target) < 0) {
+    return -1;
+  }
+  errno = EIO;
+  return -1;
+}
+
 #ifdef __APPLE__
 static int sync_with_fault(int fd) { return fail_sync(fd) ? -1 : finish_sync(fsync(fd)); }
 static int close_payload(int fd) { return close_with_fault(fd, close); }
+static int rename_record(int from, const char* source, int to, const char* target) {
+  return rename_with_fault(from, source, to, target, renameat);
+}
 
 __attribute__((used, section("__DATA,__interpose"))) static const void* const interpose[][2] = {
-    {(void*)sync_with_fault, (void*)fsync}, {(void*)close_payload, (void*)close}};
+    {(void*)sync_with_fault, (void*)fsync},
+    {(void*)close_payload, (void*)close},
+    {(void*)rename_record, (void*)renameat}};
 #else
 int __real_fsync(int fd);
 int __real_close(int fd);
+int __real_renameat(int from, const char* source, int to, const char* target);
 
 int __wrap_fsync(int fd) { return fail_sync(fd) ? -1 : finish_sync(__real_fsync(fd)); }
 int __wrap_close(int fd) { return close_with_fault(fd, __real_close); }
+int __wrap_renameat(int from, const char* source, int to, const char* target) {
+  return rename_with_fault(from, source, to, target, __real_renameat);
+}
 #endif

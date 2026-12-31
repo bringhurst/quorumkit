@@ -157,7 +157,7 @@ void CheckSnapshotTransferLimits() {
   assert(compat::SaveSnapshotManifest(pattern, manifest) == std::errc::invalid_argument);
 
   // An older release could have written a larger manifest.
-  assert(!compat::detail::WriteProtoFile(pattern, "__raft_snapshot_meta", message.SerializeAsString()));
+  assert(!compat::detail::WriteProtoFile(pattern, "__raft_snapshot_meta", message.SerializeAsString()).error);
   assert(!compat::LoadSnapshotManifest(pattern, decoded));
   assert(decoded.files.size() == compat::kMaxSnapshotFiles + 1);
   std::filesystem::remove_all(pattern);

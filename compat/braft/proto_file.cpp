@@ -114,29 +114,37 @@ std::error_code ReadProtoFile(const std::filesystem::path& directory, const char
   return {};
 }
 
-std::error_code WriteProtoFile(const std::filesystem::path& directory, const char* name, std::string_view payload) {
+FileWrite WriteProtoFile(const std::filesystem::path& directory, const char* name, std::string_view payload) {
   if (payload.empty() || payload.size() > std::numeric_limits<int32_t>::max()) {
-    return std::make_error_code(std::errc::invalid_argument);
+    return {Publication::kUnchanged, std::make_error_code(std::errc::invalid_argument)};
   }
 
   File dir{open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
   if (dir.Get() < 0) {
-    return SysError();
+    return {Publication::kUnchanged, SysError()};
   }
 
   const auto temp = std::string{name} + ".quorumkit.tmp";
   if (auto ec = WriteTemp(dir.Get(), temp.c_str(), payload)) {
     unlinkat(dir.Get(), temp.c_str(), 0);
-    return ec;
+    return {Publication::kUnchanged, ec};
   }
 
   if (renameat(dir.Get(), temp.c_str(), dir.Get(), name) < 0) {
-    auto ec = SysError();
+    const auto ec = SysError();
+    // POSIX rename can report EIO after changing the destination.
+    // Keep the files for inspection if we cannot tell which name won.
+    if (ec == std::errc::io_error) {
+      return {Publication::kUncertain, ec};
+    }
     unlinkat(dir.Get(), temp.c_str(), 0);
-    return ec;
+    return {Publication::kUnchanged, ec};
   }
 
-  return SyncDirectory(dir.Get());
+  if (auto ec = SyncDirectory(dir.Get())) {
+    return {Publication::kUncertain, ec};
+  }
+  return {Publication::kPublished, {}};
 }
 
 }  // namespace quorumkit::braft::detail

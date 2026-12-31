@@ -84,7 +84,7 @@ std::error_code SaveHardState(const std::filesystem::path& directory, const Hard
     return ec;
   }
 
-  return detail::WriteProtoFile(directory, kFileName, payload);
+  return detail::WriteProtoFile(directory, kFileName, payload).error;
 }
 
 }  // namespace quorumkit::braft
