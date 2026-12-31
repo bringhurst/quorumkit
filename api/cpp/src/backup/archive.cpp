@@ -165,10 +165,15 @@ uint64_t detail::ProtectedBytes(const Plan& plan, uint32_t part) {
 }
 
 Plan Prepare(const fs::path& spool, const Source& source, Budget budget, uint64_t captured_ms, Protection protection,
-             Deadline deadline) {
+             Deadline deadline, const CheckApplication& application) {
   deadline.Check();
   auto image = OpenReady(spool, source);
   if (!image) throw std::runtime_error("Backup job is not ready");
+
+  // Check the bytes in hand. A second open could select a different
+  // record after the application accepted the original one.
+  if (application) application(image->view);
+
   Plan plan{
       source, std::string(protection.reference), captured_ms, image->view.snapshot.position, image->record->size(), {}};
   return detail::PrepareRecord(spool, std::move(plan), *image->record, budget, protection, deadline);
