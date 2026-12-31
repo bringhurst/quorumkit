@@ -5,6 +5,10 @@
 #include "handle.hpp"
 #include "quorumkit/raft.h"
 
+#ifdef QUORUMKIT_RAFT_BACKUP
+#include "backup.hpp"
+#endif
+
 namespace quorumkit::raft::java {
 namespace {
 
@@ -35,6 +39,13 @@ enum class Op : int {
 
 class Bridge final : public quorumkit::java::Handle {
  public:
+#ifdef QUORUMKIT_RAFT_BACKUP
+  int32_t Pin(Export& job, uint64_t* cut) {
+    if (!endpoint_) return 2;
+    return job.Pin(*endpoint_, cut);
+  }
+#endif
+
   const std::string& Call(int op, uint64_t now, std::string_view request) override {
     Run(static_cast<Op>(op), now, Reader{request});
     return output.data;
@@ -288,6 +299,34 @@ class Bridge final : public quorumkit::java::Handle {
 using quorumkit::raft::java::Bridge;
 
 extern "C" {
+
+#ifdef QUORUMKIT_RAFT_BACKUP
+[[gnu::visibility("default")]] quorumkit::java::Handle* qk_java_raft_export() noexcept {
+  try {
+    return new quorumkit::raft::java::Export();
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+// The job is a separate allocation. The image stays in native memory
+// through the handoff. Only the term and index cross into Java.
+[[gnu::visibility("default")]] int32_t qk_java_raft_pin(quorumkit::java::Handle* voter, quorumkit::java::Handle* job,
+                                                        uint64_t* cut) noexcept {
+  auto* bridge = dynamic_cast<Bridge*>(voter);
+  auto* copy = dynamic_cast<quorumkit::raft::java::Export*>(job);
+  if (!bridge || !copy || !cut) return 2;
+  try {
+    return bridge->Pin(*copy, cut);
+  } catch (const std::invalid_argument&) {
+    return 2;
+  } catch (const std::bad_alloc&) {
+    return 2;
+  } catch (...) {
+    return 3;
+  }
+}
+#endif
 
 // A retired voter has already stopped. This call takes the store lock
 // without starting an election or registering a transport route.

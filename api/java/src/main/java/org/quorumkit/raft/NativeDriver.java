@@ -60,6 +60,10 @@ final class NativeDriver implements AutoCloseable {
     handle.close();
   }
 
+  Optional<NativeHandle.Cut> pin(NativeHandle.Export job) {
+    return handle.pin(job);
+  }
+
   Response call(long now, Op op, Request request) {
     return new Response(handle.call(op.code, now, request.toByteArray()));
   }

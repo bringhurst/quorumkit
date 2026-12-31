@@ -80,6 +80,14 @@ ASCII letters, digits, hyphens or underscores.
 | `quorumkit_raft_export_finish` | `job.Finish()` | Worker. Sync the selected image, check the bytes again and publish `ready`. |
 | `quorumkit_raft_export_close` | Destroy the job | Last owner. Close on success, refusal or interruption. |
 
+In `api/java`, build with `./gradlew build -Pbackup=true`. Pass an
+`org.quorumkit.raft.Backup` and a separate platform-thread executor to
+`Replica.exportSnapshot`. The replica owner selects the image between
+application batches. The worker syncs the local copy and completes the
+returned stage with the selected `CommitPosition`. An empty optional
+means no suitable cut was available. Losing the waiter can leave a
+ready job. Check its original name.
+
 Python callers enter `with raft.Backup(...) as job` on the worker.
 Pass the job to the voter thread for `job.pin(voter)`, which returns a
 `LogPosition` or `None`. Hand it back to the worker for `job.finish()`

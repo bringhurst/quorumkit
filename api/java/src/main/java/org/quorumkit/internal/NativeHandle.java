@@ -14,6 +14,7 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.invoke.MethodHandle;
 import java.nio.ByteBuffer;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.NullMarked;
 
 /// Who owns the bytes after a downcall? Each handle keeps its last reply until the next call. Copy
@@ -23,6 +24,18 @@ import org.jspecify.annotations.NullMarked;
 public final class NativeHandle implements AutoCloseable {
   private static final SymbolLookup SYMBOLS = load();
   private static final MethodHandle CREATE = bind("create", FunctionDescriptor.of(ADDRESS));
+  private static final Optional<MethodHandle> EXPORT =
+      SYMBOLS
+          .find("qk_java_raft_export")
+          .map(symbol ->
+              Linker.nativeLinker().downcallHandle(symbol, FunctionDescriptor.of(ADDRESS)));
+  private static final Optional<MethodHandle> PIN =
+      SYMBOLS
+          .find("qk_java_raft_pin")
+          .map(symbol ->
+              Linker.nativeLinker()
+                  .downcallHandle(
+                      symbol, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS)));
   private static final MethodHandle RAFT_RETIRE =
       bind("raft_retire", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
   private static final MethodHandle RAFT_CAN_LOSE =
@@ -65,11 +78,102 @@ public final class NativeHandle implements AutoCloseable {
 
   private final Thread owner = Thread.currentThread();
   private final MemorySegment handle;
-  private boolean closed;
+  // A voter can observe an export after its worker times out. Publish
+  // closure to that thread. The job lease protects the native borrow.
+  private volatile boolean closed;
 
   /// {@return an unopened handle for the Raft bridge}
   public static NativeHandle raft() {
     return new NativeHandle(CREATE);
+  }
+
+  /// The worker owns one reservation. The voter borrows the job only while it selects an image.
+  public static final class Export implements AutoCloseable {
+    private final NativeHandle worker;
+    private final ReentrantLock lease = new ReentrantLock();
+
+    /// Reserve a private job directory before contacting the voter.
+    ///
+    /// @param options encoded queue, enrollment, format and limits
+    public Export(byte[] options) {
+      worker =
+          new NativeHandle(
+              EXPORT.orElseThrow(
+                  () -> new UnsupportedOperationException("Build with -Pbackup=true")));
+      try {
+        check(worker.call(0, 0, options));
+      } catch (RuntimeException | Error failure) {
+        worker.close();
+        throw failure;
+      }
+    }
+
+    private static void check(ByteBuffer reply) {
+      if (reply.remaining() != 1 || reply.get() != '1') {
+        throw new IllegalStateException("Invalid backup response");
+      }
+    }
+
+    /// Sync the local copy and ready marker on the worker thread.
+    public void finish() {
+      lease.lock();
+      try {
+        check(worker.call(1, 0, new byte[0]));
+      } finally {
+        lease.unlock();
+      }
+    }
+
+    /// Wait for an outstanding selection before releasing the reservation.
+    @Override
+    public void close() {
+      lease.lock();
+      try {
+        worker.close();
+      } finally {
+        lease.unlock();
+      }
+    }
+  }
+
+  /// Position of a checked image in one group.
+  ///
+  /// @param term term of the last included entry
+  /// @param index index of the last included entry
+  public record Cut(long term, long index) {}
+
+  /// Select a published Raft image without copying its bytes into Java.
+  ///
+  /// @param job the worker's open reservation
+  /// @return the selected cut, empty if the requested position is still ahead
+  public Optional<Cut> pin(Export job) {
+    checkOwner();
+    // The worker can time out while its request is queued. Never wait
+    // behind its file I/O or borrow a handle after the worker closes it.
+    if (!job.lease.tryLock()) {
+      throw new IllegalArgumentException("The backup worker still owns the job");
+    }
+    try (var arena = Arena.ofConfined()) {
+      if (job.worker.closed) {
+        throw new IllegalArgumentException("The backup job has closed");
+      }
+      var output = arena.allocate(JAVA_LONG, 2);
+      int status;
+      try {
+        status = (int) PIN.orElseThrow().invokeExact(handle, job.worker.handle, output);
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+      return switch (status) {
+        case 0 ->
+            Optional.of(new Cut(output.getAtIndex(JAVA_LONG, 0), output.getAtIndex(JAVA_LONG, 1)));
+        case 1 -> Optional.empty();
+        case 2 -> throw new IllegalArgumentException("Check the backup job and source");
+        default -> throw new IllegalStateException("Cannot check the published Raft snapshot");
+      };
+    } finally {
+      job.lease.unlock();
+    }
   }
 
   /// Retire a closed voter without opening a driver.

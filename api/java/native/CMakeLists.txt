@@ -34,7 +34,13 @@ add_library(quorumkit_java_ring OBJECT paxos/ring/bridge.cpp)
 target_link_libraries(quorumkit_java_ring PRIVATE QuorumKit::RingPaxos quorumkit_record_io)
 
 add_library(quorumkit_java_raft OBJECT raft/bridge.cpp)
-target_link_libraries(quorumkit_java_raft PRIVATE quorumkit_raft_host QuorumKit::RaftC)
+target_link_libraries(quorumkit_java_raft PRIVATE QuorumKit::RaftC)
+if(TARGET quorumkit_backup_queue)
+  target_compile_definitions(quorumkit_java_raft PRIVATE QUORUMKIT_RAFT_BACKUP=1)
+  target_link_libraries(quorumkit_java_raft PRIVATE quorumkit_backup_queue)
+else()
+  target_link_libraries(quorumkit_java_raft PRIVATE quorumkit_raft_host)
+endif()
 
 # CMake includes only the objects of direct object library dependencies.
 add_library(quorumkit_java SHARED ffi/handle.cpp)

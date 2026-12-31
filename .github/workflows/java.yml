@@ -35,7 +35,7 @@ jobs:
         run: |
           # Match Apple Clang's default. Each target that needs C++20 must ask for it.
           cmake -S native -B build/native -G Ninja -DCMAKE_CXX_STANDARD=14
-          ./gradlew test --tests org.quorumkit.swim.DetectorTest \
+          ./gradlew test --tests org.quorumkit.swim.DetectorTest --tests org.quorumkit.raft.BackupTest \
             --tests org.quorumkit.registry.HintTest --tests org.quorumkit.registry.ProbePrinterTest
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -46,7 +46,7 @@ jobs:
           uv run --locked pytest api/python/tests/test_swim.py
       - name: Run the JUnit tests, simulations and Java quality checks
         working-directory: api/java
-        run: ./gradlew build -Pbpcon=true -Ptransport=true -Pswim=true
+        run: ./gradlew build -Pbpcon=true -Ptransport=true -Pswim=true -Pbackup=true
       - name: Replay the fee book on the Java simulator
         run: |
           lake build QuorumKit.Sharding.History QuorumKit.Placement.History \
@@ -71,8 +71,8 @@ jobs:
           cmake -S tests/install -B consumer -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sdk" \
             -DTEST_BPCON=ON -DTEST_SWIM=ON -DTEST_RAFT_PEER_ONLY=ON
           cmake --build consumer --target installed_transport installed_transport_raft peer_c peer_cpp \
-            installed_raft_peer installed_raft_peer_cpp installed_swim_c installed_swim_cpp
-          ctest --test-dir consumer --output-on-failure --no-tests=error -R '^installed_(transport|peer_|raft_peer|swim_)'
+            installed_raft_peer installed_raft_peer_cpp installed_raft_export installed_swim_c installed_swim_cpp
+          ctest --test-dir consumer --output-on-failure --no-tests=error -R '^installed_(transport|peer_|raft_peer|raft_export|swim_)'
       - name: Run the Python and Rust voter groups against the same SDK
         run: |
           test -f "$RUNNER_TEMP/sdk/lib/libquorumkit_raft_peer.so"
