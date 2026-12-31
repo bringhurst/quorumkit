@@ -16,6 +16,7 @@ namespace detail {
 // The recovery decision includes the exact record from the inventory.
 std::string EncodeReceipt(const Receipt& receipt);
 Receipt DecodeReceipt(std::string_view bytes);
+bool Newer(const Receipt& left, const Receipt& right);
 }  // namespace detail
 
 using CheckApplication = std::function<void(const raft::peer::ImageView&)>;
@@ -41,6 +42,10 @@ struct Inventory {
   // cover an older position. Never skip a damaged inventory record.
   std::optional<Receipt> Latest(std::string_view group) const;
 
+  // Read one consistent inventory in decreasing coverage order. Refuse
+  // an oversized review before collecting more than 16,384 receipts.
+  std::vector<Receipt> List(std::string_view group) const;
+
   // Read every part from this destination, then ask the caller to check
   // state and saved results. A failure must throw before recording success.
   Receipt Confirm(const Plan& plan, Protection protection, Destination& remote, Deadline deadline,
@@ -49,6 +54,8 @@ struct Inventory {
  private:
   friend class CheckpointArchive;
   friend class FileArchive;
+  friend class Removal;
+  std::vector<Receipt> LockedList(std::string_view group, const storage::File& lease) const;
   Receipt Record(const Plan& plan) const;
 };
 

@@ -154,6 +154,16 @@ bool RecoverPlan(const fs::path& spool, Plan& plan, size_t length, const detail:
 
 }  // namespace
 
+uint32_t detail::PartCount(const Plan& plan) {
+  plan.Check();
+  return Count(plan);
+}
+
+uint64_t detail::ProtectedBytes(const Plan& plan, uint32_t part) {
+  if (part >= Count(plan)) throw std::out_of_range("Invalid archive part");
+  return Size(plan, part) + kOverhead;
+}
+
 Plan Prepare(const fs::path& spool, const Source& source, Budget budget, uint64_t captured_ms, Protection protection,
              Deadline deadline) {
   deadline.Check();

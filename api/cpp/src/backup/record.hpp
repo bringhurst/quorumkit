@@ -14,6 +14,11 @@ std::string_view Protocol(const Cut& cut);
 void WriteCut(raft::peer::Writer& out, const Cut& cut);
 Cut ReadCut(raft::peer::Reader& in, std::string_view protocol);
 
+// A reviewed deletion uses the same exact keys and protected lengths
+// as the uploader. A part number starts at zero.
+uint32_t PartCount(const Plan& plan);
+uint64_t ProtectedBytes(const Plan& plan, uint32_t part);
+
 // Read exactly one range. The borrow lasts until the next call. A file
 // reader checks the entire stream against the digest from its ready marker.
 struct Stream {
