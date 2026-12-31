@@ -80,6 +80,18 @@ ASCII letters, digits, hyphens or underscores.
 | `quorumkit_raft_export_finish` | `job.Finish()` | Worker. Sync the selected image, check the bytes again and publish `ready`. |
 | `quorumkit_raft_export_close` | Destroy the job | Last owner. Close on success, refusal or interruption. |
 
+Python callers enter `with raft.Backup(...) as job` on the worker.
+Pass the job to the voter thread for `job.pin(voter)`, which returns a
+`LogPosition` or `None`. Hand it back to the worker for `job.finish()`
+and leave the block there. A call on the voter never waits for the
+worker to finish a file write.
+
+In Rust enable `raft-peer` and pass `raft::BackupOptions` to
+`raft::Backup::reserve`. `job.pin(&mut voter)` borrows both handles
+and returns an optional position. `job.finish()` consumes the job.
+Dropping a job releases the reservation. A job can move to another
+thread. The voter stays on its opening thread.
+
 Move a job between threads only after the previous call returns. A queue
 has one writer. If no snapshot covers the requested position, C returns
 `QUORUMKIT_RAFT_EXPORT_NOT_READY` and C++ returns an empty optional.

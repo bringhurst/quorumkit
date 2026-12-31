@@ -2,8 +2,11 @@
 //! open handle and copy each packet before the next event. See
 //! `quorumkit/raft/peer.h` for the layout and ownership of each field.
 
+mod backup;
 mod membership;
 mod write;
+
+pub use backup::{Backup, BackupError, BackupOptions};
 
 use super::{CommitPosition, Entry, LogPosition, PeerError, QuorumRead, Request, Ticket};
 use crate::bytes::Bytes;

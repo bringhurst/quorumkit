@@ -4,7 +4,8 @@
 #![cfg(feature = "raft-peer")]
 
 use quorumkit::raft::{
-    CommitPosition, Entry, LogPosition, Peer, PeerError, Request, StateMachine, WriteOutcome,
+    Backup, BackupError, BackupOptions, CommitPosition, Entry, LogPosition, Peer, PeerError,
+    Request, StateMachine, WriteOutcome,
 };
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -228,6 +229,60 @@ fn snapshot_state_sizes() -> Result<(), PeerError> {
     back.tick(back.status()?.deadline)?;
     assert_eq!(back.state()?.total, 5);
     assert_eq!(back.progress().last_update, Some(last));
+    Ok(())
+}
+
+#[test]
+fn pin_a_snapshot_then_close_the_voter() -> Result<(), Box<dyn std::error::Error>> {
+    let registry = Registry::new();
+    let queue = registry.0.join("queue");
+    fs::DirBuilder::new().mode(0o700).create(&queue)?;
+    let reserve = |queue_bytes| {
+        Backup::reserve(BackupOptions {
+            spool: &queue,
+            instance: "registry-2026",
+            job: "first",
+            group: "registry",
+            snapshot_format: "sign/1",
+            minimum_index: 2,
+            queue_bytes,
+            reserve_bytes: 64 * 1024 * 1024,
+        })
+    };
+    let limit = 256 * 1024 * 1024;
+    let mut job = match reserve(limit) {
+        Err(BackupError::Unavailable) => {
+            assert_eq!(fs::read_dir(&queue)?.count(), 0);
+            return Ok(());
+        }
+        result => result?,
+    };
+    assert!(matches!(reserve(limit), Err(BackupError::Busy)));
+    let mut voter = registry.create("a", &["a"], Instant::now())?;
+    assert_eq!(job.pin(&mut voter)?, None);
+    drop(job);
+    assert!(matches!(reserve(1), Err(BackupError::Full)));
+
+    let now = voter.status()?.deadline;
+    voter.tick(now)?;
+    let term = voter.status()?.term;
+    let position = voter.propose(now, term, b"Steve")?;
+    voter.snapshot(now)?;
+    let source = registry.0.join("a/quorumkit/image");
+    let first = fs::read(&source)?;
+    let mut job = reserve(limit)?;
+    assert_eq!(job.pin(&mut voter)?, Some(position));
+    assert_eq!(job.pin(&mut voter), Err(BackupError::Invalid));
+
+    voter.propose(now, term, b"Shirley")?;
+    voter.snapshot(now)?;
+    assert_ne!(fs::read(source)?, first);
+    drop(voter);
+    fs::remove_dir_all(registry.0.join("a"))?;
+    std::thread::spawn(move || job.finish()).join().unwrap()?;
+    assert_eq!(fs::read(queue.join("first/image"))?, first);
+    assert!(queue.join("first/ready").is_file());
+    assert!(matches!(reserve(limit), Err(BackupError::Exists)));
     Ok(())
 }
 
