@@ -80,6 +80,20 @@ class Export(ctypes.Structure):
     ]
 
 
+class Seed(ctypes.Structure):
+    _fields_ = [
+        ("workspace", _name),
+        ("owner", _name),
+        ("generation", _word),
+        ("decision", Bytes),
+        ("group", _name),
+        ("local", _name),
+        ("snapshot_format", _name),
+        ("workspace_bytes", _word),
+        ("reserve_bytes", _word),
+    ]
+
+
 class Membership(ctypes.Structure):
     _fields_ = [
         ("group", _name),
@@ -94,6 +108,10 @@ class Membership(ctypes.Structure):
 
 class CommitPosition(ctypes.Structure):
     _fields_ = [("group", _name), ("position", Position)]
+
+
+class SeedReceipt(ctypes.Structure):
+    _fields_ = [("source", CommitPosition), ("target", CommitPosition)]
 
 
 class Effect(ctypes.Structure):
@@ -151,6 +169,23 @@ def library() -> ctypes.CDLL:
     lib.quorumkit_raft_export_finish.argtypes = [_handle]
     lib.quorumkit_raft_export_close.argtypes = [_handle]
     lib.quorumkit_raft_export_close.restype = None
+
+    lib.quorumkit_raft_seed_open.argtypes = [
+        ctypes.POINTER(Seed),
+        ctypes.POINTER(_handle),
+        ctypes.POINTER(Bytes),
+    ]
+    lib.quorumkit_raft_seed_reopen.argtypes = [
+        _handle,
+        ctypes.c_int,
+        ctypes.POINTER(Bytes),
+    ]
+    lib.quorumkit_raft_seed_publish.argtypes = [
+        _handle,
+        ctypes.POINTER(SeedReceipt),
+    ]
+    lib.quorumkit_raft_seed_close.argtypes = [_handle]
+    lib.quorumkit_raft_seed_close.restype = None
 
     # All other calls return a status with the default C int width.
     lib.quorumkit_raft_peer_next.argtypes = [_handle, ctypes.POINTER(Effect)]

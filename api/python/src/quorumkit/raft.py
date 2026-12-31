@@ -42,6 +42,13 @@ from quorumkit._live import (
     WriteOutcome,
 )
 from quorumkit._native import uint64
+from quorumkit._seed import (
+    SeedCheck,
+    SeedMode,
+    SeedOptions,
+    SeedReceipt,
+    restore_seed,
+)
 from quorumkit._simulation import SimulationSession
 from quorumkit._simulation import timeout as _timeout
 from quorumkit._voters import Voters
@@ -70,6 +77,10 @@ __all__ = [
     "QuorumRead",
     "Receipt",
     "Request",
+    "SeedCheck",
+    "SeedMode",
+    "SeedOptions",
+    "SeedReceipt",
     "Simulation",
     "StaleMembershipError",
     "Status",
@@ -80,6 +91,7 @@ __all__ = [
     "Write",
     "WriteCancelledError",
     "WriteOutcome",
+    "restore_seed",
 ]
 
 S = TypeVar("S")
