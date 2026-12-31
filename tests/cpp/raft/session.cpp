@@ -76,6 +76,17 @@ void TwoImages(const fs::path& path) {
   assert(latest->view.state == "9/41:7/42:9" && latest->view.snapshot.position.index == 3);
 }
 
+// A receipt for position four has a different term from the last
+// entry. A planner must check the term at the requested index.
+void AppendSuffix(const fs::path& path) {
+  ReplicaConfig config{"fees", "a", {}};
+  auto session = Store::Open(path, false, config, "book/1");
+  auto log = session->OpenLog({3, 3});
+  assert(!log->SaveTermVote({4, "b"}));
+  const std::array entries{LogEntryView{3, EntryKind::kData, "43:1"}, LogEntryView{4, EntryKind::kNoOp}};
+  assert(!log->ReplaceSuffix(3, entries));
+}
+
 void Export(const fs::path& path) {
   const auto image = path / "quorumkit" / "image";
   std::optional<Generation> first;
@@ -159,6 +170,10 @@ int main(int argc, char** argv) {
     std::cout << state;
     std::cerr << state;
     return !std::cin.bad() && state == "9/41:7/42:9" ? 0 : 1;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--suffix") {
+    AppendSuffix(argv[2]);
+    return 0;
   }
   if (argc == 2) {
     // Leave the closed disk for the read-only command-line client.

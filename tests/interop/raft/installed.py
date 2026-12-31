@@ -80,6 +80,14 @@ def test_inspect_closed_voter(tmp_path: Path) -> None:
     )
     assert "paid:41" not in verified.stdout + verified.stderr
 
+    plan = ("plan-recovery", str(checker), "fees", "2")
+    covered = inspect(*plan, "3")
+    assert covered.returncode == 0
+    assert "required_first=3 required_last=3" in covered.stdout
+    assert "receipt_position=suffix commit=unverified" in covered.stdout
+    missing = inspect(*plan, "4")
+    assert missing.returncode == 2 and "missing-suffix" in missing.stdout
+
 
 def test_trios() -> None:
     sdk = Path(os.environ["QUORUMKIT_NATIVE"]).parent.parent

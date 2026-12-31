@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -266,12 +267,13 @@ void FiveSegments(const std::filesystem::path& directory) {
   }
 }
 
-compat::detail::LogInventory Inventory(const std::filesystem::path& directory, uint64_t cut) {
+compat::detail::LogInventory Inventory(const std::filesystem::path& directory, uint64_t cut,
+                                       std::optional<uint64_t> receipt = std::nullopt) {
   std::vector<compat::detail::File> locks;
   assert(!compat::detail::LockDirectory(directory, locks));
   compat::detail::LogInventory result;
   assert(!compat::detail::InspectSegments(directory, locks.front().Get(), compat::SegmentLog::Options{}.max_entry_bytes,
-                                          cut, result));
+                                          {cut, receipt}, result));
 
   // Check the allocated blocks against the directory entries still on
   // disk. The marker and the operator's notes are outside this count.
@@ -309,7 +311,9 @@ void InterruptedPrefix(unsigned survivors) {
     assert(last == 5);
   }
 
-  const auto before = Inventory(directory, 4);
+  const auto before = Inventory(directory, 4, 3);
+  // Even a surviving file for entry three has no live receipt term.
+  assert(!before.receipt_term);
   const auto count = static_cast<uint64_t>(std::popcount(survivors));
   assert(before.first == 4 && before.last == 5 && before.first_term == 4 && before.last_term == 5);
   assert(before.cut_term == 4 && before.obsolete_files == count && before.obsolete_bytes == 25 * count);
@@ -525,7 +529,8 @@ void KeepOverlappingPrefix() {
   assert(!compat::SaveFirstLogIndex(directory, 2));
   const auto open = directory / compat::detail::OpenSegmentName(3);
   std::ofstream(open, std::ios::app) << "torn";
-  const auto report = Inventory(directory, 3);
+  const auto report = Inventory(directory, 3, 2);
+  assert(report.receipt_term == 2 && !Inventory(directory, 3, 1).receipt_term);
   assert(report.first == 2 && report.last == 3 && report.cut_term == 3);
   assert(report.overlap_bytes == 27 && report.live_bytes == 56 && report.tail_bytes == 4);
   assert(!report.obsolete_files && std::filesystem::file_size(open) == 33);
