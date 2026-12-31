@@ -126,6 +126,24 @@ find_package(QuorumKit CONFIG REQUIRED)
 target_link_libraries(my_replica PRIVATE QuorumKit::RaftPeer)
 ```
 
+To copy a published Raft snapshot to a [private queue](../website/docs/raft/backup.md),
+choose `backup`. This builds the native voter with OpenSSL 3.5 or later.
+The braft adapter is optional.
+
+```json
+{ "name": "quorumkit", "features": ["backup"] }
+```
+
+```cmake
+find_package(QuorumKit CONFIG REQUIRED COMPONENTS RaftPeer)
+target_link_libraries(my_replica PRIVATE QuorumKit::RaftPeer)
+```
+
+Include `quorumkit/raft/backup.hpp`. Reserve space on a worker, call
+`Pin` on the voter and hand the job back to the worker for `Finish`.
+The resulting copy stays on the local volume. Keep it until the remote
+worker has verified the archive and saved its receipt.
+
 For the braft adapter, choose `merged-meta` if several groups share
 term and vote records in LevelDB. This also enables `braft`. Both
 features bring in protobuf and expose the same adapter target:

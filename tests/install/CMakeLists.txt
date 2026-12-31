@@ -262,6 +262,14 @@ if(TARGET QuorumKit::Transport)
   endif()
 endif()
 
+if(TEST_RAFT_BACKUP)
+  # Without this definition the same consumer checks the unavailable result.
+  get_target_property(peer_features QuorumKit::RaftPeer INTERFACE_COMPILE_DEFINITIONS)
+  if(NOT "QUORUMKIT_RAFT_BACKUP=1" IN_LIST peer_features)
+    message(FATAL_ERROR "The installed voter has no backup queue")
+  endif()
+endif()
+
 if(TARGET QuorumKit::RaftPeer)
   add_executable(installed_raft_peer ../c/raft/peer.c)
   target_compile_features(installed_raft_peer PRIVATE c_std_11)
