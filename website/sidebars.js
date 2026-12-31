@@ -115,6 +115,7 @@ const together = section('Combining protocols', [
     'storage/recordings',
     'storage/readings',
     'storage/election',
+    'storage/lost-reply',
     'storage/evidence',
   ], 'storage/receipts'),
   'java/checkout',

@@ -1,0 +1,146 @@
+---
+sidebar_label: Recover a lost append reply
+description: Follow one request through a coordinator crash, a segment roll and a read across two segments.
+---
+
+# Did Alice append the correction twice?
+
+Dave inspected goose 1042. Alice corrects the name on the file to
+Steve. The north office computer saves the correction and loses the
+reply. The office changes writers before Alice can try again at the
+front desk. Where should Bob resume his audit?
+
+Log 7 records changes to the file. Request 41 opened it. Request 42
+carries the correction. Request 43 records the next change. Give each
+request a short payload so Bob can check every byte. One byte of the
+correction is zero.
+
+## Take the recording to Bob
+
+Start at the checkout root on Linux or macOS with
+[Elan](https://github.com/leanprover/elan), CMake 3.24 or newer, a C11
+compiler and a C++20 compiler. Install the SDK and move it. Build the
+[C++ host][host] outside the checkout. Keep this shell open.
+
+```sh
+work=$(mktemp -d)
+cmake -S . -B "$work/native" -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build "$work/native" --parallel 4
+cmake --install "$work/native" --prefix "$work/install"
+mv "$work/install" "$work/sdk"
+cp -R api/cpp/examples/history "$work/example"
+cmake -S "$work/example" -B "$work/run" -DCMAKE_PREFIX_PATH="$work/sdk"
+cmake --build "$work/run" --target lost_reply
+"$work/run/lost_reply" > "$work/append.events"
+```
+
+The host runs three simulated disks for each segment. It assigns each
+event a number, passes the completed recording to `CheckHistory`,
+prints `ok` on standard error and exits. Bob can take the file to any
+machine with the [SDK](../how-to/package.md). The checker reads only
+standard input.
+
+```sh
+check="$work/sdk/bin/quorumkit-check-history"
+"$check" < "$work/append.events"
+grep -E ' (save|lost|reply|record|expired) ' "$work/append.events"
+```
+
+```text
+ok
+11 save 41 7 0
+12 reply 41 7 0
+22 save 42 7 1
+23 lost 42
+35 reply 42 7 1
+45 save 43 7 2
+46 reply 43 7 2
+49 record 1 42 42 0 255
+50 record 2 43 43
+52 expired 7 1 2
+55 record 2 43 43
+```
+
+At event 22 the partition group saves request 42 at offset 1. The
+service keeps the ID, bytes and position for the life of this log.
+At event 35 Alice gets the same position on a new connection. Only
+three records used an offset.
+
+Bob's checkpoint names the next unread offset, 1. He reads `42 0 255`
+from the archive and `43` from the front desk. At event 52 he asks for
+offset 1 again. That record has expired. He can still read 43 at the
+new log start, 2. [Follow the checkpoint through a split](transfer.md#where-does-bob-resume-after-a-merge).
+
+## Who can open the next segment?
+
+Look at events 24 through 33. The metadata group saves the intent to
+change writers. Disk 3 saves its fence. The coordinator crashes. Its
+successor reads the intent and asks disk 3 for a new report. It
+publishes a seal of length 2 and links segment 1 at log offset 2.
+The new writer ignores an old acknowledgment. Disk 3 rejects a write
+from the old writer. [Move the crash](seal.md#who-finishes-an-interrupted-roll)
+and check which decision survived.
+
+## Find the first bad observation
+
+Can the writer commit without disk 3? Let disk 1 repeat its
+acknowledgment. Ask what happens if disk 3 acknowledges a write it
+never flushed, then try the commit without that acknowledgment.
+
+```sh
+file="$work/append.events"
+head -n 18 "$file" > "$work/early"
+printf '%s\n' '19 ack 0 1 2' >> "$work/early"
+cp "$work/early" "$work/skipped"
+printf '%s\n' '20 ack 0 3 2' '21 end' >> "$work/early"
+printf '%s\n' '20 commit 0 2' '21 end' >> "$work/skipped"
+"$check" < "$work/early" || test "$?" = 1
+"$check" < "$work/skipped" || test "$?" = 1
+awk 'NR != 19' "$file" | "$check" || test "$?" = 2
+```
+
+```text
+event 20: ACK without flush
+event 20: missing ACK from replica 3
+incomplete: missing event 19
+```
+
+In the last run Bob lost the observation itself. Keep the source
+numbers so the checker sees the gap. Try changing a byte, moving the
+reply or activating a writer before the link:
+
+```sh
+awk 'NR == 49 {$NF = 254} {print}' "$file" | "$check" || test "$?" = 1
+awk 'NR == 35 {$NF = 2} {print}' "$file" | "$check" || test "$?" = 1
+awk 'NR == 30 {$0 = "30 activate 1 2"} {print}' "$file" | "$check" || test "$?" = 1
+```
+
+```text
+event 49: record disagrees
+event 35: reply changed position
+event 30: writer before link
+```
+
+## Compare the two hosts
+
+Run the [Lean example][model] on the same requests. `cmp` should print
+nothing. Remove the temporary directory when you finish.
+
+```sh
+lake build QuorumKit.SegmentedLog.History
+lake env lean --run lean/examples/segmented-log/LostReply.lean > "$work/model.events"
+cmp "$work/model.events" "$file"
+rm -r "$work"
+```
+
+Both hosts emit 56 events on this schedule. A [separate reader][compare]
+rebuilds each disk from the flushes and compares the bytes Bob saw.
+[The checker][checker] assumes a complete ordered recording, authenticated
+sources and one append at a time. The [host proof](evidence.md#what-if-the-application-callback-never-ran)
+covers the Lean worker's storage and callback rules. Checking another
+service requires its own mapping from real events to the recording.
+
+[host]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/history/lost_reply.cpp
+[model]: https://github.com/bringhurst/quorumkit/blob/master/lean/examples/segmented-log/LostReply.lean
+[compare]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_lost_reply.py
+[checker]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/AppendTrace.lean
