@@ -22,7 +22,7 @@ endfunction()
 
 function(inspect expected text group voter format)
   inventory(before)
-  execute_process(COMMAND "${TOOL}" "${disk}" "${group}" "${voter}" "${format}"
+  execute_process(COMMAND "${TOOL}" "${disk}" "${group}" "${voter}" "${format}" ${ARGN}
     RESULT_VARIABLE status OUTPUT_VARIABLE report ERROR_VARIABLE error)
   inventory(after)
   if(NOT before STREQUAL after)
@@ -44,6 +44,20 @@ inspect(0 "status=valid next=validate-and-reopen" fees a book/1)
 inspect(1 "reason=identity-mismatch" other a book/1)
 inspect(1 "reason=identity-mismatch" fees b book/1)
 inspect(1 "reason=snapshot-format" fees a book/2)
+
+# The checker can see both saved receipts. Only its exit status reaches
+# the operator. Inspect the files before starting an external program.
+inspect(0 "last_receipt=unknown application=accepted" fees a book/1 verify "${FIXTURE}")
+inspect(3 "reason=checker-path" fees a book/1 verify relative)
+inspect(3 "reason=checker" fees a book/1 verify "${disk}/missing")
+inspect(1 "reason=snapshot-format" fees a book/2 verify "${disk}/missing")
+foreach(result IN ITEMS 1 2)
+  set(program "${CMAKE_CURRENT_BINARY_DIR}/refuse-${suffix}-${result}")
+  file(WRITE "${program}" "#!/bin/bash\n# Simulate an application result without reading the state.\nexit ${result}\n")
+  file(CHMOD "${program}" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+  inspect(${result} "reason=application-" fees a book/1 verify "${program}")
+  file(REMOVE "${program}")
+endforeach()
 
 # Keep a short tail in place through two inspections. A missing image
 # leaves the first three positions unexplained even with an empty log.

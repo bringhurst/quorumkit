@@ -26,10 +26,10 @@ def test_inspect_closed_voter(tmp_path: Path) -> None:
     now = 0
     applied: list[raft.Entry] = []
 
-    def inspect() -> subprocess.CompletedProcess[str]:
+    def inspect(*args: str) -> subprocess.CompletedProcess[str]:
         before = grow.files(disk)
         report = subprocess.run(
-            [tool, disk, "fees", "a", "book/1"],
+            [tool, disk, "fees", "a", "book/1", *args],
             capture_output=True,
             text=True,
             timeout=10,
@@ -63,6 +63,22 @@ def test_inspect_closed_voter(tmp_path: Path) -> None:
     assert "first=3 last=3 live_bytes=25" in closed.stdout
     assert "last_receipt=unknown" in closed.stdout
     assert "paid:41" not in closed.stdout
+
+    checker = tmp_path / "read fee"
+    checker.write_text(
+        "#!/usr/bin/env python3\n"
+        "# Verify the saved payment before looking for the suffix.\n"
+        "import sys\n"
+        "fields = 'check-raft-v1 fees book/1 2 2 1 a 0'.split()\n"
+        "if sys.argv[1:] != fields or sys.stdin.buffer.read(10) != b'paid:41:7':\n"
+        "    sys.exit(1)\n"
+    )
+    checker.chmod(0o700)
+    verified = inspect("verify", str(checker))
+    assert (
+        verified.returncode == 0 and "application=accepted" in verified.stdout
+    )
+    assert "paid:41" not in verified.stdout + verified.stderr
 
 
 def test_trios() -> None:

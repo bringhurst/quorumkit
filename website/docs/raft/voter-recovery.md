@@ -116,9 +116,39 @@ record at the end of an open segment contributes to `tail_bytes`.
 | 2 | `incomplete` | Check missing files and short tails on a private copy before recovery. |
 | 3 | `unavailable` | Check arguments, permissions and the current writer. |
 
-The file check cannot decode arbitrary application state or establish
-which later edits committed. Keep Alice's receipt separately and wait
-through that position on reopen. Remove this example's files when done:
+## Can the application read the image?
+
+Keep the stopped office and the same shell. The snapshot should hold
+Steve. Shirley is still in the suffix. Pass an absolute path to a trusted
+local decoder that checks the format, cut, voters and all five bytes:
+
+```sh
+cat > "$work/check-sign" <<'PY'
+#!/usr/bin/env python3
+# Check the single-voter sign at the approved cut.
+import sys
+
+expected = ["check-raft-v1", "registry", "sign/1", "2", "2", "1", "a", "0"]
+if sys.argv[1:] != expected or sys.stdin.buffer.read(6) != b"Steve":
+    sys.exit(1)
+PY
+chmod 700 "$work/check-sign"
+inspect="$work/sdk/bin/quorumkit-inspect-raft"
+"$inspect" "$work/office" registry a sign/1 verify "$work/check-sign"
+```
+
+Look for `application=accepted`. After `check-raft-v1` the checker gets
+the group, application format, snapshot term and inclusive index. Each
+of the two voter lists starts with its count. The second count here is
+zero. The inspector sends only the state on standard input. It discards
+the checker's output. Exit 0 accepts, 1 rejects and 2 reports missing
+evidence. Other exits make the check unavailable. The checker runs as
+your user. Use a read-only decoder from a trusted installation. Keep the
+store stopped until the command finishes.
+
+The check covers the snapshot. A single disk cannot establish which
+later edits committed. Keep Alice's receipt separately and wait through
+that position on reopen. Remove this example's files when done:
 
 ```sh
 unset QUORUMKIT_NATIVE

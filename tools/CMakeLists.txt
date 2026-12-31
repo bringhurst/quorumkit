@@ -38,6 +38,7 @@ endif()
 
 if(QUORUMKIT_BUILD_RAFT_PEER OR QUORUMKIT_BUILD_BRAFT_COMPAT)
   sdk_tool(quorumkit-inspect-raft inspect_raft.cpp InspectRaft quorumkit_raft_host)
+  target_sources(quorumkit-inspect-raft PRIVATE validate_raft.cpp)
   target_include_directories(quorumkit-inspect-raft PRIVATE "${PROJECT_SOURCE_DIR}/compat/braft")
   if(BUILD_TESTING)
     add_test(NAME raft_inspect COMMAND "${CMAKE_COMMAND}"
