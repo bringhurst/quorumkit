@@ -1,7 +1,5 @@
 // The first upload stalls after one part. A saves a newer book. Finish
 // the uploads in reverse order, then take both A and the queue offline.
-#include "archive.hpp"
-
 #include <unistd.h>
 
 #include <array>
@@ -9,6 +7,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+
+#include "receipt.hpp"
 
 namespace quorumkit::backup {
 namespace {
@@ -76,6 +76,9 @@ void Recover(const fs::path& root) {
   const auto disk = root / "voter";
   const auto spool = root / "queue";
   const auto site = root / "site";
+  const Inventory inventory{root / "receipts", "west", kFirst.instance};
+  fs::create_directory(inventory.path);
+  fs::permissions(inventory.path, fs::perms::owner_all);
   fs::create_directory(spool);
   fs::permissions(spool, fs::perms::owner_all);
   fs::create_directory(site);
@@ -114,6 +117,17 @@ void Recover(const fs::path& root) {
   Link resumed(*destination);
   Upload(spool, newer, key, resumed, Wait());
   assert(resumed.lost_manifest && resumed.read_backs == 1);
+  assert(!inventory.Find("later") && !inventory.Latest("fees"));
+  Refuses([&] {
+    (void)inventory.Confirm(newer, key, *destination, Wait(),
+                            [](const auto&) { throw std::runtime_error("Missing result for request 41"); });
+  });
+  assert(!inventory.Find("later"));
+  const auto check_later = [&](const auto& image) { assert(image.state == later); };
+  const auto confirmed = inventory.Confirm(newer, key, *destination, Wait(), check_later);
+  const auto retried = inventory.Confirm(newer, key, *destination, Wait(), check_later);
+  assert(confirmed.confirmed_ms == retried.confirmed_ms && confirmed.plan.manifest == retried.plan.manifest);
+
   // No new reservation is needed for an already complete retry set.
   const auto again = Prepare(spool, kFirst, {1024, 1}, 1000, key, Wait());
   assert(again.manifest == older.manifest);
@@ -121,6 +135,9 @@ void Recover(const fs::path& root) {
   Upload(spool, again, key, resumed, Wait());
   Upload(spool, older, key, resumed, Wait());
   assert(resumed.read_backs == 3);
+  const auto late =
+      inventory.Confirm(again, key, *destination, Wait(), [&](const auto& image) { assert(image.state == first); });
+  assert(late.plan.cut.index == 2 && inventory.Find("later")->plan.cut.index == 3);
 
   const auto missing = spool / ".outbox/v1/registry-2026/first/parts/1";
   assert(fs::remove(missing));
@@ -130,8 +147,11 @@ void Recover(const fs::path& root) {
 
   // Use only the selected plan, recovery key and destination. A late
   // completion cannot change the book identified by the newer plan.
-  assert(Verify(newer, key, *destination, Wait()).view.state == later);
-  assert(Verify(older, key, *destination, Wait()).view.state == first);
+  const Inventory independent{root / "receipts", "west", "registry-2026"};
+  const auto selected = independent.Latest("fees");
+  assert(selected && selected->confirmed_ms == confirmed.confirmed_ms);
+  assert(Verify(selected->plan, key, *destination, Wait()).view.state == later);
+  assert(Verify(independent.Find("first")->plan, key, *destination, Wait()).view.state == first);
   auto wrong = newer;
   wrong.manifest = older.manifest;
   Refuses([&] { (void)Verify(wrong, key, *destination, Wait()); });
@@ -148,6 +168,16 @@ void Recover(const fs::path& root) {
   assert(file);
   Refuses([&] { (void)Verify(older, key, *destination, Wait()); });
   assert(Verify(newer, key, *destination, Wait()).view.state == later);
+
+  // A valid receipt for an older cut cannot stand in for the latest.
+  const Inventory east{inventory.path, "east", inventory.instance};
+  Refuses([&] { (void)east.Find("later"); });
+  fs::copy_file(inventory.path / "receipt-first", inventory.path / "receipt-later",
+                fs::copy_options::overwrite_existing);
+  Refuses([&] { (void)independent.Find("later"); });
+  Refuses([&] { (void)independent.Latest("fees"); });
+  std::ofstream(inventory.path / "receipt-first", std::ios::app) << "extra";
+  Refuses([&] { (void)independent.Find("first"); });
 }
 
 }  // namespace

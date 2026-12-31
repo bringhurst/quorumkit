@@ -120,5 +120,25 @@ It checks each object before assembling the private application image.
 `raft_archive` stalls the first upload after one part, finishes the
 second upload and loses the first manifest reply. It checks both books
 with the voter and queue gone. The two selected cuts still give 7 and 9.
-The host must keep the plan in its own inventory and check the application
-before relying on that recovery point.
+
+## Which upload counts?
+
+Keep a private operator directory per source instance and destination
+outside the failed site. `Inventory::Confirm` reads every part from the
+destination and asks the application to check its state and saved results.
+After both checks, sync one receipt for the job. A second confirmation of
+the same plan returns the original confirmation time.
+
+`Inventory::Latest` compares indexes within that one instance. A late
+upload at 2 leaves coverage at 3. A damaged receipt stops the scan.
+Keep the selected receipt and the key reference in independent recovery
+records. If the named object is missing, check the loss before choosing
+an older recovery point.
+
+The version 1 `QKBR` record names the destination, instance, job, group,
+format and recovery key reference. The instance and job identify the
+manifest at `v1/<instance>/<job>/manifest`. The record includes the term,
+index, capture time, confirmation time, image length and SHA3-512 digest
+of the protected manifest. The final SHA3-512 checksum covers the receipt
+body, including its version. The operator protects this directory from
+unauthorized changes and rollback.
