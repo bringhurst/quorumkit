@@ -23,8 +23,9 @@ A second attempt with the same job ID fails.
 The host provisions a private queue directory outside the voter store.
 It owns the enrollment record that binds a group lifetime to `instance`,
 the source voter, the application format and the retry policy. Give each
-job a fresh name of 1 to 128 ASCII letters, digits, hyphens or underscores.
-Never change the directory or run an independent writer underneath a job.
+job a fresh name. Use 1 to 128 lowercase ASCII letters, digits, hyphens
+or underscores for instance and job names. Never change the directory
+or run an independent writer underneath a job.
 
 1. Construct `Copy` on a worker. The directory lock covers one reservation.
    Charge existing files, including interrupted jobs. Allow for the largest
@@ -76,3 +77,20 @@ must arrange for a blocked filesystem call to finish or report an error.
 `raft_destination` runs these checks on a memory provider and a private
 directory. It also lets another writer create the same key during a copy.
 Only the first complete object can win.
+
+## Which key opens the December copy?
+
+The worker borrows a 32-byte recovery key from the operator. Keep it
+separate from peer keys. Record its reference in the recovery inventory
+and keep older keys available while their backups are in use.
+
+Version 1 of `QKBP` uses OpenSSL AES-256-GCM. Each object starts with
+`QKBP`, the version byte and a fresh 12-byte random nonce. A 16-byte
+tag follows the ciphertext. The authenticated data includes the version,
+key reference, source instance, job ID and object kind. A part also names
+its zero-based part number. `Unseal` gives the caller a complete verified
+object only after the tag check succeeds.
+
+`raft_protection` reads a December part after writing a January part
+with a different key. It checks each field, a truncated object, an empty
+manifest and an 8 MiB part. Never deploy the synthetic test keys.

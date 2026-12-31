@@ -25,7 +25,9 @@ void Check(std::error_code error) {
   if (error) throw std::system_error(error);
 }
 
-void Validate(const Key& key, uint64_t length) {
+}  // namespace
+
+void ValidateKey(const Key& key, uint64_t length) {
   // One canonical spelling also works on case-insensitive filesystems.
   for (const auto* name : {&key.instance, &key.job}) {
     if (name->empty() || name->size() > 128 ||
@@ -37,6 +39,8 @@ void Validate(const Key& key, uint64_t length) {
   const auto limit = key.part ? 8 * 1024 * 1024 + 4096u : 32 * 1024 * 1024u;
   if (length > limit) throw std::length_error("Archive object too large");
 }
+
+namespace {
 
 File Child(int parent, const char* name, bool create) {
   if (create && mkdirat(parent, name, 0700) < 0 && errno != EEXIST) {
@@ -140,7 +144,7 @@ class Folder final : public Destination {
   }
 
   Creation Create(const Key& key, uint64_t length, const SourceRead& read, Deadline deadline) override {
-    Validate(key, length);
+    ValidateKey(key, length);
     deadline.Check();
     auto parent = Parent(root_.Get(), key, true);
     const auto name = Name(key);
@@ -157,7 +161,7 @@ class Folder final : public Destination {
   }
 
   void Open(const Key& key, uint64_t length, const Sink& write, Deadline deadline) override {
-    Validate(key, length);
+    ValidateKey(key, length);
     deadline.Check();
     auto parent = Parent(root_.Get(), key, false);
     File file(openat(parent.Get(), Name(key).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));

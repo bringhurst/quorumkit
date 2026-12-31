@@ -20,6 +20,8 @@ struct Key {
   std::optional<uint32_t> part;  // Zero-based. No part names the manifest.
 };
 
+void ValidateKey(const Key& key, uint64_t length);
+
 struct Deadline {
   using Clock = std::chrono::steady_clock;
   Clock::time_point end;

@@ -1,15 +1,14 @@
 #include "queue.hpp"
 
 #include <fcntl.h>
-#include <openssl/evp.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <array>
 #include <stdexcept>
 
+#include "protection.hpp"
 #include "proto_file.hpp"
 
 namespace quorumkit::backup {
@@ -29,9 +28,8 @@ void Check(std::error_code error) {
 void Validate(const Source& source) {
   // Only the opaque job ID enters a path. Keep the group and instance
   // in the checked record, including when a new group reuses a name.
-  constexpr auto allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
-  if (source.job.empty() || source.job.size() > 128 || source.job.find_first_not_of(allowed) != std::string::npos ||
-      !peer::ValidName(source.instance) || !peer::ValidName(source.group) || !peer::ValidName(source.format)) {
+  ValidateKey({source.instance, source.job, {}}, 0);
+  if (!peer::ValidName(source.group) || !peer::ValidName(source.format)) {
     throw std::invalid_argument("Invalid backup source or job name");
   }
 }
@@ -99,13 +97,8 @@ void Reserve(const fs::path& spool, int directory, Budget budget) {
 // This local marker catches damage to a detached job. A remote receipt
 // needs its own authentication and an independent operator inventory.
 std::string Marker(const Source& source, const peer::Generation& image) {
-  std::array<unsigned char, 64> digest;
-  size_t size = 0;
   const auto& bytes = *image.record;
-  if (EVP_Q_digest(nullptr, "SHA3-512", nullptr, bytes.data(), bytes.size(), digest.data(), &size) != 1 ||
-      size != digest.size()) {
-    throw std::runtime_error("Cannot digest backup image");
-  }
+  const auto digest = Hash(bytes);
 
   peer::Writer marker;
   marker.data = "QKBJ";
