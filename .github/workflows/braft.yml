@@ -87,7 +87,7 @@ jobs:
           # The stock tests use only part of the SDK. Build the other
           # libraries and the offline tools before packing the archive.
           cmake --build interop-build --parallel 4 --target \
-            quorumkit-check-log quorumkit-inspect-raft raft_session \
+            quorumkit-check-log quorumkit-check-history quorumkit-inspect-raft raft_session \
             quorumkit_raft_simulation quorumkit_abd_simulation quorumkit_raft_peer \
             quorumkit_abd quorumkit_paxos quorumkit_fast_paxos quorumkit_ring_paxos
           cmake --install interop-build --prefix "$stage"
