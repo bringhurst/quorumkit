@@ -379,7 +379,7 @@ class ExternalSnapshots final : public compat::SnapshotBackend {
   }
 
   std::error_code Publish(const compat::StagedSnapshot& stage) override {
-    assert(log_.first == 1 && !stage.Published());
+    assert(log_.first == 1 && stage.Publication() == compat::SnapshotPublication::kUnchanged);
     std::ifstream file(stage.Directory() / "state", std::ios::binary);
     const std::string bytes{std::istreambuf_iterator<char>(file), {}};
     assert(bytes == "downloaded");
@@ -457,7 +457,8 @@ void UseExternalSnapshots() {
   assert(!driver->CompleteSnapshotInstall(4, task->id, stage.get(), {}, response));
   compat::InstallSnapshotResponse reply;
   assert(!compat::DecodeInstallResponse(response, reply) && reply.success && reply.term == 2);
-  assert(driver->AppliedIndex() == 3 && backend->loads == 1 && !stage->Published());
+  assert(driver->AppliedIndex() == 3 && backend->loads == 1 &&
+         stage->Publication() == compat::SnapshotPublication::kUnchanged);
   stage.reset();
   assert(std::filesystem::is_empty(scratch));
 
@@ -972,7 +973,7 @@ void DownloadInSteps(const std::filesystem::path& target, const compat::Snapshot
 
     assert(calls == 8 && delayed && retry.empty() && cursor.Next() == Phase::kReady);
     auto stage = cursor.Take();
-    assert(stage && !stage->Published() && !cursor.Take());
+    assert(stage && stage->Publication() == compat::SnapshotPublication::kUnchanged && !cursor.Take());
     assert(cursor.Step(fetch) == std::errc::operation_not_permitted);
     for (const auto& file : manifest.files) {
       std::ifstream in(stage->Directory() / file.name);

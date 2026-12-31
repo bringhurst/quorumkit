@@ -24,7 +24,8 @@ struct StagedInstall {
 
 struct SnapshotPublication {
   std::error_code error;
-  // Publication may finish before a directory sync fails.
+  // On error set this if the new name might have reached disk. Both a
+  // rename I/O error and a failed parent sync require a fresh open.
   bool published = false;
 };
 

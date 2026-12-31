@@ -151,7 +151,8 @@ raft::StagedInstall StageInstall(const std::filesystem::path& directory, const S
                                  raft::SnapshotActions actions) {
   return {.verify =
               [&directory, &stage](const raft::SnapshotMetadata& expected) {
-                if (stage.Published() || stage.Directory().parent_path() != directory ||
+                if (stage.Publication() != SnapshotPublication::kUnchanged ||
+                    stage.Directory().parent_path() != directory ||
                     !SameSnapshotMetadata(stage.Manifest(), ToManifest(expected))) {
                   return Invalid();
                 }
@@ -178,7 +179,8 @@ raft::CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const St
     }
 
     ec = stage->Publish();
-    return {.error = ec, .published = stage->Published()};
+    // The driver must stop on error if either name could survive.
+    return {.error = ec, .published = stage->Publication() != SnapshotPublication::kUnchanged};
   };
 }
 

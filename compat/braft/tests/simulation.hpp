@@ -854,7 +854,8 @@ class Cluster {
       Check(node.driver->CompleteSnapshotInstall(now_, id, stage.get(), load, reply), "complete snapshot install");
       raft::InstallSnapshotResponse result;
       Check(raft::DecodeInstallResponse(reply, result), "decode snapshot reply");
-      Check(result.success == !hold && stage->Published() == !hold, "snapshot completion ignored its term or ID");
+      const auto expected = hold ? raft::SnapshotPublication::kUnchanged : raft::SnapshotPublication::kPublished;
+      Check(result.success == !hold && stage->Publication() == expected, "snapshot completion ignored its term or ID");
       Check(static_cast<uint64_t>(result.term) == View(i).status.hard_state.term, "snapshot reply used the old term");
       Trace(i, result.success ? "accept completed snapshot" : "reject old snapshot completion");
       Send(i);

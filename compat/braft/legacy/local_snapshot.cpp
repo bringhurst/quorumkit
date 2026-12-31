@@ -17,10 +17,10 @@
 #include <utility>
 
 #include "../peer_endpoint.hpp"
-#include "../storage/segment_storage.hpp"
 #include "../snapshot_client.hpp"
 #include "../snapshot_directories.hpp"
 #include "../snapshot_payload.hpp"
+#include "../storage/segment_storage.hpp"
 #include "local_path.hpp"
 #include "log_flags.hpp"
 
@@ -223,7 +223,7 @@ std::error_code LocalSnapshots::Publish(StagedSnapshot& stage) {
 
   if (auto ec = stage.Publish()) {
     // The next owner must sync the published name before it can be used.
-    failed_ = stage.Published();
+    failed_ = stage.Publication() != SnapshotPublication::kUnchanged;
     return ec;
   }
 
