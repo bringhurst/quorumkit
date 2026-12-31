@@ -121,12 +121,19 @@ It checks each object before assembling the private application image.
 second upload and loses the first manifest reply. It checks both books
 with the voter and queue gone. The two selected cuts still give 7 and 9.
 
-`Transfer::Step` sends one part or the manifest. `VerifiedParts` counts
-complete read-backs on this attempt. If the owner cancels before the
-manifest call, it leaves any parts private to the job. A cancellation
-after an uncertain call permits only a read of that manifest key. A
-missing object leaves the transfer in `kReconcile`. The owner must keep
-that decision across restarts before scheduling any more work.
+`Transfer::Step` handles one part or the manifest. `VerifiedParts` counts
+complete read-backs saved in `delivery-<destination>` for this job.
+On restart check every earlier part by key. Then resume at the first
+part without a saved result. Each destination has its own record. A
+worker holds the job directory lock through the attempt and releases
+the queue lock before each provider call.
+
+The worker saves intent before the manifest call. If the owner cancels
+before intent, the parts stay private to the job. A cancellation after
+an uncertain call permits only a read of that manifest key. A missing
+object leaves the transfer in `kReconcile`. Reopening a canceled job
+cannot issue another create. Keep the delivery records and operator
+inventory safe from deletion and rollback.
 
 ## Which upload counts?
 

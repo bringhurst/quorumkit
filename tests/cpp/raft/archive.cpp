@@ -88,12 +88,25 @@ void CancelPublication(const fs::path& root, const fs::path& spool, const Plan& 
     fs::create_directory(path);
     auto site = Directory(path);
     Link link(*site);
-    Transfer job(spool, plan, key, link, Wait());
-    assert(job.Next() == Phase::kParts && job.VerifiedParts() == 0);
-    job.Step(Wait());
-    assert(job.Next() == Phase::kManifest && job.VerifiedParts() == 1);
-    if (point == Link::Interrupt::kNone) {
+    const Target target{"site-" + path.filename().string(), link, kBudget};
+    {
+      Transfer job(spool, plan, key, target, Wait());
+      assert(job.Next() == Phase::kParts && job.VerifiedParts() == 0);
+      Refuses([&] { Transfer other(spool, plan, key, target, Wait()); });
+      job.Step(Wait());
+      assert(job.Next() == Phase::kManifest && job.VerifiedParts() == 1);
+      if (point != Link::Interrupt::kNone) {
+        link.interrupt = point;
+        Refuses([&] { job.Step(Wait()); });
+        assert(job.Next() == Phase::kUncertain);
+      }
       job.Cancel();
+    }
+
+    // The new owner must recover the cancellation before calling the
+    // provider. A lost manifest reply allows reads of the original key.
+    Transfer job(spool, plan, key, target, Wait());
+    if (point == Link::Interrupt::kNone) {
       assert(job.Next() == Phase::kCanceled && !link.publications);
       try {
         job.Step(Wait());
@@ -104,12 +117,9 @@ void CancelPublication(const fs::path& root, const fs::path& spool, const Plan& 
       continue;
     }
 
-    link.interrupt = point;
-    Refuses([&] { job.Step(Wait()); });
-    assert(job.Next() == Phase::kUncertain);
-    job.Cancel();
-    assert(job.Next() == Phase::kReconcile);
+    assert(job.Next() == Phase::kReconcile && job.VerifiedParts() == 1);
     link.interrupt = Link::Interrupt::kNone;
+    job.Step(Wait());  // Check the saved part before reading the manifest.
     if (point == Link::Interrupt::kBefore) {
       Refuses([&] { job.Step(Wait()); });
       assert(job.Next() == Phase::kReconcile && link.read_backs == 0);
@@ -119,6 +129,19 @@ void CancelPublication(const fs::path& root, const fs::path& spool, const Plan& 
     }
     assert(link.publications == 1);
   }
+
+  // A completed destination's record cannot grant the canceled one
+  // permission to publish. Reject an incomplete decision as well.
+  auto canceled = Directory(root / "0");
+  Link link(*canceled);
+  const Target target{"site-0", link, kBudget};
+  const auto records = spool / plan.source.job;
+  const auto progress = records / "delivery-site-0";
+  fs::copy_file(records / "delivery-site-2", progress, fs::copy_options::overwrite_existing);
+  Refuses([&] { Transfer job(spool, plan, key, target, Wait()); });
+  fs::resize_file(progress, 8);
+  Refuses([&] { Transfer job(spool, plan, key, target, Wait()); });
+  assert(!link.publications && !link.read_backs);
 }
 
 void Recover(const fs::path& root) {
@@ -151,7 +174,7 @@ void Recover(const fs::path& root) {
 
     Link link(*destination);
     link.offline = true;
-    Refuses([&] { Upload(spool, older, key, link, Wait()); });
+    Refuses([&] { Upload(spool, older, key, {"west", link, kBudget}, Wait()); });
     const auto job = site / "v1/registry-2026/first";
     assert(fs::exists(job / "parts/0") && !fs::exists(job / "parts/1") && !fs::exists(job / "manifest"));
     Refuses([&] { (void)Verify(older, key, *destination, Wait()); });
@@ -165,7 +188,8 @@ void Recover(const fs::path& root) {
 
   CancelPublication(root, spool, newer, key);
   Link resumed(*destination);
-  Upload(spool, newer, key, resumed, Wait());
+  const Target west{"west", resumed, kBudget};
+  Upload(spool, newer, key, west, Wait());
   assert(resumed.lost_manifest && resumed.read_backs == 1);
   assert(!inventory.Find("later") && !inventory.Latest("fees"));
   Refuses([&] {
@@ -182,8 +206,12 @@ void Recover(const fs::path& root) {
   const auto again = Prepare(spool, kFirst, {1024, 1}, 1000, key, Wait());
   assert(again.manifest == older.manifest);
   Refuses([&] { (void)Prepare(spool, kFirst, kBudget, 1001, key, Wait()); });
-  Upload(spool, again, key, resumed, Wait());
-  Upload(spool, older, key, resumed, Wait());
+  {
+    Transfer restarted(spool, again, key, west, Wait());
+    assert(restarted.Next() == Transfer::Phase::kParts && restarted.VerifiedParts() == 1);
+    while (restarted.Next() != Transfer::Phase::kPublished) restarted.Step(Wait());
+  }
+  Upload(spool, older, key, west, Wait());
   assert(resumed.read_backs == 3);
   const auto late =
       inventory.Confirm(again, key, *destination, Wait(), [&](const auto& image) { assert(image.state == first); });

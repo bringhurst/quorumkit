@@ -177,22 +177,34 @@ Plan Prepare(const fs::path& spool, const Source& source, Budget budget, uint64_
   return plan;
 }
 
-Transfer::Transfer(const fs::path& spool, Plan plan, Protection protection, Destination& destination, Deadline deadline)
-    : plan_(std::move(plan)), destination_(destination), outbox_(Directory(spool / ".outbox")) {
+Transfer::Transfer(const fs::path& spool, Plan plan, Protection protection, Target target, Deadline deadline)
+    : spool_(spool), plan_(std::move(plan)), target_(std::move(target)), outbox_(Directory(spool / ".outbox")) {
   auto manifest = Load(*outbox_, plan_, protection, deadline);
   parts_ = std::move(manifest.parts);
   manifest_ = std::move(manifest.object);
+  Resume();
 }
 
 void Transfer::Step(Deadline deadline) {
   deadline.Check();
+  if (phase_ == Phase::kCanceled || phase_ == Phase::kStopped || phase_ == Phase::kPublished) {
+    throw std::logic_error("Archive transfer has finished");
+  }
+
+  // Check each earlier read-back by key on restart. Never publish a
+  // manifest over a missing part just because our local counter survived.
+  if (rechecked_ < verified_) {
+    (void)Part(target_.objects, plan_, parts_.at(rechecked_), rechecked_, deadline);
+    ++rechecked_;
+    return;
+  }
   if (phase_ == Phase::kParts) {
     const auto bytes = Part(*outbox_, plan_, parts_.at(verified_), verified_, deadline);
-    StoreExact(destination_, Object(plan_.source, verified_), bytes, deadline);
-    if (++verified_ == parts_.size()) {
-      phase_ = Phase::kManifest;
-      outbox_.reset();
-    }
+    StoreExact(target_.objects, Object(plan_.source, verified_), bytes, deadline);
+    const auto count = verified_ + 1;
+    Save(count == parts_.size() ? Phase::kManifest : Phase::kParts, count);
+    rechecked_ = count;
+    if (phase_ == Phase::kManifest) outbox_.reset();
     return;
   }
 
@@ -200,30 +212,28 @@ void Transfer::Step(Deadline deadline) {
   if (phase_ == Phase::kReconcile) {
     // Cancellation after a lost answer forbids another create. A missing
     // key can still be in flight. Leave the decision pending on error.
-    if (Read(destination_, key, manifest_.size(), deadline) != manifest_) {
+    if (Read(target_.objects, key, manifest_.size(), deadline) != manifest_) {
       throw std::runtime_error("Conflicting archive manifest");
     }
-  } else if (phase_ == Phase::kManifest || phase_ == Phase::kUncertain) {
-    phase_ = Phase::kUncertain;
-    StoreExact(destination_, key, manifest_, deadline);
   } else {
-    throw std::logic_error("Archive transfer has finished");
+    // Persist intent before calling a provider that can lose its answer.
+    if (phase_ == Phase::kManifest) Save(Phase::kUncertain, verified_);
+    StoreExact(target_.objects, key, manifest_, deadline);
   }
-  phase_ = Phase::kPublished;
+  Save(Phase::kPublished, verified_);
 }
 
 void Transfer::Cancel() {
   if (phase_ == Phase::kParts || phase_ == Phase::kManifest) {
-    phase_ = Phase::kCanceled;
+    Save(Phase::kCanceled, verified_);
     outbox_.reset();
   } else if (phase_ == Phase::kUncertain) {
-    phase_ = Phase::kReconcile;
+    Save(Phase::kReconcile, verified_);
   }
 }
 
-void Upload(const fs::path& spool, const Plan& plan, Protection protection, Destination& destination,
-            Deadline deadline) {
-  Transfer transfer(spool, plan, protection, destination, deadline);
+void Upload(const fs::path& spool, const Plan& plan, Protection protection, Target target, Deadline deadline) {
+  Transfer transfer(spool, plan, protection, std::move(target), deadline);
   while (transfer.Next() != Transfer::Phase::kPublished) {
     transfer.Step(deadline);
   }
