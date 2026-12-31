@@ -18,6 +18,10 @@ UNKNOWN = 5
 NEEDS_APPLY = 6
 STOPPED = 7
 
+APPLY = 0
+VALIDATE = 1
+ACTIVATE = 2
+
 Handle = ctypes.c_void_p
 _word = ctypes.c_uint64
 
@@ -30,26 +34,23 @@ class Position(ctypes.Structure):
     _fields_ = [("group", _word), ("term", _word), ("index", _word)]
 
 
-class Command(ctypes.Structure):
+class Result(ctypes.Structure):
+    _fields_ = [("peer", Peer), ("position", Position)]
+
+
+class Event(ctypes.Structure):
     _fields_ = [
         ("peer", Peer),
         ("position", Position),
+        ("ticket", _word),
+        ("kind", ctypes.c_int),
+        ("submitted", ctypes.c_int),
         ("data", ctypes.POINTER(ctypes.c_uint8)),
         ("size", ctypes.c_size_t),
     ]
 
     def copy(self) -> bytes:
         return ctypes.string_at(self.data, self.size)
-
-    def matches(self, peer: Peer, position: Position) -> bool:
-        return bool(
-            self.peer.id == peer.id
-            and self.peer.generation == peer.generation
-            and self.peer.group == peer.group
-            and self.position.group == position.group
-            and self.position.term == position.term
-            and self.position.index == position.index
-        )
 
 
 open_group = _lib.quorumkit_raft_sim_open
@@ -60,9 +61,17 @@ close = _lib.quorumkit_raft_sim_close
 close.argtypes = [Handle]
 close.restype = None
 
-next_command = _lib.quorumkit_raft_sim_next
-next_command.argtypes = [Handle, ctypes.POINTER(Command)]
-next_command.restype = ctypes.c_int
+pending = _lib.quorumkit_raft_sim_pending
+pending.argtypes = [Handle, ctypes.POINTER(Event)]
+pending.restype = ctypes.c_int
+
+finish = _lib.quorumkit_raft_sim_finish
+finish.argtypes = [Handle, _word, ctypes.POINTER(Result)]
+finish.restype = ctypes.c_int
+
+save = _lib.quorumkit_raft_sim_save
+save.argtypes = [Handle, Peer, ctypes.c_char_p, ctypes.c_size_t]
+save.restype = ctypes.c_int
 
 in_flight = _lib.quorumkit_raft_sim_in_flight
 in_flight.argtypes = [Handle, ctypes.POINTER(_word)]

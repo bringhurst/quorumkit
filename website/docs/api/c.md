@@ -46,31 +46,33 @@ static int Rename(quorumkit_raft_simulation* registry) {
     return 1;
   }
 
-  quorumkit_raft_sim_command command;
-  if (quorumkit_raft_sim_next(registry, &command) != QUORUMKIT_RAFT_SIM_EMPTY) {
-    return 1;
-  }
-
   char sign[32] = "Dave";
   const uint8_t name[] = "Steve";
-  quorumkit_raft_sim_position change;
-  if (quorumkit_raft_sim_submit(registry, leader, name, sizeof(name) - 1, 10000, &change) != QUORUMKIT_RAFT_SIM_OK) {
+  quorumkit_raft_sim_result reply;
+  const quorumkit_raft_sim_status status =
+      quorumkit_raft_sim_submit(registry, leader, name, sizeof(name) - 1, 10000, &reply.position);
+  if (status != QUORUMKIT_RAFT_SIM_NEEDS_APPLY) {
     return 1;
   }
 
-  if (quorumkit_raft_sim_next(registry, &command) != QUORUMKIT_RAFT_SIM_OK || command.peer.id != leader.id ||
-      command.position.term != change.term || command.position.index != change.index ||
-      command.size != sizeof(name) - 1 || command.size >= sizeof(sign) || memcmp(command.data, name, command.size)) {
+  quorumkit_raft_sim_event command;
+  if (quorumkit_raft_sim_pending(registry, &command) != QUORUMKIT_RAFT_SIM_OK || !command.submitted ||
+      command.kind != QUORUMKIT_RAFT_SIM_APPLY || command.peer.id != leader.id || command.size != sizeof(name) - 1 ||
+      command.size >= sizeof(sign) || memcmp(command.data, name, command.size)) {
     return 1;
   }
 
-  // Copy the command before asking the simulator for another one.
+  // Finish ends the borrow of the command bytes.
   printf("Before: %s\n", sign);
   memcpy(sign, command.data, command.size);
   sign[command.size] = '\0';
-  printf("After: %s\n", sign);
+  if (quorumkit_raft_sim_finish(registry, command.ticket, &reply) != QUORUMKIT_RAFT_SIM_OK ||
+      command.position.term != reply.position.term || command.position.index != reply.position.index) {
+    return 1;
+  }
 
-  return quorumkit_raft_sim_next(registry, &command) == QUORUMKIT_RAFT_SIM_EMPTY ? 0 : 1;
+  printf("After: %s\n", sign);
+  return 0;
 }
 
 int main(void) {
@@ -95,10 +97,20 @@ After: Steve
 ```
 
 A votes for itself. Its [opening entry](../tutorials/first-replica.md#hang-on-two)
-has no command, so the first `next` returns `EMPTY`. With one voter,
-A can commit Alice's correction on its own. The second `next` gives
-us a command to apply. Once the voter, term, index and bytes match,
-we can print the old name and copy Steve onto the sign.
+has no command. A commits Alice's correction on its own. `submit`
+returns `NEEDS_APPLY`. Read the event with `pending`, change the sign
+and pass the ticket to `finish`. Now Alice has a reply.
+
+A larger group can deliver several commands during one call. Repeat
+`pending` and `finish` while the status is `NEEDS_APPLY`. Save the
+result of the command marked `submitted`. A successful `finish` gives
+its position. Each ticket works once. Close the group if a callback fails.
+
+`quorumkit_raft_sim_save` copies the current state of one voter. When
+that voter restarts or another voter falls behind the cut, `VALIDATE`
+asks the host to decode the image into a private copy. `ACTIVATE`
+replaces the local state. Wait for the next committed position before
+expecting later corrections to appear.
 
 Closing the simulation discards the log. Let's give A two neighbors
 and see what B needs to learn before it can change its sign.

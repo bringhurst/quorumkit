@@ -21,22 +21,30 @@ typedef struct {
   Position second;
 } Registry;
 
-static void Apply(Simulation* sim, Registry* registry) {
-  quorumkit_raft_sim_command command;
-  quorumkit_raft_sim_status status;
-  while ((status = quorumkit_raft_sim_next(sim, &command)) == QUORUMKIT_RAFT_SIM_OK) {
-    assert(command.peer.id < 3);
+static void Apply(Simulation* sim, Registry* registry, quorumkit_raft_sim_status status,
+                  quorumkit_raft_sim_result* result) {
+  quorumkit_raft_sim_event command;
+  while (status == QUORUMKIT_RAFT_SIM_NEEDS_APPLY) {
+    assert(quorumkit_raft_sim_pending(sim, &command) == QUORUMKIT_RAFT_SIM_OK);
+    assert(command.kind == QUORUMKIT_RAFT_SIM_APPLY && command.peer.id < 3);
     const unsigned edits = ++registry->edits[command.peer.id];
     assert(edits <= 2);
 
-    const Position position = edits == 1 ? registry->first : registry->second;
+    Position* record = edits == 1 ? &registry->first : &registry->second;
+    if (command.submitted) {
+      assert(record->index == 0);
+      *record = command.position;
+    }
+    const Position position = *record;
     assert(command.position.index == position.index && command.position.term == position.term);
     assert(command.peer.group == position.group && command.position.group == position.group);
     assert(command.size == (edits == 1 ? sizeof(kBinary) : sizeof(kShirley)));
     assert(memcmp(command.data, edits == 1 ? kBinary : kShirley, command.size) == 0);
+    status = quorumkit_raft_sim_finish(sim, command.ticket, result);
   }
 
-  assert(status == QUORUMKIT_RAFT_SIM_EMPTY);
+  assert(status == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_pending(sim, &command) == QUORUMKIT_RAFT_SIM_EMPTY);
 }
 
 static uint64_t Crash(uint64_t seed) {
@@ -47,36 +55,34 @@ static uint64_t Crash(uint64_t seed) {
   Peer first;
   assert(quorumkit_raft_sim_wait_for_leader(sim, 1, &first) == QUORUMKIT_RAFT_SIM_TIMED_OUT);
   assert(quorumkit_raft_sim_wait_for_leader(sim, kWait, &first) == QUORUMKIT_RAFT_SIM_OK);
-  assert(quorumkit_raft_sim_submit(sim, first, kBinary, sizeof(kBinary), kWait, &registry.first) ==
-         QUORUMKIT_RAFT_SIM_OK);
+  quorumkit_raft_sim_result result = {0};
+  const quorumkit_raft_sim_status status =
+      quorumkit_raft_sim_submit(sim, first, kBinary, sizeof(kBinary), kWait, &registry.first);
+  assert(status == QUORUMKIT_RAFT_SIM_NEEDS_APPLY && registry.first.index == 0);
   assert(quorumkit_raft_sim_crash(sim, first) == QUORUMKIT_RAFT_SIM_NEEDS_APPLY);
-  Apply(sim, &registry);
-  assert(registry.edits[first.id] == 1);
+  Apply(sim, &registry, status, &result);
+  assert(registry.edits[first.id] == 1 && result.position.index == registry.first.index);
 
   assert(quorumkit_raft_sim_crash(sim, first) == QUORUMKIT_RAFT_SIM_OK);
   // The disk survives. Count applications from zero again on replay.
   registry.edits[first.id] = 0;
 
-  Peer next;
-  assert(quorumkit_raft_sim_wait_for_leader(sim, kWait, &next) == QUORUMKIT_RAFT_SIM_OK);
+  Apply(sim, &registry, quorumkit_raft_sim_wait_for_leader(sim, kWait, &result.peer), &result);
+  const Peer next = result.peer;
   assert(next.id != first.id);
-  Apply(sim, &registry);
 
-  assert(quorumkit_raft_sim_read_with_quorum(sim, next, kWait) == QUORUMKIT_RAFT_SIM_OK);
-  Apply(sim, &registry);
+  Apply(sim, &registry, quorumkit_raft_sim_read_with_quorum(sim, next, kWait), &result);
   assert(registry.edits[next.id] == 1);
-  assert(quorumkit_raft_sim_submit(sim, next, kShirley, sizeof(kShirley), kWait, &registry.second) ==
-         QUORUMKIT_RAFT_SIM_OK);
-  Apply(sim, &registry);
-  assert(registry.edits[next.id] == 2);
+  Apply(sim, &registry, quorumkit_raft_sim_submit(sim, next, kShirley, sizeof(kShirley), kWait, &registry.second),
+        &result);
+  assert(registry.edits[next.id] == 2 && result.position.index == registry.second.index);
 
   Peer restarted;
   assert(quorumkit_raft_sim_restart(sim, first, &restarted) == QUORUMKIT_RAFT_SIM_OK);
   assert(restarted.id == first.id && restarted.generation != first.generation);
   assert(quorumkit_raft_sim_crash(sim, first) == QUORUMKIT_RAFT_SIM_INVALID);
   assert(quorumkit_raft_sim_restart(sim, first, &restarted) == QUORUMKIT_RAFT_SIM_INVALID);
-  assert(quorumkit_raft_sim_read_at_least(sim, restarted, registry.second, kWait) == QUORUMKIT_RAFT_SIM_OK);
-  Apply(sim, &registry);
+  Apply(sim, &registry, quorumkit_raft_sim_read_at_least(sim, restarted, registry.second, kWait), &result);
   assert(registry.edits[first.id] == 2);
   assert(quorumkit_raft_sim_read_at_least(sim, restarted, registry.first, 1) == QUORUMKIT_RAFT_SIM_OK);
 
@@ -105,14 +111,17 @@ static void LateEdit(void) {
 
   // The first reply takes at least two ticks. A later read can see the
   // edit even though no receipt came back. A zero-byte command counts.
-  assert(quorumkit_raft_sim_read_with_quorum(sim, leader, kWait) == QUORUMKIT_RAFT_SIM_OK);
-  quorumkit_raft_sim_command command;
+  quorumkit_raft_sim_event command;
   unsigned applied = 0;
-  while (quorumkit_raft_sim_next(sim, &command) == QUORUMKIT_RAFT_SIM_OK) {
-    assert(command.size == 0);
+  quorumkit_raft_sim_status status = quorumkit_raft_sim_read_with_quorum(sim, leader, kWait);
+  while (status == QUORUMKIT_RAFT_SIM_NEEDS_APPLY) {
+    assert(quorumkit_raft_sim_pending(sim, &command) == QUORUMKIT_RAFT_SIM_OK);
+    assert(command.size == 0 && !command.submitted);
     applied += command.peer.id == leader.id;
+    quorumkit_raft_sim_result result;
+    status = quorumkit_raft_sim_finish(sim, command.ticket, &result);
   }
-  assert(applied == 1);
+  assert(status == QUORUMKIT_RAFT_SIM_OK && applied == 1);
 
   assert(quorumkit_raft_sim_crash(sim, other) == QUORUMKIT_RAFT_SIM_OK);
   assert(quorumkit_raft_sim_crash(sim, leader) == QUORUMKIT_RAFT_SIM_OK);
@@ -159,13 +168,20 @@ static void SeparateGroups(void) {
   Position position;
   assert(quorumkit_raft_sim_submit(registry, leader, maximum, sizeof(maximum) + 1, 1, &position) ==
          QUORUMKIT_RAFT_SIM_INVALID);
-  assert(quorumkit_raft_sim_submit(registry, leader, maximum, sizeof(maximum), 1, &position) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_sim_submit(registry, leader, maximum, sizeof(maximum), 1, &position) ==
+         QUORUMKIT_RAFT_SIM_NEEDS_APPLY);
   maximum[0] = 0;
 
-  quorumkit_raft_sim_command command;
-  assert(quorumkit_raft_sim_next(registry, &command) == QUORUMKIT_RAFT_SIM_OK);
-  assert(command.size == sizeof(maximum) && command.data[0] == 42);
-  assert(quorumkit_raft_sim_next(registry, &command) == QUORUMKIT_RAFT_SIM_EMPTY);
+  quorumkit_raft_sim_event command;
+  assert(quorumkit_raft_sim_pending(registry, &command) == QUORUMKIT_RAFT_SIM_OK);
+  assert(command.size == sizeof(maximum) && command.data[0] == 42 && command.submitted);
+  quorumkit_raft_sim_result result = {0};
+  assert(quorumkit_raft_sim_finish(archive, command.ticket, &result) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_finish(registry, command.ticket, NULL) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_finish(registry, command.ticket, &result) == QUORUMKIT_RAFT_SIM_OK);
+  position = result.position;
+  assert(quorumkit_raft_sim_finish(registry, command.ticket, &result) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_pending(registry, &command) == QUORUMKIT_RAFT_SIM_EMPTY);
   quorumkit_raft_sim_close(registry);
 
   assert(quorumkit_raft_sim_read_at_least(archive, other, position, 1) == QUORUMKIT_RAFT_SIM_INVALID);
@@ -173,7 +189,47 @@ static void SeparateGroups(void) {
   quorumkit_raft_sim_close(archive);
 }
 
+static void Restore(void) {
+  Simulation* sim;
+  assert(quorumkit_raft_sim_open(1, 42, &sim) == QUORUMKIT_RAFT_SIM_OK);
+  Peer leader;
+  assert(quorumkit_raft_sim_wait_for_leader(sim, kWait, &leader) == QUORUMKIT_RAFT_SIM_OK);
+  Position position = {0};
+  assert(quorumkit_raft_sim_submit(sim, leader, kBinary, sizeof(kBinary), kWait, &position) ==
+         QUORUMKIT_RAFT_SIM_NEEDS_APPLY);
+  quorumkit_raft_sim_event event;
+  assert(quorumkit_raft_sim_pending(sim, &event) == QUORUMKIT_RAFT_SIM_OK && event.submitted);
+  assert(quorumkit_raft_sim_save(sim, leader, NULL, 0) == QUORUMKIT_RAFT_SIM_NEEDS_APPLY);
+  quorumkit_raft_sim_result result = {0};
+  assert(quorumkit_raft_sim_finish(sim, event.ticket, &result) == QUORUMKIT_RAFT_SIM_OK);
+  position = result.position;
+
+  uint8_t image[] = {7, 0, 41, 7};
+  assert(quorumkit_raft_sim_save(sim, leader, image, 64 * 1024 * 1024 + 1) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_save(sim, leader, image, sizeof(image)) == QUORUMKIT_RAFT_SIM_OK);
+  image[0] = 0;
+  assert(quorumkit_raft_sim_save(sim, leader, NULL, 0) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_crash(sim, leader) == QUORUMKIT_RAFT_SIM_OK);
+
+  Peer opened = {0};
+  assert(quorumkit_raft_sim_restart(sim, leader, &opened) == QUORUMKIT_RAFT_SIM_NEEDS_APPLY);
+  assert(!opened.generation && quorumkit_raft_sim_pending(sim, &event) == QUORUMKIT_RAFT_SIM_OK);
+  assert(event.kind == QUORUMKIT_RAFT_SIM_VALIDATE && !event.submitted && event.position.index == position.index);
+  assert(event.size == sizeof(image) && event.data[0] == 7 && event.data[2] == 41);
+  const uint64_t validation = event.ticket;
+  assert(quorumkit_raft_sim_finish(sim, validation, &result) == QUORUMKIT_RAFT_SIM_NEEDS_APPLY);
+  assert(result.position.index == position.index);
+  assert(quorumkit_raft_sim_pending(sim, &event) == QUORUMKIT_RAFT_SIM_OK);
+  assert(event.kind == QUORUMKIT_RAFT_SIM_ACTIVATE && event.size == 0 && event.ticket != validation);
+  assert(quorumkit_raft_sim_finish(sim, validation, &result) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_sim_finish(sim, event.ticket, &result) == QUORUMKIT_RAFT_SIM_OK);
+  assert(result.peer.generation == leader.generation + 1);
+  assert(quorumkit_raft_sim_read_at_least(sim, result.peer, position, 1) == QUORUMKIT_RAFT_SIM_OK);
+  quorumkit_raft_sim_close(sim);
+}
+
 int main(void) {
+  Restore();
   for (uint64_t seed = 0; seed < 32; ++seed) {
     const uint64_t leaders = Crash(seed);
     assert(Crash(seed) == leaders);

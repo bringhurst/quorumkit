@@ -115,6 +115,11 @@ class Receipt(Generic[R]):
     position: Position
 
 
+@dataclass(frozen=True, slots=True)
+class _Prepared(Generic[S]):
+    state: S
+
+
 class Simulation(SimulationSession, Generic[S, C, R]):
     """Run 1 to 64 Raft voters with in-memory disks and a virtual clock.
 
@@ -122,8 +127,9 @@ class Simulation(SimulationSession, Generic[S, C, R]):
     initial. The application takes (state, command) and returns a Transition.
     It must give the same answer on replay. Keep I/O outside the rule. Use
     values that support deepcopy for state and results. Use INT64, UTF8,
-    BYTES or a Codec for commands. Repeat the seed and calls to replay the
-    same election and packet delays.
+    BYTES or a Codec for commands. Set snapshots to a state codec to save
+    and restore voters. Repeat the seed and calls to replay the same
+    election and packet delays.
     """
 
     def __init__(
@@ -134,6 +140,7 @@ class Simulation(SimulationSession, Generic[S, C, R]):
         apply: Callable[[S, C], Transition[S, R]],
         voters: int = 3,
         seed: int = 42,
+        snapshots: Codec[S] | None = None,
     ) -> None:
         super().__init__(_raft.close)
         if not 1 <= uint64(voters) <= 64:
@@ -141,6 +148,7 @@ class Simulation(SimulationSession, Generic[S, C, R]):
 
         self._seed = uint64(seed)
         self._commands = commands
+        self._snapshots = snapshots
         self._apply = apply
         self._initial = copy.deepcopy(initial)
         self._states = [copy.deepcopy(initial) for _ in range(voters)]
@@ -148,53 +156,70 @@ class Simulation(SimulationSession, Generic[S, C, R]):
     def __enter__(self) -> Self:
         return self._open(_raft.open_group, len(self._states), self._seed)
 
-    def _drain(
-        self, target: tuple[_raft.Peer, _raft.Position] | None
-    ) -> Receipt[R] | None:
-        # One call can deliver Alice's late payment and Bob's new one to
-        # several voters. Match both the peer and position on Bob's receipt.
+    def _command(self, event: _raft.Event) -> Receipt[R] | None:
+        peer = event.peer.id
+        value = self._commands.decode(event.copy())
+        step = self._apply(self._states[peer], value)
+        if not isinstance(step, Transition):
+            raise TypeError("The application must return a Transition")
+
+        self._states[peer] = step.state
+        # The driver has matched the original voter, position and bytes.
+        if not event.submitted:
+            return None
+        entry = event.position
+        position = Position(entry.term, entry.index, entry.group)
+        return Receipt(copy.deepcopy(step.result), position)
+
+    def _drain(self, reply: _raft.Result) -> tuple[int, Receipt[R] | None]:
         receipt = None
-        command = _raft.Command()
-        while True:
-            status = _raft.next_command(self._handle, command)
-            if status == _raft.EMPTY:
-                return receipt
-            if status != _raft.OK:
-                raise RuntimeError("Could not read the next Raft command")
+        candidate: _Prepared[S] | None = None
+        event = _raft.Event()
+        status = _raft.NEEDS_APPLY
+        while status == _raft.NEEDS_APPLY:
+            if _raft.pending(self._handle, event) != _raft.OK:
+                raise RuntimeError("Missing Raft application event")
 
-            peer = command.peer.id
+            peer = event.peer.id
             try:
-                value = self._commands.decode(command.copy())
-                step = self._apply(self._states[peer], value)
-                if not isinstance(step, Transition):
-                    raise TypeError("The application must return a Transition")
-
-                self._states[peer] = step.state
-                if target is not None and command.matches(*target):
-                    entry = command.position
-                    position = Position(entry.term, entry.index, entry.group)
-                    receipt = Receipt(copy.deepcopy(step.result), position)
+                if event.kind == _raft.APPLY:
+                    answer = self._command(event)
+                    if answer is not None:
+                        receipt = answer
+                elif event.kind == _raft.VALIDATE and self._snapshots:
+                    candidate = _Prepared(self._snapshots.decode(event.copy()))
+                elif event.kind == _raft.ACTIVATE and candidate is not None:
+                    self._states[peer] = candidate.state
+                    candidate = None
+                else:
+                    raise RuntimeError("Unexpected Raft application event")
             except Exception as error:
                 raise ApplicationError(
-                    f"Voter {peer} could not apply the command"
+                    f"Voter {peer} failed at index {event.position.index}"
                 ) from error
+
+            # The host has copied the bytes. Finish can now release the
+            # reply and continue the same wait with its original deadline.
+            status = int(_raft.finish(self._handle, event.ticket, reply))
+        return status, receipt
 
     def _run(
         self,
         call: Callable[..., int],
         *args: object,
-        target: tuple[_raft.Peer, _raft.Position] | None = None,
+        reply: _raft.Result | None = None,
     ) -> Receipt[R] | None:
         # Stop on interruption between admission and application. A voter
         # that missed a command can no longer answer a read.
         try:
             status = call(self._handle, *args)
+            receipt = None
+            if status == _raft.NEEDS_APPLY:
+                if reply is None:
+                    reply = _raft.Result()
+                status, receipt = self._drain(reply)
             if status == _raft.STOPPED:
                 raise RuntimeError("Raft stopped. A write may have committed")
-            if status == _raft.NEEDS_APPLY:
-                raise RuntimeError("Missed a committed Raft command")
-
-            receipt = self._drain(target if status == _raft.OK else None)
             if status == _raft.OK:
                 return receipt
         except BaseException:
@@ -216,9 +241,14 @@ class Simulation(SimulationSession, Generic[S, C, R]):
     def wait_for_leader(self, *, timeout_ms: int = 10_000) -> Leader[S, C, R]:
         """Wait for a leader to apply its opening entry or raise TimeoutError."""
         with self._call():
-            peer = _raft.Peer()
-            self._run(_raft.wait_for_leader, _timeout(timeout_ms), peer)
-            return Leader(self, peer)
+            reply = _raft.Result()
+            self._run(
+                _raft.wait_for_leader,
+                _timeout(timeout_ms),
+                reply.peer,
+                reply=reply,
+            )
+            return Leader(self, reply.peer)
 
     @property
     def packets_in_flight(self) -> int:
@@ -266,6 +296,27 @@ class Voter(Generic[S, C, R]):
             )
             return copy.deepcopy(self._simulation._states[self.number])
 
+    def save_snapshot(self) -> None:
+        """Freeze this voter's state including saved results for retries."""
+        group = self._simulation
+        with group._call():
+            codec = group._snapshots
+            if codec is None:
+                raise ValueError(
+                    "Set a snapshot codec when opening the simulation"
+                )
+
+            current = _raft.Peer()
+            group._run(_raft.voter, self.number, current)
+            if current.generation != self._peer.generation:
+                raise ValueError("This voter has restarted")
+            state = codec.encode(copy.deepcopy(group._states[self.number]))
+            if type(state) is not bytes:
+                raise TypeError("Encode the snapshot as bytes")
+            if len(state) > 64 * 1024 * 1024:
+                raise ValueError("A snapshot can have at most 64 MiB")
+            group._run(_raft.save, self._peer, state, len(state))
+
     def crash(self) -> CrashedVoter[S, C, R]:
         """Cut the power. Use the returned handle to restart on the same disk."""
         with self._simulation._call():
@@ -283,11 +334,13 @@ class CrashedVoter(Generic[S, C, R]):
     _peer: _raft.Peer
 
     def restart(self) -> Voter[S, C, R]:
-        """Replay from the initial state. Wait for a position with read_at_least."""
+        """Load the saved state. Wait for later commands with read_at_least."""
         with self._simulation._call():
-            peer = _raft.Peer()
-            self._simulation._run(_raft.restart, self._peer, peer)
-            return Voter(self._simulation, peer)
+            reply = _raft.Result()
+            self._simulation._run(
+                _raft.restart, self._peer, reply.peer, reply=reply
+            )
+            return Voter(self._simulation, reply.peer)
 
 
 class Leader(Voter[S, C, R]):
@@ -307,15 +360,15 @@ class Leader(Voter[S, C, R]):
             if len(data) > 65_536:
                 raise ValueError("A command can have at most 65,536 bytes")
 
-            position = _raft.Position()
+            reply = _raft.Result()
             receipt = self._simulation._run(
                 _raft.submit,
                 self._peer,
                 data,
                 len(data),
                 timeout,
-                position,
-                target=(self._peer, position),
+                reply.position,
+                reply=reply,
             )
             if receipt is None:
                 self._simulation._stop()

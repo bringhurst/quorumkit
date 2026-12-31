@@ -55,6 +55,52 @@ fn repeat_election_and_replay() -> Result<(), Error> {
 }
 
 #[test]
+fn catch_up_from_a_snapshot_then_reopen() -> Result<(), Error> {
+    let mut group = Simulation::new(0, collect)?;
+    let leader = group.wait_for_leader()?.number();
+    let offline = group.voter((leader + 1) % 3)?.crash()?;
+    let mut desk = group.voter(leader)?;
+    let first = desk.submit(7)?;
+    desk.save_snapshot()?;
+    assert_eq!(desk.save_snapshot(), Err(Error::Invalid));
+    let second = desk.submit(2)?;
+
+    let mut back = group.restart(&offline)?;
+    assert_eq!(*back.read_at_least(second.position)?, 9);
+    let stopped = back.crash()?;
+    let mut reopened = group.restart(&stopped)?;
+    assert_eq!(*reopened.read_at_least(first.position)?, 7);
+    assert_eq!(*reopened.read_at_least(second.position)?, 9);
+    reopened.save_snapshot()?;
+    let stopped = reopened.crash()?;
+    assert_eq!(*group.restart(&stopped)?.read_at_least(first.position)?, 9);
+    Ok(())
+}
+
+#[test]
+fn stop_when_the_book_cannot_be_decoded() -> Result<(), Error> {
+    #[derive(Clone)]
+    struct Book;
+    impl Codec for Book {
+        fn encode(self) -> Vec<u8> {
+            vec![7]
+        }
+        fn decode(_: &[u8]) -> Option<Self> {
+            None
+        }
+    }
+
+    let mut group = Simulation::new(Book, |_: &mut Book, _: i64| ())?;
+    let mut leader = group.wait_for_leader()?;
+    leader.submit(7)?;
+    leader.save_snapshot()?;
+    let stopped = leader.crash()?;
+    assert!(matches!(group.restart(&stopped), Err(Error::Decode)));
+    assert!(matches!(group.wait_for_leader(), Err(Error::Stopped)));
+    Ok(())
+}
+
+#[test]
 fn a_payment_can_outlive_its_deadline() -> Result<(), Error> {
     let mut group = Simulation::new(0, collect)?;
     let mut leader = group.wait_for_leader()?;

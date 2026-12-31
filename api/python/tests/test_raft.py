@@ -61,6 +61,61 @@ class TestRaft:
         for seed in (0, 1, 42, (1 << 64) - 1):
             assert self.payments(seed) == self.payments(seed)
 
+    def test_catch_up_from_a_snapshot_then_reopen(self) -> None:
+        restored: list[int] = []
+
+        def decode(data: bytes) -> int:
+            total = raft.INT64.decode(data)
+            restored.append(total)
+            return total
+
+        with raft.Simulation(
+            initial=0,
+            commands=raft.INT64,
+            snapshots=raft.Codec(raft.INT64.encode, decode),
+            apply=collect,
+        ) as group:
+            leader = group.wait_for_leader()
+            stopped = group.voter((leader.number + 1) % 3).crash()
+            first = leader.submit(7)
+            leader.save_snapshot()
+            with pytest.raises(ValueError):
+                leader.save_snapshot()
+            next_fee = leader.submit(2)
+
+            back = stopped.restart()
+            assert back.read_at_least(next_fee.position) == 9
+            assert restored == [7]
+            reopened = back.crash().restart()
+            with pytest.raises(ValueError):
+                back.save_snapshot()
+            assert reopened.read_at_least(first.position) == 7
+            assert reopened.read_at_least(next_fee.position) == 9
+            assert restored == [7, 7]
+            reopened.save_snapshot()
+            assert reopened.crash().restart().read_at_least(first.position) == 9
+            assert restored == [7, 7, 9]
+
+    def test_failed_restore_stops_the_group(self) -> None:
+        def fail(data: bytes) -> int:
+            raise ValueError("Unreadable book")
+
+        with raft.Simulation(
+            initial=0,
+            commands=raft.INT64,
+            snapshots=raft.Codec(raft.INT64.encode, fail),
+            apply=collect,
+        ) as group:
+            leader = group.wait_for_leader()
+            leader.submit(7)
+            leader.save_snapshot()
+            stopped = leader.crash()
+            with pytest.raises(raft.ApplicationError) as failure:
+                stopped.restart()
+            assert isinstance(failure.value.__cause__, ValueError)
+            with pytest.raises(RuntimeError):
+                group.wait_for_leader()
+
     def test_one_millisecond_is_too_short_to_cancel_a_payment(self) -> None:
         with fee_book() as group:
             leader = group.wait_for_leader()

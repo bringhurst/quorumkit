@@ -20,14 +20,32 @@ ReplicaView Voter::View() const {
   return view;
 }
 
-bool Voter::Applied(LogPosition position) const {
-  if (position.index == 0 || position.index > driver->AppliedIndex()) {
-    return false;
+const LogEntry* Voter::Command(LogPosition position) const {
+  if (position.index < disk.first || position.index > driver->AppliedIndex()) {
+    return nullptr;
   }
 
-  // The simulation keeps the whole log, starting at index one.
-  const auto& entry = disk.log.at(position.index - 1);
-  return entry.term == position.term && entry.kind == EntryKind::kData;
+  const auto offset = position.index - disk.first;
+  if (offset >= disk.log.size()) {
+    return nullptr;
+  }
+  const auto& entry = disk.log[offset];
+  return entry.term == position.term && entry.kind == EntryKind::kData ? &entry : nullptr;
+}
+
+bool Voter::Applied(LogPosition position) const {
+  // An earlier commit can be covered by a snapshot. Only the driver
+  // knows the term at the cut and how far this voter has applied.
+  if (driver->CheckApplied("simulation", position)) {
+    return false;
+  }
+  return position.index < disk.first || Command(position) != nullptr;
+}
+
+bool Voter::Matches(LogPosition position, std::string_view command) const {
+  // Coverage alone cannot establish which command won a new proposal.
+  const auto* entry = Command(position);
+  return entry && entry->data == command;
 }
 
 Schedule::Schedule(size_t count, uint64_t seed) : voters(count), elections_(seed), network_(~seed) {
@@ -40,10 +58,71 @@ Schedule::Schedule(size_t count, uint64_t seed) : voters(count), elections_(seed
   }
 }
 
+std::error_code Schedule::Save(size_t peer, std::string state) {
+  auto& voter = voters.at(peer);
+  if (Pending() || !voter.driver) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
+  // Publish a complete generation before the driver removes any entries.
+  // A packet in flight can still own the previous image.
+  return voter.driver->SaveSnapshot(Now(), [&](const SnapshotMetadata& metadata) {
+    voter.published = std::make_shared<const Image>(Image{metadata, std::move(state)});
+    return SnapshotPublication{.error = {}, .published = true};
+  });
+}
+
+void Schedule::Crash(size_t peer) {
+  voters.at(peer).driver.reset();
+  if (Pending() && Pending()->ticket.peer == peer) {
+    // Only one driver event can be waiting on the synchronous host.
+    // A crash cancels every callback and any reply from that event.
+    updates_.clear();
+    download_.reset();
+    if (auto call = std::exchange(response_, {})) {
+      call->reply.reset();
+      Return(std::move(*call));
+    }
+  }
+}
+
 void Schedule::Start(size_t peer) {
   auto& voter = voters.at(peer);
-  if (++voter.generation == 0) {
+  if (Pending() || voter.driver) {
+    throw std::logic_error("Raft owner still running");
+  }
+  if (voter.generation == UINT64_MAX) {
     throw std::overflow_error("Raft voter generation exhausted");
+  }
+
+  ++voter.generation;
+  if (voter.published) {
+    Validate(peer, voter.published);
+    return;
+  }
+  Open(peer);
+}
+
+void Schedule::Open(size_t peer) {
+  auto& voter = voters.at(peer);
+  auto storage = std::make_unique<VolatileStorage>(voter.disk);
+  Startup startup;
+  if (auto image = voter.published) {
+    startup.find_snapshot = [image](std::optional<SnapshotMetadata>& saved) {
+      saved = image->metadata;
+      return std::error_code{};
+    };
+
+    // A crash after publication can leave a matching prefix on disk.
+    // Driver::Open checks the suffix before calling prepare. A short or
+    // conflicting log has already moved past the cut by then.
+    startup.prepare = [log = storage.get(), cut = image->metadata.position.index] {
+      return log->FirstIndex() <= cut ? log->CompactPrefix(cut + 1) : std::error_code{};
+    };
+    startup.load_snapshot = [this, peer](const SnapshotMetadata&) {
+      updates_.front().ticket = Ticket(peer, Update::Phase::kActivate);
+      return std::error_code{};
+    };
   }
 
   // Keep language callbacks off the driver stack. The caller applies
@@ -51,7 +130,7 @@ void Schedule::Start(size_t peer) {
   auto apply = [this, peer](uint64_t index, LogEntry entry) -> std::error_code {
     if (entry.kind == EntryKind::kData) {
       try {
-        applied.push_back({peer, {entry.term, index}, std::move(entry.data)});
+        updates_.push_back({Ticket(peer, Update::Phase::kApply), {entry.term, index}, {}, std::move(entry.data)});
       } catch (...) {
         return std::make_error_code(std::errc::not_enough_memory);
       }
@@ -62,14 +141,33 @@ void Schedule::Start(size_t peer) {
 
   std::error_code error;
   voter.driver = Driver::Open({.group_id = "simulation", .local_peer = names_[peer], .initial_voters = {names_, {}}},
-                              {.seed = elections_(), .send_snapshots = false},
-                              std::make_unique<VolatileStorage>(voter.disk), {}, Now(), std::move(apply), error);
+                              {.seed = elections_()}, std::move(storage), startup, Now(), std::move(apply), error);
   Check(error);
 }
 
 void Schedule::Send(size_t peer) {
+  // Finish releases the driver's requests after the last callback.
+  if (Pending()) {
+    return;
+  }
+
   for (auto& outbound : voters[peer].driver->TakeRequests()) {
-    network_.Send({peer, std::move(outbound.token), std::move(outbound.request), std::nullopt});
+    // Freeze the sender's generation with the packet. A later save or
+    // crash at the sender cannot change the image already in flight.
+    auto image = outbound.token.kind == RequestKind::kSnapshot ? voters[peer].published : nullptr;
+    network_.Send({peer, std::move(outbound.token), std::move(outbound.request), std::nullopt, std::move(image)});
+  }
+}
+
+void Schedule::Return(Flight flight) {
+  // A transport failure has no reply. Its delivery still frees the
+  // outstanding request on the sender's driver.
+  flight.request.reset();
+  flight.image.reset();
+  if (Pending()) {
+    response_ = std::move(flight);
+  } else {
+    network_.Send(std::move(flight));
   }
 }
 
@@ -97,14 +195,16 @@ void Schedule::Deliver(Flight flight) {
     const auto peer = std::ranges::find(names_, flight.token.peer);
     const auto target = static_cast<size_t>(peer - names_.begin());
     if (auto& driver = voters.at(target).driver) {
+      if (flight.token.kind == RequestKind::kSnapshot) {
+        ReceiveImage(target, std::move(flight));
+        return;
+      }
+
       flight.reply = Receive(*driver, *flight.request, flight.token.kind);
       Send(target);
     }
 
-    // Give the reply its own delay. An offline voter causes a transport
-    // failure at the sender, which frees the outstanding request.
-    flight.request.reset();
-    network_.Send(std::move(flight));
+    Return(std::move(flight));
     return;
   }
 
@@ -115,26 +215,33 @@ void Schedule::Deliver(Flight flight) {
 }
 
 void Schedule::Advance(TimeMs end) {
-  auto next = end;
-  for (const auto& voter : voters) {
-    if (voter.driver) {
-      next = std::min(next, voter.driver->NextDeadline().value_or(end));
+  if (!dispatching_) {
+    auto next = end;
+    for (const auto& voter : voters) {
+      if (voter.driver) {
+        next = std::min(next, voter.driver->NextDeadline().value_or(end));
+      }
     }
+
+    network_.Advance(next);
+    dispatching_ = true;
+    next_timer_ = 0;
   }
 
-  // Stop at the first packet or timer. Break ties by voter number,
-  // then deliver packets in send order, as in earlier single-group runs.
-  network_.Advance(next);
-  for (size_t peer = 0; peer < voters.size(); ++peer) {
+  // Break ties by voter number, then deliver packets in send order.
+  // Save our place before handing any callback to the application.
+  while (!Pending() && next_timer_ < voters.size()) {
+    const auto peer = next_timer_++;
     if (auto& driver = voters[peer].driver; driver && driver->NextDeadline().value_or(UINT64_MAX) <= Now()) {
       Check(driver->Tick(Now()));
       Send(peer);
     }
   }
 
-  while (network_.Ready()) {
+  while (!Pending() && network_.Ready()) {
     Deliver(network_.Take());
   }
+  dispatching_ = Pending() != nullptr;
 }
 
 }  // namespace quorumkit::raft::simulation
