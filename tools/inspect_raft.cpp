@@ -3,6 +3,8 @@
 #include <fcntl.h>
 #include <sys/file.h>
 
+#include <chrono>
+#include <csignal>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -16,6 +18,7 @@
 #include "segment_storage.hpp"
 #include "storage/file.hpp"
 #include "storage/proto_file.hpp"
+#include "validate_raft.hpp"
 
 namespace {
 
@@ -80,7 +83,29 @@ struct Inspection {
   files::LogInventory log;
 };
 
-Inspection Inspect(const fs::path& path, std::string_view group, std::string_view voter, std::string_view format) {
+void Report(const Inspection& result);
+const char* Plan(const Inspection& result);
+
+void Verify(const fs::path& checker, const peer::ImageView& image) {
+  using quorumkit::tools::Validation;
+  if (!checker.is_absolute()) throw Problem{Status::kUnavailable, "checker-path"};
+  if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR) throw Problem{Status::kUnavailable, "checker-pipe"};
+
+  const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+  switch (quorumkit::tools::ValidateRaft(checker, image, end)) {
+    case Validation::kAccepted:
+      return;
+    case Validation::kRejected:
+      throw Problem{Status::kInvalid, "application-rejected"};
+    case Validation::kIncomplete:
+      throw Problem{Status::kIncomplete, "application-evidence"};
+    case Validation::kUnavailable:
+      throw Problem{Status::kUnavailable, "checker"};
+  }
+}
+
+void Inspect(const fs::path& path, std::string_view group, std::string_view voter, std::string_view format,
+             const std::optional<fs::path>& checker) {
   if (!peer::ValidName(group) || !peer::ValidName(voter) || !peer::ValidName(format)) {
     throw Problem{Status::kInvalid, "name"};
   }
@@ -100,12 +125,17 @@ Inspection Inspect(const fs::path& path, std::string_view group, std::string_vie
   Check(files::ReadHardStateFile(root / "raft_meta", vote), "vote");
   if (!vote) throw Problem{Status::kIncomplete, "vote"};
   result.term = static_cast<uint64_t>(vote->term);
-  if (const auto record = Read(root, "image", peer::kImage)) {
-    const auto image = peer::ReadImage(*record);
-    if (image.group != group) throw Problem{Status::kInvalid, "snapshot-group"};
-    if (image.format != format) throw Problem{Status::kInvalid, "snapshot-format"};
-    result.cut = image.snapshot.position;
-    result.state_bytes = image.state.size();
+
+  // The view borrows the record. Keep both and all four shared locks
+  // through the application check. A child gets no voter descriptor.
+  const auto record = Read(root, "image", peer::kImage);
+  std::optional<peer::ImageView> image;
+  if (record) {
+    image = peer::ReadImage(*record);
+    if (image->group != group) throw Problem{Status::kInvalid, "snapshot-group"};
+    if (image->format != format) throw Problem{Status::kInvalid, "snapshot-format"};
+    result.cut = image->snapshot.position;
+    result.state_bytes = image->state.size();
   }
 
   std::optional<int64_t> first;
@@ -113,7 +143,17 @@ Inspection Inspect(const fs::path& path, std::string_view group, std::string_vie
   if (!first) throw Problem{Status::kIncomplete, "first-index"};
   const auto limit = quorumkit::braft::SegmentLog::Options{}.max_entry_bytes;
   Check(files::InspectSegments(root / "log", log.Get(), limit, result.cut.index, result.log), "segments");
-  return result;
+  Report(result);
+  const auto action = Plan(result);
+
+  if (checker) {
+    if (!image) throw Problem{Status::kIncomplete, "missing-snapshot"};
+    Verify(*checker, *image);
+    std::cout << "last_receipt=unknown application=accepted\n";
+  } else {
+    std::cout << "last_receipt=unknown application=unchecked\n";
+  }
+  std::cout << "status=valid next=" << action << '\n';
 }
 
 void Report(const Inspection& result) {
@@ -125,8 +165,7 @@ void Report(const Inspection& result) {
             << "first=" << log.first << " last=" << log.last << " live_bytes=" << log.live_bytes
             << " overlap_bytes=" << log.overlap_bytes << " tail_bytes=" << log.tail_bytes << '\n'
             << "obsolete_files=" << log.obsolete_files << " obsolete_bytes=" << log.obsolete_bytes
-            << " allocated_bytes=" << log.allocated_bytes << '\n'
-            << "last_receipt=unknown application=unchecked\n";
+            << " allocated_bytes=" << log.allocated_bytes << '\n';
 }
 
 // These checks describe the disk evidence. Only the application can
@@ -158,17 +197,17 @@ const char* Plan(const Inspection& result) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) {
-    std::cerr << "Usage: quorumkit-inspect-raft DIRECTORY GROUP VOTER SNAPSHOT_FORMAT\n";
+  const bool verify = argc == 7 && std::string_view(argv[5]) == "verify";
+  if (argc != 5 && !verify) {
+    std::cerr << "Usage: quorumkit-inspect-raft DIRECTORY GROUP VOTER SNAPSHOT_FORMAT [verify CHECK]\n";
     return static_cast<int>(Status::kUnavailable);
   }
 
   try {
-    const auto result = Inspect(argv[1], argv[2], argv[3], argv[4]);
-    Report(result);
-    const auto action = Plan(result);
-    std::cout << "status=valid next=" << action << '\n';
-    return 0;
+    std::optional<fs::path> checker;
+    if (verify) checker.emplace(argv[6]);
+    Inspect(argv[1], argv[2], argv[3], argv[4], checker);
+    return std::cout.flush() ? 0 : static_cast<int>(Status::kUnavailable);
   } catch (const Problem& problem) {
     const char* status = problem.status == Status::kInvalid      ? "invalid"
                          : problem.status == Status::kIncomplete ? "incomplete"
