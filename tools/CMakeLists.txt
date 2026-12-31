@@ -19,6 +19,22 @@ endfunction()
 
 sdk_tool(quorumkit-check-log check_log.cpp CheckLog QuorumKit::History)
 
+if(QUORUMKIT_BUILD_BACKUP)
+  find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
+  sdk_tool(quorumkit-archive archive/worker.cpp Archive quorumkit_backup_queue)
+  target_sources(quorumkit-archive PRIVATE archive/application.cpp)
+  target_link_libraries(quorumkit-archive PRIVATE OpenSSL::Crypto)
+  if(BUILD_TESTING)
+    add_executable(archive_book ../api/cpp/examples/raft/book.cpp)
+    target_compile_options(archive_book PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(archive_book PRIVATE QuorumKit::RaftPeer)
+    add_test(NAME archive_operator COMMAND "${CMAKE_COMMAND}"
+      "-DTOOL=$<TARGET_FILE:quorumkit-archive>" "-DBOOK=$<TARGET_FILE:archive_book>"
+      -P "${PROJECT_SOURCE_DIR}/tests/check_archive.cmake")
+    set_tests_properties(archive_operator PROPERTIES LABELS simulation TIMEOUT 45)
+  endif()
+endif()
+
 if(QUORUMKIT_BUILD_RAFT_PEER OR QUORUMKIT_BUILD_BRAFT_COMPAT)
   sdk_tool(quorumkit-inspect-raft inspect_raft.cpp InspectRaft quorumkit_raft_host)
   target_include_directories(quorumkit-inspect-raft PRIVATE "${PROJECT_SOURCE_DIR}/compat/braft")

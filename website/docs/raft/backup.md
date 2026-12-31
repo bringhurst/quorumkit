@@ -151,5 +151,8 @@ Request 43 adds 1 and returns 10. The two directories share a machine
 in this exercise. A site recovery needs independent storage and a way
 to recover the key after losing the source.
 
+[Recover the book](recover-book.md) with the installed archive worker.
+Remove the first office and check Alice's saved reply on a new disk.
+
 [example]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/examples/raft/backup.cpp
 [pairs]: https://github.com/bringhurst/quorumkit/blob/master/tests/interop/raft/backup_pairs.py

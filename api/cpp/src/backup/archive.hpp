@@ -51,10 +51,12 @@ struct Plan {
   void Check() const;
 };
 
-// Prepare all protected bytes on the worker's volume. Reopening the
-// same job checks the saved objects and reuses their exact nonces.
+using CheckApplication = std::function<void(const raft::peer::ImageView&)>;
+
+// Check the same image that will reach the worker's volume. Reopening
+// the job checks the saved objects and reuses their exact nonces.
 Plan Prepare(const std::filesystem::path& spool, const Source& source, Budget budget, uint64_t captured_ms,
-             Protection protection, Deadline deadline);
+             Protection protection, Deadline deadline, const CheckApplication& application = {});
 
 struct Target {
   std::string name;

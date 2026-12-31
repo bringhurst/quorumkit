@@ -19,8 +19,6 @@ Receipt DecodeReceipt(std::string_view bytes);
 bool Newer(const Receipt& left, const Receipt& right);
 }  // namespace detail
 
-using CheckApplication = std::function<void(const raft::peer::ImageView&)>;
-
 struct RaftGroup {};
 struct BraftGroup {};
 struct PaxosGroup {

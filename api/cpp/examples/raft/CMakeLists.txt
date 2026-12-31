@@ -12,6 +12,11 @@ if(TARGET QuorumKit::RaftPeer)
   target_link_libraries(backup_cpp PRIVATE QuorumKit::RaftPeer Threads::Threads)
 endif()
 
+if(TARGET QuorumKit::Archive AND TARGET QuorumKit::RaftPeer)
+  add_executable(book_cpp book.cpp)
+  target_link_libraries(book_cpp PRIVATE QuorumKit::RaftPeer)
+endif()
+
 if(TARGET QuorumKit::RaftPeer AND TARGET QuorumKit::Transport)
   add_executable(peer_cpp peer.cpp)
   target_link_libraries(peer_cpp PRIVATE QuorumKit::RaftPeer)

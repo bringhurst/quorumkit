@@ -10,6 +10,7 @@ const raft = section('Raft', [
   section('Examples', [
     'raft/processes',
     'raft/backup',
+    'raft/recover-book',
     'raft/first-vote',
     'raft/vote',
     'java/lost-leader',
