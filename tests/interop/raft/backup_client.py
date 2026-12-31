@@ -45,6 +45,69 @@ class Book:
         return book
 
 
+ORIGINAL = bytes([2, 41, 7, 7, 42, 2, 9])
+
+
+def seed(root: Path) -> None:
+    options = raft.SeedOptions(
+        workspace=root / "restore",
+        owner="alice",
+        generation=5,
+        decision=(root / "ticket").read_bytes(),
+        group="fees-east",
+        local="a",
+        snapshot_format="receipts/1",
+        workspace_bytes=256 << 20,
+        reserve_bytes=1 << 20,
+    )
+    cut = raft.restore_seed(
+        options,
+        raft.SeedMode.CREATE,
+        lambda _, data: (
+            data == ORIGINAL and Book.decode(data).charge(42, 2) == 9
+        ),
+    )
+    old, new = cut.source, cut.target
+    print(
+        old.group,
+        old.position.term,
+        old.position.index,
+        new.group,
+        new.position.term,
+        new.position.index,
+    )
+
+
+def learn(local: str, disk: str, keys: str, running: str) -> None:
+    saved: list[Book] = []
+
+    def prepare(image: raft.Entry) -> Callable[[], None]:
+        assert not saved and image.position.index == 1
+        candidate = Book.decode(image.data)
+        return lambda: saved.append(candidate)
+
+    def unexpected(_: raft.Entry) -> None:
+        raise AssertionError("Clients are still closed")
+
+    with raft.Peer(
+        "fees-east",
+        local,
+        disk,
+        join_as_learner=True,
+        apply=unexpected,
+        prepare_restore=prepare,
+        snapshot_format="receipts/1",
+    ) as voter:
+        voter.connect(keys, timeout_ms=9000)
+        while voter.status.applied < 6:
+            voter.step()
+        (book,) = saved
+        assert book.encode() == ORIGINAL
+        print("Ready", book.charge(42, 2), flush=True)
+        while Path(running).exists():
+            voter.step(50)
+
+
 def write(root: Path) -> None:
     now = 0
     book = Book()
@@ -93,7 +156,11 @@ def write(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "write":
+    if sys.argv[1] == "seed":
+        seed(Path(sys.argv[2]))
+    elif sys.argv[1] == "learn":
+        learn(*sys.argv[2:])
+    elif sys.argv[1] == "write":
         write(Path(sys.argv[2]))
     else:
         assert sys.argv[1] == "read"

@@ -154,6 +154,60 @@ def check_transfer(root: Path, term: int) -> None:
         assert segment.read_bytes() == suffix, local
 
 
+def recovery_store(
+    root: Path, local: str, term: int, index: int, roster: str, book: bytes
+) -> Path:
+    """Read the seed and both learners without using any binding."""
+    disk = root / ("restore/seed" if local == "a" else f"log-{local}")
+    store = disk / "quorumkit"
+    initial = struct.pack(">I", 1) + sized(b"a") if local == "a" else bytes(4)
+    identity = sized(b"fees-east") + sized(local.encode()) + initial
+    assert (store / "identity.v1").read_bytes() == sized(identity)
+
+    body = b"QKRI\x01" + sized(b"fees-east") + sized(b"receipts/1")
+    body += struct.pack(">QQI", term, index, len(roster))
+    body += b"".join(sized(name.encode()) for name in roster)
+    body += bytes(4) + sized(book)
+    assert (store / "image").read_bytes() == sized(
+        body + struct.pack(">I", zlib.crc32(body))
+    )
+    # All positions in the drill fit in a one-byte protobuf varint.
+    assert index + 1 < 128
+    assert (store / "log/log_meta").read_bytes() == sized(bytes([8, index + 1]))
+    return store
+
+
+def check_import(root: Path, *, joined: bool = False) -> None:
+    """Only A has a bootstrap voter. Both learners get A's exact image."""
+    original = bytes([2, 41, 7, 7, 42, 2, 9])
+    term = 3 if joined else 2
+    for local in "abc" if joined else "a":
+        store = recovery_store(root, local, 2, 1, "a", original)
+        vote = b"a" if local == "a" else b"0.0.0.0:0:0"
+        hard = bytes([8, term, 18, len(vote)]) + vote
+        assert (store / "raft_meta/raft_meta").read_bytes() == sized(hard)
+        segments = list((store / "log").glob("log_inprogress_*"))
+        if not joined:
+            assert not segments
+            continue
+
+        # The first opening after restore commits at 2. Neither install
+        # adds a vote. Each learner needs its own joint and final entry.
+        suffix = record(3, 1, b"")
+        suffix += configuration(3, "ab", "a") + configuration(3, "ab")
+        suffix += configuration(3, "abc", "ab") + configuration(3, "abc")
+        (segment,) = segments
+        assert segment.name == "log_inprogress_00000000000000000002"
+        assert segment.read_bytes() == suffix
+
+
+def check_recovered(root: Path, term: int, index: int, book: bytes) -> None:
+    """All three snapshots include the retry, with the total still 10."""
+    for local in "abc":
+        store = recovery_store(root, local, term, index, "abc", book)
+        assert not list((store / "log").glob("log_inprogress_*"))
+
+
 def check_removals(saved: dict[str, int]) -> None:
     # During removal the joint entry needs both majorities. The final
     # entry needs a majority of the new voters alone (Raft §6).

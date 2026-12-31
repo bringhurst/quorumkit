@@ -8,6 +8,36 @@
 
 namespace {
 
+// Count only the recovery worker's reads. Publication has already done
+// its own read-back. Both learners start after the site disappears.
+class RecoveryReads final : public quorumkit::backup::Destination {
+ public:
+  explicit RecoveryReads(Destination& site) : site_(site) {}
+
+  quorumkit::backup::Creation Create(const quorumkit::backup::Key&, uint64_t, const quorumkit::backup::SourceRead&,
+                                     quorumkit::backup::Deadline) override {
+    throw std::logic_error("Recovery reader attempted a write");
+  }
+
+  void Open(const quorumkit::backup::Key& key, uint64_t size, const quorumkit::backup::Sink& write,
+            quorumkit::backup::Deadline deadline) override {
+    assert(key.instance == "district-2026" && key.job == "morning");
+    if (key.part) {
+      assert(*key.part == 0 && manifests == 1);
+      ++parts;
+    } else {
+      ++manifests;
+    }
+    site_.Open(key, size, write, deadline);
+  }
+
+  int manifests = 0;
+  int parts = 0;
+
+ private:
+  Destination& site_;
+};
+
 void Prepare(const std::filesystem::path& root) {
   using namespace drill;
   const auto approval = Approve(root);
@@ -19,8 +49,10 @@ void Prepare(const std::filesystem::path& root) {
   out.close();
 
   auto site = backup::Directory(root / "site");
+  RecoveryReads reads(*site);
   auto worker = recovery::Claim::Create(path, approval, kBudget);
-  worker.Download(kKey, *site, kBudget, Wait(), CheckSource);
+  worker.Download(kKey, reads, kBudget, Wait(), CheckSource);
+  assert(reads.manifests == 1 && reads.parts == 1);
   fs::remove_all(root / "site");
   fs::remove_all(root / "receipts");
 }

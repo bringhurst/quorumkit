@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import backup_pairs
 import pytest
+import recovery
 from records import (
     check_removals,
     check_snapshot,
@@ -177,6 +179,20 @@ async def transfer(root: Path, writer: list[str], reader: list[str]) -> None:
         assert await reports(voters) == dict.fromkeys(
             swapped, "SteveShirleyGus"
         )
+
+
+def recover(sdk: Path, root: Path, worker: str, host: str) -> None:
+    """Rotate each installed host through the seed and both learner roles."""
+    commands = backup_pairs.hosts(sdk)
+    hosts = list(commands)
+    start = hosts.index(host)
+    roles = {
+        peer: hosts[(start + i) % len(hosts)] for i, peer in enumerate("abc")
+    }
+    print("Recovery:", *roles.values(), flush=True)
+    recovery.exercise(
+        root, worker, {p: commands[name] for p, name in roles.items()}
+    )
 
 
 async def rotations(sdk: Path) -> None:

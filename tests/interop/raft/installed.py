@@ -87,6 +87,15 @@ def test_transfer(tmp_path: Path, writer: str, reader: str) -> None:
         )
 
 
+@pytest.mark.parametrize("host", HOSTS)
+def test_recovery(tmp_path: Path, host: str) -> None:
+    worker = os.environ.get("QUORUMKIT_SEED_FIXTURE")
+    if worker is None:
+        pytest.skip("Build the recovery worker with -Pbackup=true")
+    sdk = Path(os.environ["QUORUMKIT_NATIVE"]).parent.parent
+    grow.recover(sdk, tmp_path, worker, host)
+
+
 def test_membership() -> None:
     sdk = Path(os.environ["QUORUMKIT_NATIVE"]).parent.parent
     asyncio.run(grow.rotations(sdk))
