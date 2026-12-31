@@ -4,9 +4,11 @@
 
 mod backup;
 mod membership;
+mod seed;
 mod write;
 
 pub use backup::{Backup, BackupError, BackupOptions};
+pub use seed::{SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, restore_seed};
 
 use super::{CommitPosition, Entry, LogPosition, PeerError, QuorumRead, Request, Ticket};
 use crate::bytes::Bytes;

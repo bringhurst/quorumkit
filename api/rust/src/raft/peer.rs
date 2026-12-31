@@ -4,7 +4,10 @@
 
 mod native;
 
-pub use native::{Backup, BackupError, BackupOptions};
+pub use native::{
+    Backup, BackupError, BackupOptions, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
+    restore_seed,
+};
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
 use std::time::{Duration, Instant};
