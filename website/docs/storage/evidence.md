@@ -22,8 +22,8 @@ progress or recover a missing event.
 | One initial value, ordered calls and a proposed register order | [input, check_iff, linearizable][register] and [ABD's construction][abd] | [12 C++ fixtures](../abd/history.md). Try all eight orders of the two reads with or without Alice. Dropping her write loses Steve. | C++ emits invocation positions. Lean checks each order. Record all sessions and justify refusals. The search has no general completeness proof. |
 | Committed lists start at the same origin | [difference_iff, check_iff][lists] | [Three readers][readers]. A different value at offset 1 fails. A shorter matching list passes. | [Installed checker and five SDKs](readings.md). Restore each reader's own prefix. Use a separate barrier for freshness. |
 | Correct learners announce one proposed value | [check_iff][decision] | [One drawing][readers]. Repeat a learner, change the winner or invent a proposal. Replay Paxos and BPCon announcements. | Lean fixtures. The host identifies correct learners and the proposal set for this instance. |
-| Every active disk saved the charge at issue | [issued_receipt][issued] and [issue_iff][receipts] | [Three disks, seven records](seal.md). Move C's last ACK past issue, then mark a gap. | All three issued receipts. Record the active generation and authenticated ACKs at the writer. |
-| The original charge survives sealing and retry | [covered_receipt][issued], [seal_iff, read_iff, conflict_iff][receipts] | Cut the seal, change one byte or move request 42 to another offset. Two copies of the reply pass. | Both caller reads and the operator seal. Keep stable request IDs and save the result with the charge. |
+| Every active disk saved the charge before commit | [all_copies_saved][issued] and [issue_iff][receipts] | [Three disks, seven records](seal.md). Move C's last ACK past commit, then mark a gap. | Record the active generation and authenticated ACKs at the writer. |
+| The original charge survives sealing and retry | [read_committed_record][issued], [seal_iff, read_iff, conflict_iff][receipts] | Cut the seal, change one byte or move request 42 to another offset. Two copies of the reply pass. | Both caller reads and the operator seal. Keep stable request IDs and save the result with the charge. |
 | A handoff preserves the path for each key | [inherit_split, inherit_merge, survives][lineage] and [path_iff, position_iff][receipts] | [Two children and a merge](transfer.md). Joining both lists end to end changes Bob's path. | All eight affected keys in operations 51 and 52. Verify each link against the committed image. |
 | Every admission has the only live grant | [ownership][routes], [transfer][transfer] and [check_iff][ownership] | [Quiet handoff](routes.md). Open two gates before the next call or move one admission past retirement. | Replay every change in both moves. The host must save each stop and record the moves even during idle periods. |
 
@@ -74,8 +74,8 @@ records separate from service telemetry.
 [lists]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/ReplicatedLog.lean
 [readers]: https://github.com/bringhurst/quorumkit/blob/master/tests/lean/HistoryTests/Readers.lean
 [decision]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/Consensus.lean
-[issued]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/Receipts.lean
-[receipts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AppendReceipts.lean
+[issued]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/SegmentedLog/History/AppendResults.lean
+[receipts]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/HistoryChecks/Proofs/AppendResults.lean
 [lineage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Lineage.lean
 [routes]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Routing.lean
 [transfer]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Sharding/History/Transfer.lean

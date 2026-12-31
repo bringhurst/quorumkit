@@ -1,5 +1,5 @@
-import QuorumKit.HistoryChecks.AppendReceipts
-import QuorumKit.Specification.AppendReceipts
+import QuorumKit.HistoryChecks.AppendResults
+import QuorumKit.Specification.AppendResults
 
 /-!
 # What can we conclude from each observation?
@@ -8,8 +8,8 @@ A complete tape lets us ask which copy fell short. An answer about
 the length needs no read. Checking the bytes needs a covering read.
 -/
 
-namespace QuorumKit.HistoryChecks.AppendReceipts
-open Specification.AppendReceipts
+namespace QuorumKit.HistoryChecks.AppendResults
+open Specification.AppendResults
 
 theorem issue_iff (issue : Issue) (valid : issue.valid) (complete : issue.gap = false) :
     checkIssue issue = .pass ↔ Issued issue.offset issue.copies issue.durable := by
@@ -32,8 +32,8 @@ theorem read_iff {Value : Type} [DecidableEq Value] (offset : Nat) (expected : V
   cases records[offset]? <;> simp
 
 theorem conflict_iff {Position Value : Type} [DecidableEq Position] [DecidableEq Value]
-    (charges : List (Charge Position Value)) :
-    conflict charges = none ↔ ∀ first ∈ charges, ∀ second ∈ charges,
+    (records : List (RecordedAppend Position Value)) :
+    conflict records = none ↔ ∀ first ∈ records, ∀ second ∈ records,
       Consistent first.request second.request first.position second.position first.value second.value := by
   simp only [conflict, List.findSome?_eq_none_iff]
   apply forall_congr'
@@ -58,4 +58,4 @@ theorem position_iff (path : List (Nat × Nat)) (log offset : Nat) :
   · rintro ⟨length, member, covered⟩
     exact ⟨log, length, member, rfl, covered⟩
 
-end QuorumKit.HistoryChecks.AppendReceipts
+end QuorumKit.HistoryChecks.AppendResults

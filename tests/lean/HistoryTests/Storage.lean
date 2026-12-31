@@ -3,31 +3,31 @@ import QuorumKit.Specification.Storage
 /-!
 # Did the retry charge Bob twice?
 
-One charge at position (4, 7) can explain two replies. Try issuing the
-receipt a second time. Also try giving key 14 to both groups at once.
+One charge at position (4, 7) can explain two replies. Try saving two
+results for the same request or giving key 14 to both groups at once.
 -/
 
 namespace HistoryTests.Storage
 open QuorumKit.Specification
 
-private def ticket : Receipt := ⟨2, ⟨4, 7⟩⟩
+private def result : AppendResult := ⟨2, ⟨4, 7⟩⟩
 private def request (number : Nat) := if number = 2 then some (14, "Steve") else none
 
 private def read (position : Position) :=
-  if position = ticket.position then some (2, 14, "Steve") else none
+  if position = result.position then some (2, 14, "Steve") else none
 
-private theorem lost : ReceiptBook request read [ticket] [] := by
+private theorem lost : SavedResults request read [result] [] := by
   refine ⟨by decide, ?_, by simp⟩
-  intro receipt issued
+  intro entry issued
   have := List.mem_singleton.mp issued
-  subst receipt
+  subst entry
 
   exact ⟨(14, "Steve"), rfl, rfl⟩
 
-example : ReceiptBook request read [ticket] [ticket, ticket] :=
+example : SavedResults request read [result] [result, result] :=
   (lost.retry List.mem_cons_self).retry List.mem_cons_self
 
-example : ¬ ReceiptBook request read [ticket, ticket] [] := by
+example : ¬ SavedResults request read [result, result] [] := by
   intro twice
   exact absurd twice.once (by decide)
 

@@ -1,9 +1,9 @@
 import QuorumKit.Sharding.History.Arc
 import QuorumKit.Sharding.Lineage
-import QuorumKit.Specification.AppendReceipts
+import QuorumKit.Specification.AppendResults
 
 /-!
-# Does a receipt still work after the merge?
+# Can a reader find the original position after the merge?
 
 Look up one key at a time. A split copies the same link into both
 children. A merge adds a branch. At that branch exactly one of the two
@@ -11,7 +11,7 @@ old ranges can contain our key. Follow its entire history.
 -/
 
 namespace QuorumKit.Sharding.Range
-open Specification.AppendReceipts
+open Specification.AppendResults
 
 variable {size : Nat} {source west east merged : Range size} {operation first second name : Nat}
 

@@ -1,5 +1,5 @@
 import QuorumKit.Sharding.History.Lineage
-import QuorumKit.HistoryChecks.Proofs.AppendReceipts
+import QuorumKit.HistoryChecks.Proofs.AppendResults
 import QuorumKit.SegmentedLog.Requests
 
 /-!
@@ -12,7 +12,7 @@ The closed logs still have three distinct names.
 
 namespace HistoryTests.Lineage
 open QuorumKit.Sharding
-open QuorumKit.HistoryChecks.AppendReceipts
+open QuorumKit.HistoryChecks.AppendResults
 open QuorumKit.SegmentedLog
 
 private def parent : Range 16 := { keys := ⟨12, 4⟩, tip := (7, 2) }
