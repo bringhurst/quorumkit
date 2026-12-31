@@ -201,7 +201,9 @@ std::error_code ParseSnapshotUri(std::string_view uri, RemoteSnapshotReader& rea
 StagedSnapshot::StagedSnapshot(std::filesystem::path directory) : directory_(std::move(directory)) {}
 
 StagedSnapshot::~StagedSnapshot() {
-  if (!Published()) {
+  // An I/O error can leave either name. Leave cleanup to the next
+  // owner after it has locked and synced the snapshot directory.
+  if (Publication() == SnapshotPublication::kUnchanged) {
     std::error_code ignored;
     std::filesystem::remove_all(directory_, ignored);
   }
@@ -491,13 +493,21 @@ std::error_code StagedSnapshot::Publish() {
   const auto index = std::to_string(manifest_.index);
   const auto name = "snapshot_" + std::string(20 - index.size(), '0') + index;
   auto published_path = storage / name;
-  if (renameat(parent.Get(), directory_.filename().c_str(), parent.Get(), name.c_str()) < 0) {
-    return detail::SysError();
+  const auto source = directory_.filename();
+  if (renameat(parent.Get(), source.c_str(), parent.Get(), name.c_str()) < 0) {
+    // POSIX leaves the destination unspecified on EIO. Do not let a
+    // second Publish retry a stage that may already have moved.
+    const auto error = detail::SysError();
+    if (error == std::errc::io_error) state_ = State::kUncertain;
+    return error;
   }
 
+  state_ = State::kUncertain;
   directory_ = std::move(published_path);
+  if (auto error = detail::SyncDirectory(parent.Get())) return error;
+
   state_ = State::kPublished;
-  return detail::SyncDirectory(parent.Get());
+  return {};
 }
 
 }  // namespace quorumkit::braft

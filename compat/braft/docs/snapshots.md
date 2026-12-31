@@ -42,6 +42,19 @@ Bob's fee. The disk fills while A writes the private copy. The owner
 sees `kFailed`. Free some space and the next interval can save the fee
 at index 2. A manual request at the same index reports `kSkipped`.
 
+## Which directory survived the rename?
+
+A saves Bob's fee at index 2. The filesystem reports `EIO` while
+renaming the stage. The complete image may already have the name
+`snapshot_00000000000000000002`. Stop the voter. Keep both directories
+and the log until recovery checks the names and syncs the parent.
+
+`StagedSnapshot::Publication()` returns `kUncertain` on this error or
+a failed parent sync. A failure before the rename leaves `kUnchanged`.
+Only `kPublished` confirms the new name. On reopen A can load the fee
+from the published image. If the rename never happened, A needs to learn
+the committed position and replay the fee from the log.
+
 ## How many files can I send?
 
 Each empty file needs an inode and a request. A transfer can list up to

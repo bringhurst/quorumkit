@@ -706,6 +706,75 @@ void FailPayloadClose() {
   std::filesystem::remove_all(root);
 }
 
+// The same EIO can leave the complete snapshot under either name.
+// Only a fresh owner can decide whether to load it or replay the fee.
+void UncertainSnapshotRename(bool moved) {
+  const auto root = TempDirectory();
+  const auto snapshots = root / "snapshot";
+  for (const auto& path : {root / "raft_meta", root / "log", snapshots}) {
+    std::filesystem::create_directory(path);
+  }
+  assert(!compat::SaveHardState(root / "raft_meta", {.term = 1, .voted_for = {}}));
+
+  const std::string peer = "127.0.0.1:5000:0";
+  const compat::FollowerOptions options{.data_directory = root,
+                                        .group_id = "fees",
+                                        .local_peer = peer,
+                                        .snapshot_voters = {.peers = {peer}, .old_peers = {}}};
+  const compat::DriverOptions timing{.election_timeout_ms = 40, .election_jitter_ms = 0, .heartbeat_ms = 10};
+  int total = 0;
+  const auto apply = [&](uint64_t index, const compat::StoredLogRecord& record) {
+    if (record.type != compat::EntryType::kData) return std::error_code{};
+    assert(index == 2 && record.payload == "7");
+    total += 7;
+    return std::error_code{};
+  };
+  std::filesystem::path stage;
+  const auto save = [&](const auto& directory, auto& files) {
+    stage = directory;
+    std::ofstream(directory / "fees") << total;
+    files.push_back({.name = "fees", .user_meta = {}, .source = {}, .checksum = {}});
+    return std::error_code{};
+  };
+
+  std::error_code ec;
+  auto driver = compat::Driver::Open(options, timing, 0, apply, ec);
+  assert(driver && !ec && !driver->Tick(40));
+  quorumkit::raft::LogPosition fee;
+  assert(!driver->Submit(41, 2, "7", fee) && fee.index == 2 && total == 7);
+  assert(setenv("QUORUMKIT_RENAME_IO_ERROR", snapshots.c_str(), 1) == 0);
+  if (moved) assert(setenv("QUORUMKIT_ERROR_AFTER_RENAME", "1", 1) == 0);
+  assert(driver->SaveSnapshot(42, save) == std::errc::io_error);
+  assert(unsetenv("QUORUMKIT_RENAME_IO_ERROR") == 0);
+  assert(unsetenv("QUORUMKIT_ERROR_AFTER_RENAME") == 0);
+  assert(std::filesystem::exists(snapshots / "snapshot_00000000000000000002") == moved);
+  assert(std::filesystem::exists(stage / "fees") == !moved);
+  assert(driver->Tick(43));
+  driver.reset();
+
+  // No failed publication can authorize a cut. A new election commits
+  // the surviving log in the run that has no published image.
+  auto log = compat::SegmentLog::Open(root / "log", options.log_options, ec);
+  assert(log && !ec && log->FirstIndex() == 1 && log->LastIndex() == 2);
+  log.reset();
+  unsigned restores = 0;
+  const compat::Driver::StartupCallbacks startup{.prepare = {}, .load = [&](const auto& path, const auto& image) {
+                                                   assert(image.index == 2 && image.term == 2 && total == 0);
+                                                   assert(std::ifstream(path / "fees") >> total);
+                                                   ++restores;
+                                                   return std::error_code{};
+                                                 }};
+  for (const int now : {100, 200}) {
+    total = 0;
+    driver = compat::Driver::Open(options, timing, now, apply, ec, &startup);
+    assert(driver && !ec && total == (moved ? 7 : 0));
+    assert(!driver->Tick(now + 40) && total == 7);
+    driver.reset();
+  }
+  assert(restores == (moved ? 2u : 0u));
+  std::filesystem::remove_all(root);
+}
+
 void SyncSnapshotBeforeRecovery() {
   const auto directory = TempDirectory();
   const auto metadata = directory / "raft_meta";
@@ -720,11 +789,14 @@ void SyncSnapshotBeforeRecovery() {
   std::error_code ec;
   auto checkpoint = compat::StagedSnapshot::BeginLocal(snapshots, ec);
   assert(checkpoint && !ec);
-  assert(checkpoint->Publish() == std::errc::operation_not_permitted && !checkpoint->Published());
+  assert(checkpoint->Publish() == std::errc::operation_not_permitted);
+  assert(checkpoint->Publication() == compat::SnapshotPublication::kUnchanged);
   assert(!checkpoint->SealLocal({.index = 1, .term = 1, .peers = {peer}, .old_peers = {}, .files = {}}));
 
   assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", snapshots.c_str(), 1) == 0);
-  assert(checkpoint->Publish() == std::errc::io_error && checkpoint->Published());
+  assert(checkpoint->Publish() == std::errc::io_error);
+  assert(checkpoint->Publication() == compat::SnapshotPublication::kUncertain);
+  assert(checkpoint->Publish() == std::errc::operation_not_permitted);
   checkpoint.reset();
 
   const compat::FollowerOptions options{.data_directory = directory,
@@ -829,7 +901,7 @@ void RecoverAfterInterruptedSnapshotCut(std::size_t old_length) {
   // The image is durable. Removing the last old segment fails after unlink.
   assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", log_path.c_str(), 1) == 0);
   assert(driver->CompleteSnapshotInstall(2, task->id, stage.get(), load, response) == std::errc::io_error);
-  assert(stage->Published() && response.body.empty() && applied.empty());
+  assert(stage->Publication() == compat::SnapshotPublication::kPublished && response.body.empty() && applied.empty());
   assert(driver->Tick(3));
   stage.reset();
   driver.reset();
@@ -946,6 +1018,8 @@ int main(int argc, char** argv) {
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
   FailPayloadClose();
+  UncertainSnapshotRename(true);
+  UncertainSnapshotRename(false);
   SyncSnapshotBeforeRecovery();
   RecoverAfterInterruptedSnapshotCut(2);
   RecoverAfterInterruptedSnapshotCut(3);

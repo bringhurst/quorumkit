@@ -36,6 +36,10 @@ struct SnapshotDownloadOptions {
   bool reuse_local_files = false;
 };
 
+// Only kPublished proves that the new name survived a directory sync.
+// On kUncertain stop and reopen the store before choosing either image.
+enum class SnapshotPublication { kUnchanged, kUncertain, kPublished };
+
 // Own a private directory until publication. Downloads can run on a worker.
 // Fetch sends one get_file call and waits for its reply. The caller
 // authenticates the peer and owns RPC timeouts.
@@ -56,7 +60,7 @@ class StagedSnapshot final {
                                                                     SnapshotManifest metadata, const Capture& capture,
                                                                     std::error_code& ec);
 
-  // Open a private directory for a writer that supplies its manifest later.
+  // Open a private directory for a writer that adds its manifest later.
   // Close all payload files before sealing. Discard the stage on error.
   [[nodiscard]] static std::unique_ptr<StagedSnapshot> BeginLocal(const std::filesystem::path& storage,
                                                                   std::error_code& ec);
@@ -80,16 +84,21 @@ class StagedSnapshot final {
 
   [[nodiscard]] const std::filesystem::path& Directory() const { return directory_; }
   [[nodiscard]] const SnapshotManifest& Manifest() const { return manifest_; }
-  [[nodiscard]] bool Published() const { return state_ == State::kPublished; }
+  [[nodiscard]] SnapshotPublication Publication() const {
+    if (state_ == State::kUncertain) return SnapshotPublication::kUncertain;
+    if (state_ == State::kPublished) return SnapshotPublication::kPublished;
+    return SnapshotPublication::kUnchanged;
+  }
 
   // Call on the replica's thread after checking that the install is still
   // current. Only one owner may publish snapshots in a storage directory.
-  // If syncing the parent fails after the rename, stop and recover from disk.
+  // After a rename I/O error or a failed parent sync, Directory() cannot
+  // identify a durable snapshot. Recover from disk before any reuse.
   [[nodiscard]] std::error_code Publish();
 
  private:
   friend class detail::SnapshotCursor;
-  enum class State { kWriting, kFailed, kReady, kPublished };
+  enum class State { kWriting, kFailed, kReady, kUncertain, kPublished };
 
   explicit StagedSnapshot(std::filesystem::path directory);
   static std::unique_ptr<StagedSnapshot> Download(const std::filesystem::path& storage,
