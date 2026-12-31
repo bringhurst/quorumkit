@@ -61,6 +61,12 @@ reply, link the [ABD simulator](../api/c/include/quorumkit/abd/simulation.h)
 with `QuorumKit::AbdSimulation`. Ship each simulator's shared library
 with the client that uses it.
 
+A Raft call can pause with `QUORUMKIT_RAFT_SIM_NEEDS_APPLY`. Use
+`quorumkit_raft_sim_pending` to read one command or snapshot event.
+Finish that callback before passing its ticket to `quorumkit_raft_sim_finish`.
+Repeat while the call needs application work. The original deadline still
+applies. Close the group if a callback fails.
+
 Use the same targets from C++20. [Restart a Raft voter](../tests/cpp/raft/simulation.cpp)
 with `quorumkit/raft/simulation.hpp`. [Finish Alice's write](../tests/cpp/abd/simulation.cpp)
 with `quorumkit/abd/simulation.hpp` after the front desk loses power.
