@@ -21,9 +21,25 @@ variable {s next last : State} {image : Image} {cmd : Command} {entries : List C
 /-- The trusted manifest includes both the number of records and their
 byte length. Reuse the frame round trip even when a payload is empty. -/
 theorem restored (saved : capture s = some image) : restore image = some s := by
-  simp [capture, Option.bind_eq_some_iff] at saved
-  obtain ⟨data, packed, rfl⟩ := saved
-  simp [restore, guard, Batch.read_batch packed]
+  simp [capture, guard, Option.bind_eq_some_iff] at saved
+  obtain ⟨checked, data, packed, rfl⟩ := saved
+  simp [restore, guard, Batch.read_batch packed, checked]
+
+/-- The last frame in a full snapshot names offset zero. Reversing the
+saved table puts even expired records back at their absolute positions. -/
+theorem restored_positions (opened : restore image = some s) :
+    s.book.first.valid ∧ s.book.active.valid ∧ s.book.first.lineage = s.book.active.lineage ∧
+    (s.book.first.number = s.book.active.number → s.book.first = s.book.active) ∧
+    (s.book.results.map AppendRecord.request).Nodup ∧
+    ∀ (i : Nat) (item : Record), s.book.results.reverse[i]? = some item → item.position = ⟨s.book.first.lineage, i⟩ := by
+  simp [restore, guard, Option.bind_eq_some_iff] at opened
+  obtain ⟨_, results, _, checked, rfl⟩ := opened
+  simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at checked
+  obtain ⟨⟨⟨first, active⟩, origin, _, _, same, _, _⟩, placed⟩ := checked
+  obtain ⟨unique, positions⟩ := Batch.ordered_positions placed
+  -- Reversing the request list preserves uniqueness.
+  rw [List.map_reverse] at unique
+  exact ⟨first, active, origin, same, (List.reverse_perm _).nodup unique, by simpa using positions⟩
 
 /-- Evidence for each live transition. The host authenticates the source
 of the stop and the two directory decisions. An append has to pass the

@@ -64,6 +64,29 @@ private def cut (n : Nat) := (log.take n).foldlM State.apply initial >>= capture
   guard (loaded.book.live = [c])
   return retry loaded.book.results (some 42) [42, 0, 255]) == some (.committed ⟨7, 1⟩)
 
+-- The byte count and record count still match. Check the request
+-- table in log order, including the two expired records at the end.
+private def refused (last : Record) : Bool := Id.run do
+  let some image := cut 6 | return false
+  let data := Batch.frame c ++ Batch.frame b ++ Batch.frame last
+  let bad := { final with book.results := [c, b, last] }
+  return (restore { image with data }).isNone && (capture bad).isNone
+
+#guard refused { a with request := b.request }
+#guard refused { a with position.offset := 1 }
+#guard refused { a with position.lineage := 8 }
+
+private def wrong (change : Manifest → Manifest) : Bool := Id.run do
+  let some image := cut 6 | return false
+  return (restore { image with manifest := change image.manifest }).isNone
+
+#guard wrong fun m => { m with first.writer := 3 }
+#guard wrong fun m => { m with active.copies := [2, 2, 4] }
+#guard wrong fun m => { m with first.number := 2 }
+#guard wrong fun m => { m with active.generation := 8 }
+#guard wrong fun m => { m with active.lineage := 8 }
+#guard wrong fun m => { m with first.start := 4, active.start := 4 }
+
 -- Write a byte at a time to include every possible short write. A crash
 -- between rename and directory sync may leave either manifest in place.
 private def publish (image : Image) : List Action :=

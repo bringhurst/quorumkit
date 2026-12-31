@@ -121,8 +121,8 @@ theorem Run.published (first : Run initial before cut) (second : Run cut after l
   | durable through =>
     rw [stage] at safe
     have included : through ≤ cut.applied := by
-      simp [capture, Option.bind_eq_some_iff] at saved
-      obtain ⟨_, _, rfl⟩ := saved
+      simp [capture, guard, Option.bind_eq_some_iff] at saved
+      obtain ⟨_, _, _, rfl⟩ := saved
       exact safe
     -- Decode the same manifest on both sides before comparing the logs.
     simpa [reopen, restored saved, skipped _ included] using fromNew

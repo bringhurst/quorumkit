@@ -71,9 +71,22 @@ structure Image where
   data : Bytes
   deriving DecidableEq, Repr
 
+/-- The directory can drop a prefix of segments. It cannot change an
+old request ID or renumber a record. When only one segment remains,
+both ends must name the same assignment, including its copies. -/
+def valid (book : Journal Bytes) : Bool :=
+  let first := book.first
+  let active := book.active
+  first.valid && active.valid &&
+    decide (first.lineage = active.lineage ∧ first.generation = active.generation ∧
+      first.number ≤ active.number ∧ (first.number = active.number → first = active) ∧
+      first.start ≤ active.start ∧ active.start ≤ book.results.length) &&
+    Batch.ordered ⟨first.lineage, 0⟩ book.results.reverse
+
 /-- Include expired results. The retry window covers the life of the log.
 The payload saves newest first, just like the in-memory lookup list. -/
 def capture (s : State) : Option Image := do
+  guard (valid s.book)
   let data ← Batch.pack s.book.results
   let manifest := Manifest.mk s.applied s.book.first s.book.active s.fenced s.book.results.length data.length
   return ⟨manifest, data⟩
@@ -82,7 +95,9 @@ def restore (image : Image) : Option State := do
   let m := image.manifest
   guard (image.data.length = m.size)
   let results ← Batch.scan m.count image.data
-  return ⟨m.applied, ⟨m.first, m.active, results⟩, m.fenced⟩
+  let book := Journal.mk m.first m.active results
+  guard (valid book)
+  return ⟨m.applied, book, m.fenced⟩
 
 /-- Before prefix truncation the old commands may still be present. Skip
 those slots once. Reject any subsequent gap, duplicate or uncommitted tail.
