@@ -546,6 +546,21 @@ extern "C" {
 
 [[gnu::visibility("default")]] void qk_java_raft_transfer_close(OfferPool* pool) noexcept { delete pool; }
 
+// A reporter borrows the pool independently of any voter handle. Copy
+// all five fields from one sample or leave the Java output untouched.
+[[gnu::visibility("default")]] int32_t qk_java_raft_transfer_usage(const OfferPool* pool, uint64_t* out) noexcept {
+  if (!pool || !out) return QUORUMKIT_RAFT_PEER_INVALID;
+  const auto usage = pool->Usage();
+  if (!usage) return QUORUMKIT_RAFT_PEER_EMPTY;
+
+  out[0] = usage->jobs;
+  out[1] = usage->bytes;
+  out[2] = usage->peak_jobs;
+  out[3] = usage->peak_bytes;
+  out[4] = usage->waiting;
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
 [[gnu::visibility("default")]] int32_t qk_java_raft_attach_transfer_pool(quorumkit::java::Handle* voter,
                                                                          const OfferPool* pool,
                                                                          int32_t incoming) noexcept {
