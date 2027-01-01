@@ -73,6 +73,7 @@ from quorumkit._snapshot_policy import (
     SnapshotPolicy,
 )
 from quorumkit._snapshot_pool import (
+    SnapshotGrace,
     SnapshotInterest,
     SnapshotPlace,
     SnapshotPool,
@@ -126,6 +127,7 @@ __all__ = [
     "Simulation",
     "SnapshotAction",
     "SnapshotCheck",
+    "SnapshotGrace",
     "SnapshotInterest",
     "SnapshotPlace",
     "SnapshotPlan",

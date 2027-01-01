@@ -36,6 +36,7 @@ class SnapshotJob final {
     request.deadline = input.Number();
     if (input.Byte()) request.free_bytes = input.Number();
     request.pool_ms = input.Number();
+    if (input.Byte()) request.grace = {input.Number(), input.Number()};
     input.End();
 
     // In addition to the original state and codec scratch, the bridge

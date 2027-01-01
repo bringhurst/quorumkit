@@ -27,6 +27,26 @@ public final class SnapshotPool implements AutoCloseable {
     }
   }
 
+  /// Let a follower finish replaying the suffix before a routine local cut.
+  ///
+  /// @param maxDelay positive time from the first deferral on this base, in whole milliseconds
+  /// @param maxLogBytes stop waiting at this many encoded bytes above the base, including entries
+  ///   waiting to apply
+  public record Grace(Duration maxDelay, long maxLogBytes) {
+    /// Check both limits before scheduling work.
+    public Grace {
+      try {
+        if (maxLogBytes <= 0
+            || maxDelay.toMillis() < 1
+            || !Duration.ofMillis(maxDelay.toMillis()).equals(maxDelay)) {
+          throw new IllegalArgumentException("Use positive log bytes and whole milliseconds");
+        }
+      } catch (ArithmeticException overflow) {
+        throw new IllegalArgumentException("Replay delay does not fit in milliseconds", overflow);
+      }
+    }
+  }
+
   /// One check on the voter thread. Enforce the encoder ceiling in the codec. Include live state,
   /// encoded input, private decode and scratch space in hostBytes. The bridge charges its copies,
   /// native image records and file framing separately.
@@ -39,6 +59,7 @@ public final class SnapshotPool implements AutoCloseable {
   /// @param blockBytes allocation unit for the stage
   /// @param minimum inclusive minimum index in this group, zero to request a new cut
   /// @param freeBytes volume allowance before this pool's reservations, empty if unknown
+  /// @param grace optional replay allowance for entry and byte triggers
   public record Request(
       SnapshotPolicy policy,
       SnapshotPolicy.Check check,
@@ -47,7 +68,8 @@ public final class SnapshotPool implements AutoCloseable {
       long growthBytes,
       long blockBytes,
       long minimum,
-      OptionalLong freeBytes) {
+      OptionalLong freeBytes,
+      Optional<Grace> grace) {
     /// Reject invalid sizes before asking the owner to run the codec.
     public Request {
       if (maxStateBytes < 0
@@ -83,7 +105,7 @@ public final class SnapshotPool implements AutoCloseable {
   ///
   /// @param reason which check stopped the job
   /// @param base current published position on UNCHANGED, empty before the first save
-  /// @param retryAfter time from the check to the next age or rate alarm
+  /// @param retryAfter time from the check to the next alarm
   public record Skipped(Reason reason, Optional<CommitPosition> base, Optional<Duration> retryAfter)
       implements Result {}
 
@@ -118,7 +140,9 @@ public final class SnapshotPool implements AutoCloseable {
     /// The voter has yet to apply through the minimum.
     BEHIND,
     /// The previous private stage ran out of space. Wait for the retry alarm.
-    BACKOFF
+    BACKOFF,
+    /// Check again on a follower reply, log growth or the replay deadline.
+    REPLAY
   }
 
   private final SnapshotSlots slots;

@@ -43,7 +43,15 @@ void main() throws InterruptedException {
   int mib = 1 << 20;
   var request =
       new SnapshotPool.Request(
-          policy, SnapshotPolicy.Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.of(mib));
+          policy,
+          SnapshotPolicy.Check.ROUTINE,
+          8,
+          256,
+          4096,
+          4096,
+          0,
+          OptionalLong.of(mib),
+          Optional.empty());
 
   try (var pool = new SnapshotPool(1, mib, mib, 4096, Optional.empty());
       var group = Simulation.group("fees").voters("a").open(book)) {
@@ -95,7 +103,8 @@ The example gives the pool one job, 1 MiB of memory and 1 MiB of
 staging space. Leave 4,096 bytes for required writes. The request allows
 eight bytes for the total, 256 bytes for application buffers and 4,096
 bytes of growth. Round the stage to 4,096-byte blocks. Zero asks for the
-current applied index. The last field gives the volume 1 MiB free.
+current applied index. The volume has 1 MiB free. The last field leaves
+follower replay protection off.
 These are [synthetic readings](../raft/freeze.md#keep-the-slot-with-the-bytes).
 
 For a live voter, measure space outside the owner. Pass the remaining

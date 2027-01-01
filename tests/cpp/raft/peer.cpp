@@ -147,6 +147,9 @@ void FreezeBook(const std::filesystem::path& path) {
     const auto start = [&] { return std::get<Pool::Ticket>(reserve()); };
     const auto wait = skip();
     assert(wait.reason == Pool::Reason::kWait && wait.retry_ms == now + 10);
+    request.grace = {0, 4096};
+    Refuses<std::invalid_argument>([&] { (void)reserve(); });
+    request.grace = {50, 4096};
     request.check = Check::kManual;
     request.free_bytes.reset();
     assert(skip().reason == Pool::Reason::kUnknownSpace);
@@ -652,6 +655,40 @@ void Retire(const std::filesystem::path& path) {
   assert(a.GetStatus().leader_ready);
 }
 
+// B installed the image. Its next request needs the first entry above it.
+void ReplayGrace(const std::filesystem::path& path) {
+  using Pool = quorumkit::raft::SnapshotPool;
+  auto ignore = [](AppliedData) {};
+  auto a = Peer::Create({"registry", "a", path / "a", ignore, Sign(ignore), "sign/1"}, {"a"}, 0);
+  auto now = a.GetStatus().deadline_ms;
+  a.Tick(now);
+  const auto term = a.GetStatus().term;
+  assert(a.Propose(term, "Dave", now).index == 2);
+  a.Snapshot("Dave", now);
+  const auto edit = a.Propose(term, "Steve", now);
+
+  auto b = Peer::JoinAsLearner({"registry", "b", path / "b", ignore, Sign(ignore), "sign/1"}, now);
+  const auto membership = a.CheckMembership(a.ReadMembership(term, now)).value();
+  const auto add = a.AddVoter("b", membership, now);
+  Exchange(a, b, now);
+  now += 100;
+  a.Tick(now);
+  Exchange(a, b, now);
+  assert(b.GetInstallations().activated == 1 && !a.CheckChange(add));
+
+  const Pool pool({1, 1 << 20, 1 << 20, 4096});
+  Pool::Request request{
+      {.max_log_entries = 1}, quorumkit::raft::SnapshotCheck::kRoutine, 8, 256, 4096, 4096, now + 500, 1 << 20};
+  request.grace = {250, 4096};
+  const auto wait = std::get<Pool::Skipped>(pool.Reserve(a, request, now));
+  assert(wait.reason == Pool::Reason::kReplay && wait.retry_ms == now + 250);
+  now += 100;
+  a.Tick(now);
+  Exchange(a, b, now);
+  assert(b.GetDiagnostics().last_update->index == edit.index);
+  assert(std::holds_alternative<Pool::Ticket>(pool.Reserve(a, request, now)));
+}
+
 // Restart B with a fresh application after it installs A's snapshot.
 // Try removing A with and without B's last reply.
 void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
@@ -849,6 +886,7 @@ int main() {
 
   SnapshotSizes(root / "sizes");
   FreezeBook(root / "capture");
+  ReplayGrace(root / "grace");
   One(root / "one");
   Three(root / "three");
   Payments(root / "payments");

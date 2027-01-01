@@ -2,7 +2,7 @@
 //! with the private state. Return to the voter to check the cut and save.
 
 use super::super::{Peer, StateMachine};
-use super::policy::{Policy, action};
+use super::policy::{Policy, action, whole_millis};
 use super::{LogPosition, PeerError, SnapshotAction, SnapshotCheck, SnapshotPolicy, check};
 use crate::bytes::Bytes;
 use std::ffi::{c_int, c_void};
@@ -34,6 +34,16 @@ pub struct SnapshotLimits {
     pub pace: Option<SnapshotRate>,
 }
 
+/// Leave the current suffix available while a follower replays it.
+/// Reaching either positive limit ends the delay.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SnapshotGrace {
+    /// Time from the first deferral above this base, in whole milliseconds.
+    pub max_delay: Duration,
+    /// Total encoded bytes above this base, including entries waiting to apply.
+    pub max_log_bytes: u64,
+}
+
 /// Before freezing the application, declare the most the encoder can use.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SnapshotRequest {
@@ -56,6 +66,8 @@ pub struct SnapshotRequest {
     pub deadline: Instant,
     /// Volume allowance before this pool's reservations. Omit if unknown.
     pub free_bytes: Option<u64>,
+    /// Omit to capture immediately when the count or byte threshold fires.
+    pub grace: Option<SnapshotGrace>,
 }
 
 /// Why did the voter leave the encoder idle?
@@ -91,6 +103,8 @@ pub enum SnapshotSkip {
     Behind,
     /// A private stage ran out of space. Check the volume again at this time.
     Backoff(Instant),
+    /// Retry on new log work, a follower reply or this deadline.
+    Replay(Instant),
 }
 
 /// Only a ticket allows the host to freeze and encode an image.
@@ -158,6 +172,13 @@ impl SnapshotPool {
             .ok_or(PeerError::Invalid)?;
         let ms = voter.millis(now)?;
         let start = voter.start;
+        let grace = match request.grace {
+            Some(limit) => Grace {
+                delay_ms: whole_millis(limit.max_delay)?,
+                bytes: limit.max_log_bytes,
+            },
+            None => Grace::default(),
+        };
         let fields = Request {
             policy: request.policy.try_into()?,
             check: request.check as u8,
@@ -174,6 +195,8 @@ impl SnapshotPool {
                 .as_millis()
                 .try_into()
                 .map_err(|_| PeerError::Invalid)?,
+            has_grace: request.grace.is_some(),
+            grace,
         };
 
         voter.with_handle(|handle| {
@@ -284,6 +307,13 @@ struct Limits {
 }
 
 #[repr(C)]
+#[derive(Default)]
+struct Grace {
+    delay_ms: u64,
+    bytes: u64,
+}
+
+#[repr(C)]
 struct Request {
     policy: Policy,
     check: u8,
@@ -297,6 +327,8 @@ struct Request {
     free: u64,
     has_pool_ms: bool,
     pool_ms: u64,
+    has_grace: bool,
+    grace: Grace,
 }
 
 #[repr(C)]
@@ -355,6 +387,7 @@ impl Admission {
             14 => ClockLimit,
             15 => Behind,
             16 => Backoff(deadline(voter)?),
+            17 => Replay(deadline(voter)?),
             _ => return Err(PeerError::Stopped),
         };
         Ok(SnapshotAdmission::Skipped(reason))

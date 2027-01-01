@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -181,6 +182,67 @@ class SnapshotDelayTest {
         b.engine.driver.close();
         clock.shutdown();
       }
+    }
+  }
+
+  @Test
+  void leaveTheSuffixForTheLearner(@TempDir Path data) throws InterruptedException {
+    var clock = new Timeline();
+    var link = new Link(action -> clock.schedule(clock.now() + 350, action));
+    var group = Raft.group("fees").transport(link);
+    var source = group.localPeer("a").directory(data.resolve("a")).bootstrap("a");
+    var a = Engine.open(source, link.book(), clock, 42, Optional.empty());
+    var b =
+        Engine.open(group.localPeer("b").joinAsLearner(), link.book(), clock, 42, Optional.empty());
+    try (var pool = new SnapshotPool(1, 16 << 20, 4 << 20, 4096, Optional.empty());
+        a;
+        b) {
+      var leader = a.awaitLeadership(WAIT);
+      var cut = leader.submitWithPosition(7L).position();
+      a.saveSnapshot();
+      var fee = leader.submitWithPosition(2L).position();
+
+      // The caller stops waiting before B sees the packet. A still owns the install.
+      assertThrows(
+          OutcomeUnknownException.class, () -> leader.addVoter("b", Duration.ofMillis(150)));
+      assertEquals(1, link.offers.get());
+      var policy =
+          new SnapshotPolicy(OptionalLong.of(1), OptionalLong.empty(), Optional.empty(), 1);
+      var limits = new SnapshotPool.Grace(Duration.ofMillis(800), 4096);
+      var request =
+          new SnapshotPool.Request(
+              policy,
+              SnapshotPolicy.Check.ROUTINE,
+              IMAGE_BYTES,
+              2L * IMAGE_BYTES,
+              4096,
+              4096,
+              0,
+              OptionalLong.of(8 << 20),
+              Optional.of(limits));
+      long started = clock.now();
+      a.scheduleSnapshots(pool, request, Duration.ofSeconds(2));
+      clock.runUntil(started + 1, () -> false);
+      var schedule = a.snapshotSchedule();
+      var deferred = assertInstanceOf(SnapshotPool.Skipped.class, schedule.last().orElseThrow());
+      assertEquals(SnapshotPool.Reason.REPLAY, deferred.reason());
+      assertEquals(started + 800, schedule.nextMillis().orElseThrow());
+      assertEquals(cut.index(), a.status().snapshotIndex());
+
+      // B learns the fee from the suffix. Its reply releases A's writer
+      // before the original alarm. A never has to send the new image.
+      clock.runUntil(started + 799, () -> a.status().snapshotIndex() >= fee.index());
+      assertTrue(a.status().snapshotIndex() >= fee.index());
+      a.stopSnapshots();
+      assertEquals(9L, b.readAtLeast(fee, WAIT));
+      assertEquals(1, b.installations().activated());
+      assertEquals(cut.index(), b.status().snapshotIndex());
+      assertEquals(1, link.offers.get());
+    } finally {
+      // A closes its file driver. B leaves the simulated disk open for
+      // a restart. The shared clock outlives both voters.
+      b.engine.driver.close();
+      clock.shutdown();
     }
   }
 

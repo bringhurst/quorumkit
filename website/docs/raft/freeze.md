@@ -81,7 +81,7 @@ space use separately.
 | --- | --- | --- |
 | C, `<quorumkit/raft/capture.h>` | `quorumkit_raft_peer_reserve_capture` | `quorumkit_raft_peer_publish_capture`, drain effects, then free the buffers and call `quorumkit_raft_capture_ticket_close` |
 | C++, `<quorumkit/raft/capture.hpp>` | `SnapshotPool::Reserve` | `Ticket::Publish`, then drop the ticket after the buffers |
-| Java | `replica.saveSnapshot(pool, request, timeout)` | The owner encodes, checks the bytes with the reader and returns `Saved` or `Skipped`. |
+| Java | `replica.saveSnapshot(pool, request, timeout)` | The owner returns `Saved`, `Skipped` or `Retry` after a full private stage. |
 | Python | `with pool.reserve(peer, request) as job` | `job.publish(state)` inside the block |
 | Rust | `pool.reserve(&mut peer, now, request)?` | `job.publish(&mut peer, now, &state)?`, then drop the buffers and ticket |
 
@@ -97,6 +97,49 @@ written the stage, so only elapsed time restores rate credit. In C, set
 `has_pool_ms` and `pool_ms` when each voter counts time from its own
 open. A pacing alarm uses the pool clock. An age alarm uses the voter
 clock. The host arranges the next check.
+
+## Can B finish before A cuts again?
+
+A saves 7 at index 2 and applies another fee of 2 at index 3. B starts
+copying the image at 2. If A cuts again at 3, B may have to fetch
+another image. A can give B time to finish the first copy and ask for
+entry 3.
+
+Set `grace` on the capture request to allow a delay. The default is off.
+The [owner][suffix] starts one clock at the first deferral on this base.
+All peers share that deadline. A lost reply, a second offer and a fresh
+space reading cannot extend it. Only a routine entry or byte trigger can
+wait. A manual save, storage pressure and a due age alarm bypass the delay.
+
+| Host | Allow 50 ms and up to 4,096 log bytes | Reason to recheck |
+| --- | --- | --- |
+| C | `has_grace = true` and `grace = (quorumkit_raft_snapshot_grace){50, 4096}` | `QUORUMKIT_RAFT_CAPTURE_REPLAY` |
+| C++ | `SnapshotPool::Grace{50, 4096}` | `SnapshotPool::Reason::kReplay` |
+| Java | `Optional.of(new SnapshotPool.Grace(Duration.ofMillis(50), 4096))` | `SnapshotPool.Reason.REPLAY` |
+| Python | `raft.SnapshotGrace(50, 4096)` | `raft.SnapshotSkip.REPLAY` |
+| Rust | `Some(SnapshotGrace { max_delay: Duration::from_millis(50), max_log_bytes: 4096 })` | `SnapshotSkip::Replay` |
+
+Recheck on new log work, on a follower reply and at the alarm on the
+voter clock. The [Java schedule](../java/snapshot-age.md) handles those
+checks. The [rule][grace] counts all visible log bytes above the image,
+including entries waiting for commit. A missing measurement leaves the
+writer free to proceed. Reaching either limit ends the wait. The writer
+still needs the usual memory, space and rate credit.
+
+In [the file run][wait], a one-byte command costs 25 log bytes. Keep C
+offline and set the allowance to 50 bytes. A and B commit one command.
+A saves another and waits for B's acknowledgment. The second command
+uses the rest of the allowance. A can now cut through the first command.
+The second stays in the log.
+
+The [proof][grace-proof] checks both limits and the earlier age alarm.
+A slow link can still fall behind. No delay changes a vote, a learner
+deadline or the records a follower can fetch below a published cut.
+
+[suffix]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/peer/capture_lease.cpp
+[grace]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Capture/Grace.lean
+[grace-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/Grace.lean
+[wait]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/endpoint.cpp
 
 ## What if the stage fills the disk?
 

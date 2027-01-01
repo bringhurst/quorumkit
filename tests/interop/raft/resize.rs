@@ -81,6 +81,7 @@ fn capture<const PADDED: bool>(
         minimum: index,
         deadline: now + Duration::from_secs(9),
         free_bytes: Some(16 << 20),
+        grace: None,
     };
     assert!(matches!(
         pool.reserve(peer, now, request)?,

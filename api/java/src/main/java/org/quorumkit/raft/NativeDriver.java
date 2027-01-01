@@ -153,6 +153,11 @@ final class NativeDriver implements AutoCloseable {
     request.write(options.freeBytes().isPresent() ? 1 : 0);
     options.freeBytes().ifPresent(request::number);
     request.number(poolMillis);
+    request.write(options.grace().isPresent() ? 1 : 0);
+    options
+        .grace()
+        .ifPresent(
+            grace -> request.number(grace.maxDelay().toMillis()).number(grace.maxLogBytes()));
     return handle.reserveCapture(pool, now, request.toByteArray());
   }
 

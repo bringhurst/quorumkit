@@ -37,6 +37,18 @@ class SnapshotRate:
     burst_bytes: int
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotGrace:
+    """Delay routine cuts during replay until either limit is reached.
+
+    Count voter milliseconds from the first delay above this base.
+    Include applied and waiting log bytes. Both limits must be positive.
+    """
+
+    max_delay_ms: int
+    max_log_bytes: int
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SnapshotRequest:
     """Reserve for one capture through at least minimum in this group.
@@ -57,12 +69,20 @@ class SnapshotRequest:
     deadline_ms: int
     free_bytes: int | None
     minimum: int = 0
+    grace: SnapshotGrace | None = None
 
     def _native(self) -> native.CaptureRequest:
         if not isinstance(self.policy, SnapshotPolicy) or not isinstance(
             self.check, SnapshotCheck
         ):
             raise TypeError("Pass a SnapshotPolicy and a SnapshotCheck")
+
+        grace = native.CaptureGrace()
+        if self.grace is not None:
+            if not isinstance(self.grace, SnapshotGrace):
+                raise TypeError("Pass a SnapshotGrace or None")
+            grace.max_delay_ms = uint64(self.grace.max_delay_ms)
+            grace.max_log_bytes = uint64(self.grace.max_log_bytes)
 
         return native.CaptureRequest(
             self.policy._native(),
@@ -75,6 +95,8 @@ class SnapshotRequest:
             uint64(self.deadline_ms),
             self.free_bytes is not None,
             0 if self.free_bytes is None else uint64(self.free_bytes),
+            has_grace=self.grace is not None,
+            grace=grace,
         )
 
 
@@ -96,6 +118,7 @@ class SnapshotSkip(Enum):
     CLOCK_LIMIT = 14
     BEHIND = 15
     BACKOFF = 16
+    REPLAY = 17
 
 
 @dataclass(frozen=True, slots=True)

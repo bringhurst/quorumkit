@@ -33,9 +33,9 @@ pub use peer::{
     Entry, ImageStep, InstallPublication, InstallStep, Installations, LogPosition, LogProgress,
     LogSize, LogUsage, Membership, MembershipRead, OfferOutcome, Peer, PeerError, QuorumRead,
     Request, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, SnapshotAction,
-    SnapshotAdmission, SnapshotCheck, SnapshotInterest, SnapshotLimits, SnapshotPlace,
-    SnapshotPlan, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSave,
-    SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotWait, StateMachine, Status,
+    SnapshotAdmission, SnapshotCheck, SnapshotGrace, SnapshotInterest, SnapshotLimits,
+    SnapshotPlace, SnapshotPlan, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest,
+    SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotWait, StateMachine, Status,
     SuffixDecision, Ticket, VoterChange, Write, WriteOutcome, restore_seed,
 };
 use std::fmt;

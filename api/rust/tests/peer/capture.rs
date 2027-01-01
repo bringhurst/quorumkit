@@ -2,9 +2,9 @@
 
 use super::{Registry, Sign};
 use quorumkit::raft::{
-    Peer, PeerError, SaveResult, SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotLimits,
-    SnapshotPlace, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSkip,
-    SnapshotTicket, StateMachine,
+    Peer, PeerError, SaveResult, SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotGrace,
+    SnapshotLimits, SnapshotPlace, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest,
+    SnapshotSkip, SnapshotTicket, StateMachine,
 };
 use std::sync::mpsc;
 use std::thread;
@@ -34,6 +34,7 @@ fn request(now: Instant) -> SnapshotRequest {
         minimum: 0,
         deadline: now + Duration::from_secs(2),
         free_bytes: Some(1 << 20),
+        grace: None,
     }
 }
 
@@ -190,6 +191,52 @@ fn separate_clock_origins() -> Result<(), PeerError> {
 }
 
 #[test]
+fn replay_uses_the_voter_clock() -> Result<(), PeerError> {
+    let registry = Registry::new();
+    let start = Instant::now();
+    let pool = SnapshotPool::new(start, limits())?;
+    let opened = start + Duration::from_secs(1);
+    let mut now = opened + Duration::from_secs(3);
+    let mut a = registry.create("a", &["a"], opened)?;
+    a.tick(now)?;
+    let term = a.status()?.term;
+    a.propose(now, term, b"Dave")?;
+    a.snapshot(now)?;
+    let edit = a.propose(now, term, b"Steve")?;
+    let mut b = Peer::join_as_learner("registry", "b", registry.0.join("b"), Sign::default(), now)?;
+    let read = a.read_membership(now, term)?;
+    let current = a.check_membership(read)?.unwrap();
+    let _change = a.add_voter(now, "b", &current)?;
+    super::round(&mut a, &mut b, now)?;
+    now += Duration::from_millis(100);
+    a.tick(now)?;
+    super::round(&mut a, &mut b, now)?;
+    assert_eq!(b.installations()?.activated, 1);
+    assert_eq!(b.state()?.name, b"Dave");
+
+    let mut plan = request(now);
+    plan.policy.max_log_entries = Some(1);
+    plan.grace = Some(SnapshotGrace {
+        max_delay: Duration::from_millis(250),
+        max_log_bytes: 4096,
+    });
+    assert_eq!(
+        skipped(pool.reserve(&mut a, now, plan)?),
+        SnapshotSkip::Replay(now + Duration::from_millis(250))
+    );
+    now += Duration::from_millis(100);
+    a.tick(now)?;
+    super::round(&mut a, &mut b, now)?;
+    assert_eq!(b.diagnostics()?.last_update, Some(edit));
+    assert_eq!(b.state()?.name, b"Steve");
+    assert_eq!(
+        reserved(pool.reserve(&mut a, now, plan)?).index(),
+        edit.index
+    );
+    Ok(())
+}
+
+#[test]
 fn limits_and_deadlines() -> Result<(), PeerError> {
     let start = Instant::now();
     let now = start + Duration::from_secs(3);
@@ -197,6 +244,26 @@ fn limits_and_deadlines() -> Result<(), PeerError> {
     let registry = Registry::new();
     let mut a = open(&registry, start + Duration::from_secs(1), now)?;
     let mut request = request(now);
+    for (max_delay, max_log_bytes) in [
+        (Duration::from_nanos(1), 4096),
+        (Duration::MAX, 4096),
+        (Duration::ZERO, 4096),
+        (Duration::from_millis(50), 0),
+    ] {
+        request.grace = Some(SnapshotGrace {
+            max_delay,
+            max_log_bytes,
+        });
+        assert!(matches!(
+            pool.reserve(&mut a, now, request),
+            Err(PeerError::Invalid)
+        ));
+    }
+
+    request.grace = Some(SnapshotGrace {
+        max_delay: Duration::from_millis(50),
+        max_log_bytes: 4096,
+    });
     request.free_bytes = None;
     assert_eq!(
         skipped(pool.reserve(&mut a, now, request)?),
