@@ -425,6 +425,21 @@ image and leaves its log in place. A retry for a cut already covered
 needs no slot. Compare `refused`, `covered`, `published` and `activated`
 on the [receiving voter](#did-b-install-the-image-twice).
 
+### Did the slot come back?
+
+Keep the pool handle open for readings. Use `quorumkit_raft_transfer_pool_read`
+in C or `pool.Read()` in C++. One sample gives the active job count,
+charged bytes, both peaks since pool creation and the number of voters
+waiting in line. A sample can be missing during a concurrent change.
+Check again at the next reporting interval. Reading never takes a slot.
+
+For a packet of 88 bytes with a 61-byte image and two packet copies,
+expect `61 + 2 * 88 = 237` charged bytes. A timeout can leave all 237
+charged while the transport still holds a copy. After the final release,
+expect zero jobs, zero charged bytes and the same peaks. The two peaks
+can come from different reservations. They measure the allowance, so
+check process memory separately.
+
 ## Did A send it twice?
 
 | Host | Read the sender counters |

@@ -733,7 +733,11 @@ static void StopDuringRestore(void) {
   assert(quorumkit_raft_peer_share_snapshot_installs(b, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_share_snapshot_installs(b, pool) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_share_snapshot_installs(b, pool) == QUORUMKIT_RAFT_PEER_INVALID);
-  quorumkit_raft_transfer_pool_close(pool);
+  quorumkit_raft_transfer_usage use = {.jobs = 99};
+  assert(quorumkit_raft_transfer_pool_read(NULL, &use) == QUORUMKIT_RAFT_PEER_INVALID && use.jobs == 99);
+  assert(quorumkit_raft_transfer_pool_read(pool, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_transfer_pool_read(pool, &use) == QUORUMKIT_RAFT_PEER_OK);
+  assert(!use.jobs && !use.bytes && !use.waiting && !use.peak_jobs && !use.peak_bytes);
 
   Read read;
   Membership current;
@@ -766,6 +770,12 @@ static void StopDuringRestore(void) {
   assert(quorumkit_raft_peer_hold_transfer(a, send.ticket, &duplicate) == QUORUMKIT_RAFT_PEER_INVALID && !duplicate);
   FailInstall(b, now, send.bytes, edit);
   quorumkit_raft_peer_close(b);
+  // Publication failed. The private copy is gone. The route took 31
+  // bytes for three counted names, the method and the term.
+  assert(quorumkit_raft_transfer_pool_read(pool, &use) == QUORUMKIT_RAFT_PEER_OK);
+  assert(!use.jobs && !use.bytes && !use.waiting && use.peak_jobs == 1);
+  assert(use.peak_bytes == 3 * send.bytes.size - 31);
+  quorumkit_raft_transfer_pool_close(pool);
   assert(rmdir("target/quorumkit/image") == 0);
 
   assert(Reopen("snapshot", "b", "target", now, &b) == QUORUMKIT_RAFT_PEER_OK);

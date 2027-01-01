@@ -906,6 +906,15 @@ Result quorumkit_raft_transfer_pool_open(const quorumkit_raft_transfer_limits* l
 
 void quorumkit_raft_transfer_pool_close(quorumkit_raft_transfer_pool* pool) { delete pool; }
 
+Result quorumkit_raft_transfer_pool_read(const quorumkit_raft_transfer_pool* pool, quorumkit_raft_transfer_usage* out) {
+  if (!pool || !out) return QUORUMKIT_RAFT_PEER_INVALID;
+  const auto usage = pool->pool.Usage();
+  if (!usage) return QUORUMKIT_RAFT_PEER_EMPTY;
+
+  *out = {usage->jobs, usage->bytes, usage->peak_jobs, usage->peak_bytes, usage->waiting};
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
 Result quorumkit_raft_peer_hold_transfer(const quorumkit_raft_peer* peer, quorumkit_raft_ticket ticket,
                                          quorumkit_raft_transfer_hold** out) {
   if (auto status = Check(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
