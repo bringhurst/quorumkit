@@ -5,10 +5,13 @@
 mod backup;
 mod diagnostics;
 mod membership;
+mod saves;
 mod seed;
 mod write;
 
 pub use backup::{Backup, BackupError, BackupOptions};
+pub(super) use saves::Batch;
+pub use saves::{SaveResult, SnapshotSave, SnapshotSaves};
 pub use seed::{SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, restore_seed};
 
 use super::{CommitPosition, Entry, LogPosition, PeerError, QuorumRead, Request, Ticket};
