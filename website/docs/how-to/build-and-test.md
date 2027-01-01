@@ -162,6 +162,14 @@ the next wait if another thread will use it. Match each send to one
 reply or failure. A timeout or cancellation leaves the remote outcome
 unknown. Let the protocol decide whether to try again.
 
+If time spent in the host queue uses up the call budget, call
+`quorumkit_transport_expire` on the sender. Keep driving `next` for
+the result. The transport releases the packet before reporting the
+timeout. In `Retry`, London stops reading a 68 MiB write. New York
+can queue a second one as soon as it gets the first timeout. To drop
+the result too, call `quorumkit_transport_cancel`. Keep driving I/O
+so the socket can return its buffer.
+
 The roster holds up to 512 peers. A packet can carry 68 MiB. Incoming
 and outgoing calls have separate limits of 1,024 connections, eight
 per peer and 128 MiB of packet buffers. Leave room for TLS, sockets

@@ -69,6 +69,12 @@ quorumkit_transport_result quorumkit_transport_next(quorumkit_transport* transpo
 quorumkit_transport_result quorumkit_transport_reply(quorumkit_transport* transport, uint64_t number,
                                                      const uint8_t* data, size_t size);
 
+// End the wait for an outgoing call now. Use this when the host deadline
+// includes time queued before send. Keep driving next for the terminal
+// event. TIMEOUT follows release of the request buffer. An earlier failure
+// can still win. EXPIRED means no outgoing call matches the number.
+quorumkit_transport_result quorumkit_transport_expire(quorumkit_transport* transport, uint64_t number);
+
 // Drop an outgoing call or an unanswered request. OK means no more events
 // for this number here. A remote peer may already have acted on the call.
 // Keep driving I/O to release buffers on canceled reads and writes.
