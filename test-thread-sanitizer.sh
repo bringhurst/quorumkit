@@ -22,6 +22,6 @@ ctest --test-dir "${OUT}" --output-on-failure --no-tests=error
 cmake -S . -B "${OUT}/peer" -DCMAKE_BUILD_TYPE=Debug \
   -DQUORUMKIT_BUILD_RAFT_PEER=ON -DQUORUMKIT_INSTALL=OFF
 cmake --build "${OUT}/peer" --parallel 4 --target \
-  raft_writes raft_peer_c raft_peer_cpp raft_capture_pool raft_capture_lease raft_capture_c
+  raft_writes raft_peer_c raft_peer_cpp raft_capture_pool raft_capture_lease raft_capture_c raft_offer_pool
 ctest --test-dir "${OUT}/peer" --output-on-failure --no-tests=error \
-  -R '^raft_(writes|peer_c|peer_cpp|capture_pool|capture_lease|capture_c)$'
+  -R '^raft_(writes|peer_c|peer_cpp|capture_pool|capture_lease|capture_c|offer_pool)$'
