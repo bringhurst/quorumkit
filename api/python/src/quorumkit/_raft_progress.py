@@ -67,6 +67,92 @@ def _position(value: native.Position) -> LogPosition | None:
     return LogPosition(value.term, value.index) if value.index else None
 
 
+class OfferOutcome(Enum):
+    """The last checked remote offer. READY means RESTORE was queued."""
+
+    NONE = 0
+    CHECKING = 1
+    REFUSED = 2
+    COVERED = 3
+    FAILED = 4
+    READY = 5
+
+
+class InstallPublication(Enum):
+    """Result of writing the most recently validated remote image."""
+
+    NOT_WRITTEN = 0
+    UNCHANGED = 1
+    UNCERTAIN = 2
+    PUBLISHED = 3
+
+
+class SuffixDecision(Enum):
+    """What Raft decided about entries above the cut."""
+
+    UNDECIDED = 0
+    KEEP = 1
+    DISCARD = 2
+
+
+class InstallStep(Enum):
+    """Last completed native step. Activation runs in the host."""
+
+    NONE = 0
+    PUBLISHED = 1
+    TRUNCATED = 2
+    COMPACTED = 3
+    LOAD_RETURNED = 4
+
+
+@dataclass(frozen=True, slots=True)
+class Installations:
+    """Snapshot offers on this open, including retries in image_bytes.
+
+    A covered retry updates latest and outcome. The last validated
+    install still owns the publication, suffix decision, cut and first
+    index before the edit. A reopen counts only in reopened.
+    """
+
+    offers: int
+    image_bytes: int
+    refused: int
+    covered: int
+    validated: int
+    published: int
+    ready: int
+    activated: int
+    reopened: int
+    latest: LogPosition | None
+    outcome: OfferOutcome
+    publication: InstallPublication
+    suffix: SuffixDecision
+    through: InstallStep
+    cut: LogPosition | None
+    first_index: int | None
+
+
+def installations(view: native.Installations) -> Installations:
+    return Installations(
+        view.offers,
+        view.image_bytes,
+        view.refused,
+        view.covered,
+        view.validated,
+        view.published,
+        view.ready,
+        view.activated,
+        view.reopened,
+        _position(view.latest),
+        OfferOutcome(view.outcome),
+        InstallPublication(view.publication),
+        SuffixDecision(view.suffix),
+        InstallStep(view.through),
+        _position(view.cut),
+        view.first_index or None,
+    )
+
+
 class SaveResult(Enum):
     """One local capture. An uncertain publication needs a fresh open."""
 
