@@ -51,6 +51,34 @@ class Peer final {
     std::optional<LogPosition> last_update;
   };
 
+  enum class ImageStep : uint8_t {
+    kIdle = QUORUMKIT_RAFT_IMAGE_IDLE,
+    kCheckReopen = QUORUMKIT_RAFT_IMAGE_CHECK_REOPEN,
+    kCheckInstall = QUORUMKIT_RAFT_IMAGE_CHECK_INSTALL,
+    kActivateReopen = QUORUMKIT_RAFT_IMAGE_ACTIVATE_REOPEN,
+    kActivateInstall = QUORUMKIT_RAFT_IMAGE_ACTIVATE_INSTALL,
+    kReopenFailed = QUORUMKIT_RAFT_IMAGE_REOPEN_FAILED,
+    kInstallFailed = QUORUMKIT_RAFT_IMAGE_INSTALL_FAILED,
+  };
+
+  struct LogProgress {
+    std::optional<LogPosition> snapshot;
+    std::optional<LogPosition> tip;
+    uint64_t first_index;  // First visible suffix position, even for an empty suffix.
+    uint64_t committed;
+    uint64_t applied;  // Includes no-ops and commands waiting on the application.
+  };
+
+  struct Diagnostics {
+    bool stopped;
+    bool needs_drain;
+    ImageStep image_step;
+    std::optional<LogProgress> log;
+    std::optional<LogPosition> image;
+    std::optional<LogPosition> last_restore;
+    std::optional<LogPosition> last_update;
+  };
+
   struct Status {
     uint64_t term;
     uint64_t committed;
@@ -224,6 +252,29 @@ class Peer final {
   [[nodiscard]] ApplicationProgress Progress() const {
     CheckOwner();
     return progress_;
+  }
+
+  // Return the last complete driver view and the callbacks that finished
+  // on this open. A failed save can leave the disk ahead of this view.
+  [[nodiscard]] Diagnostics GetDiagnostics() const {
+    CheckOwner();
+    auto copy = final_;
+    if (handle_ && quorumkit_raft_peer_diagnostics(handle_.get(), &copy) != QUORUMKIT_RAFT_PEER_OK) {
+      throw Stopped();
+    }
+
+    std::optional<LogProgress> log;
+    if (copy.has_log) {
+      const auto& view = copy.log;
+      log = LogProgress{Position(view.snapshot), Position(view.tip), view.first_index, view.committed, view.applied};
+    }
+    return {!handle_ || copy.stopped,
+            copy.needs_drain,
+            static_cast<ImageStep>(copy.image_step),
+            log,
+            Position(copy.image),
+            Position(copy.last_restore),
+            Position(copy.last_update)};
   }
 
   // Inspect local progress. A follower can lag behind the leader.
@@ -579,9 +630,21 @@ class Peer final {
     return handle_.get();
   }
 
+  static std::optional<LogPosition> Position(quorumkit_raft_log_position value) {
+    if (!value.index) return std::nullopt;
+    return LogPosition{value.term, value.index};
+  }
+
+  void Stop() noexcept {
+    // The application may already be unwinding. Copy only fixed fields
+    // before releasing the lease. Never ask for the next effect here.
+    quorumkit_raft_peer_diagnostics(handle_.get(), &final_);
+    handle_.reset();
+  }
+
   void Finish(quorumkit_raft_peer_result result) {
     if (result == QUORUMKIT_RAFT_PEER_STOPPED || result == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN) {
-      handle_.reset();
+      Stop();
       throw Stopped();
     }
 
@@ -625,7 +688,7 @@ class Peer final {
         Deliver(effect, activate);
       }
     } catch (...) {
-      handle_.reset();
+      Stop();
       draining_ = false;
       throw;
     }
@@ -662,6 +725,7 @@ class Peer final {
 
   const std::thread::id owner_ = std::this_thread::get_id();
   ApplicationProgress progress_;
+  quorumkit_raft_diagnostics final_{};
   std::function<void(AppliedData)> apply_;
   PrepareRestore restore_;
   Owner handle_{nullptr, quorumkit_raft_peer_close};

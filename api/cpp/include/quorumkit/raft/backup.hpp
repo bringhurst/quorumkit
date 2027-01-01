@@ -46,7 +46,7 @@ class Backup final {
     const auto result = quorumkit_raft_peer_pin(voter.Handle(), handle_.get(), &cut);
     if (result == QUORUMKIT_RAFT_EXPORT_NOT_READY) return std::nullopt;
     if (result == QUORUMKIT_RAFT_EXPORT_STOPPED) {
-      voter.handle_.reset();
+      voter.Stop();
       throw Peer::Stopped();
     }
     Check(result);
