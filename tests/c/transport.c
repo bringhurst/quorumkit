@@ -184,6 +184,50 @@ static void Congestion(const char* left, const char* right) {
   quorumkit_transport_close(stalled);
 }
 
+enum Interruption { kHandshake, kWrite, kCancel };
+
+// The caller starts another large transfer as soon as the timeout
+// arrives. Two 68 MiB packets cannot fit in the 128 MiB send budget.
+static void Retry(const char* left, const char* right, enum Interruption stop) {
+  Transport* caller = Open(group, a, left, 500);
+  Transport* stalled = Open(group, b, right, 2000);
+  const size_t size = 68 * 1024 * 1024;
+  uint8_t* data = calloc(size, 1);
+  assert(data);
+
+  // With a warm connection the socket write stalls. With a new one
+  // the same packet waits for the server to finish the handshake.
+  if (stop != kHandshake) {
+    const uint64_t first = Send(caller, NULL, 0);
+    Event request = Next(stalled, caller, QUORUMKIT_TRANSPORT_REQUEST);
+    assert(quorumkit_transport_reply(stalled, request.number, NULL, 0) == QUORUMKIT_TRANSPORT_OK);
+    assert(Next(caller, stalled, QUORUMKIT_TRANSPORT_REPLY).number == first);
+  }
+
+  const uint64_t lost = Send(caller, data, size);
+  if (stop == kCancel) {
+    // Let the socket start writing, then cancel with the receiver still
+    // paused. Draining the canceled write may not deliver a late event.
+    Event event;
+    assert(quorumkit_transport_next(caller, 5, &event) == QUORUMKIT_TRANSPORT_IDLE);
+    assert(quorumkit_transport_cancel(caller, lost) == QUORUMKIT_TRANSPORT_OK);
+    assert(quorumkit_transport_cancel(caller, lost) == QUORUMKIT_TRANSPORT_EXPIRED);
+    assert(quorumkit_transport_next(caller, 50, &event) == QUORUMKIT_TRANSPORT_IDLE);
+  } else {
+    assert(Next(caller, NULL, QUORUMKIT_TRANSPORT_TIMEOUT).number == lost);
+    assert(quorumkit_transport_cancel(caller, lost) == QUORUMKIT_TRANSPORT_EXPIRED);
+  }
+
+  uint64_t retry = 0;
+  assert(quorumkit_transport_send(caller, b, data, size, &retry) == QUORUMKIT_TRANSPORT_OK);
+  assert(retry && retry != lost);
+  assert(quorumkit_transport_cancel(caller, retry) == QUORUMKIT_TRANSPORT_OK);
+
+  free(data);
+  quorumkit_transport_close(caller);
+  quorumkit_transport_close(stalled);
+}
+
 static void Limit(const char* left) {
   Transport* caller = Open(group, a, left, 2000);
   const size_t limit = 68 * 1024 * 1024;
@@ -245,6 +289,9 @@ int main(int argc, char** argv) {
     RoundTrip(argv[1], argv[2]);
     Cancel(argv[1], argv[2]);
     Congestion(argv[1], argv[2]);
+    Retry(argv[1], argv[2], kHandshake);
+    Retry(argv[1], argv[2], kWrite);
+    Retry(argv[1], argv[2], kCancel);
     Limit(argv[1]);
     WrongRoute(argv[1], argv[2]);
   }

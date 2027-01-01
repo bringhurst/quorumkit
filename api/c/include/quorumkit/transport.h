@@ -59,6 +59,8 @@ quorumkit_transport_result quorumkit_transport_send(quorumkit_transport* transpo
 // Drive I/O for up to wait_ms. Zero makes a nonblocking pass. The name
 // and bytes last until the next call to quorumkit_transport_next or close.
 // On failure events peer names the intended destination and size is zero.
+// The transport frees its request copy before reporting a call result.
+// A timeout can wait for a canceled socket write to return its buffer.
 quorumkit_transport_result quorumkit_transport_next(quorumkit_transport* transport, uint32_t wait_ms,
                                                     quorumkit_transport_event* out);
 
@@ -69,6 +71,7 @@ quorumkit_transport_result quorumkit_transport_reply(quorumkit_transport* transp
 
 // Drop an outgoing call or an unanswered request. OK means no more events
 // for this number here. A remote peer may already have acted on the call.
+// Keep driving I/O to release buffers on canceled reads and writes.
 quorumkit_transport_result quorumkit_transport_cancel(quorumkit_transport* transport, uint64_t number);
 
 // Wake the owner from another thread. Stop all wake calls before close.

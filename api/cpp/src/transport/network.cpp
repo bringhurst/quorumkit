@@ -103,6 +103,12 @@ class Connection : public std::enable_shared_from_this<Connection> {
 
   void Close(std::optional<Kind> failure = QUORUMKIT_TRANSPORT_LOST) {
     if (closed_) {
+      // An owner deadline can cancel a timed-out write before the
+      // socket returns its buffer. Suppress that pending event too.
+      if (!failure && failure_) {
+        failure_.reset();
+        net_.waiting_.erase(number_);
+      }
       return;
     }
 
@@ -112,19 +118,45 @@ class Connection : public std::enable_shared_from_this<Connection> {
     stream_.next_layer().close(ignored);
 
     if (number_) {
-      net_.waiting_.erase(number_);
-      if (client_ && failure) {
-        net_.message_.emplace(*failure, number_, peer_, std::string{});
-      }
+      if (client_) failure_ = failure;
+      if (!failure_) net_.waiting_.erase(number_);
     } else if (client_) {
       auto idle = net_.idle_.find(peer_);
       if (idle != net_.idle_.end() && idle->second.get() == this) {
         net_.idle_.erase(idle);
       }
     }
+
+    // Closing the socket cancels its I/O. The pending operation can
+    // still borrow payload_ until its completion runs on this loop.
+    if (!borrowed_) FinishClose();
   }
 
  private:
+  void ReleasePayload() {
+    budget_.bytes -= payload_.size();
+    std::string{}.swap(payload_);
+  }
+
+  void FinishClose() {
+    // The host can spend the same transfer credit on its next call
+    // as soon as it sees this event. Free the old bytes first.
+    ReleasePayload();
+    if (failure_) {
+      net_.waiting_.erase(number_);
+      net_.message_.emplace(*failure_, number_, peer_, std::string{});
+    }
+  }
+
+  bool Returned(Error error) {
+    borrowed_ = false;
+    if (closed_) {
+      FinishClose();
+      return false;
+    }
+    return Ready(error);
+  }
+
   void Count() {
     ++budget_.active[peer_];
     counted_ = true;
@@ -195,16 +227,16 @@ class Connection : public std::enable_shared_from_this<Connection> {
     header_ = std::move(out.data);
 
     const std::array<asio::const_buffer, 2> buffers{asio::buffer(header_), asio::buffer(payload_)};
+    borrowed_ = true;
     asio::async_write(stream_, buffers, [self = shared_from_this()](Error error, size_t) {
-      if (self->Ready(error)) {
+      if (self->Returned(error)) {
         self->Written();
       }
     });
   }
 
   void Written() {
-    budget_.bytes -= payload_.size();
-    std::string{}.swap(payload_);
+    ReleasePayload();
     if (!client_) {
       Arm(2 * net_.timeout_);
     }
@@ -241,8 +273,9 @@ class Connection : public std::enable_shared_from_this<Connection> {
     wire_ = call;
     payload_.resize(size);
     budget_.bytes += size;
+    borrowed_ = true;
     asio::async_read(stream_, asio::buffer(payload_), [self = shared_from_this()](Error error, size_t) {
-      if (self->Ready(error)) {
+      if (self->Returned(error)) {
         self->Deliver();
       }
     });
@@ -277,6 +310,8 @@ class Connection : public std::enable_shared_from_this<Connection> {
   Stream stream_;
   asio::steady_timer timer_;
   bool closed_ = false;
+  bool borrowed_ = false;
+  std::optional<Kind> failure_;
   bool counted_ = false;
   uint64_t number_ = 0;
   uint64_t wire_ = 0;
