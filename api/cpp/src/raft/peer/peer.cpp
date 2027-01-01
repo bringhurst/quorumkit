@@ -861,6 +861,22 @@ quorumkit_raft_snapshot_save Copy(const raft::peer::SnapshotSave& save) {
 
 }  // namespace
 
+Result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer, uint64_t bytes_per_second,
+                                                   uint64_t burst_bytes) {
+  if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
+  try {
+    peer->endpoint.PaceTransfers({bytes_per_second, burst_bytes});
+    return QUORUMKIT_RAFT_PEER_OK;
+  } catch (const std::invalid_argument&) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  } catch (const std::bad_alloc&) {
+    return QUORUMKIT_RAFT_PEER_BUSY;
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+}
+
 Result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now,
                                          const quorumkit_raft_snapshot_policy* policy, uint8_t request,
                                          quorumkit_raft_snapshot_advice* out) {

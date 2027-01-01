@@ -121,8 +121,10 @@ void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
 }
 
 void Endpoint::PaceTransfers(ByteRate rate) {
-  if (transfers_ || rate.burst_bytes < kInstallHeader + kImage) {
-    throw std::invalid_argument("Set one burst large enough for any native snapshot");
+  if (Format().empty()) throw std::invalid_argument("Open the voter with a snapshot reader");
+  if (transfers_) throw std::invalid_argument("Snapshot transfer rate already set");
+  if (rate.burst_bytes < kInstallHeader + kImage) {
+    throw std::invalid_argument("Use a burst large enough for any native snapshot");
   }
 
   // The driver belongs to this endpoint and dies before its store or

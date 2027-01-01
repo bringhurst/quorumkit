@@ -198,6 +198,12 @@ class SnapshotDelayTest {
         a;
         b) {
       var leader = a.awaitLeadership(WAIT);
+      var small = new SnapshotPool.Rate(4096, 4096);
+      assertThrows(IllegalArgumentException.class, () -> a.paceSnapshotTransfers(small));
+      var rate = new SnapshotPool.Rate(4096, 68L << 20);
+      a.paceSnapshotTransfers(rate);
+      assertThrows(IllegalArgumentException.class, () -> a.paceSnapshotTransfers(rate));
+
       var cut = leader.submitWithPosition(7L).position();
       a.saveSnapshot();
       var fee = leader.submitWithPosition(2L).position();

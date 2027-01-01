@@ -56,6 +56,10 @@ fn capture<const PADDED: bool>(
     peer: &mut Peer<Edits<PADDED>>,
     term: u64,
 ) -> Result<(), Box<dyn Error>> {
+    peer.pace_snapshot_transfers(quorumkit::raft::SnapshotRate {
+        bytes_per_second: 8 << 20,
+        burst_bytes: 68 << 20,
+    })?;
     let index = if PADDED { 2 } else { 20 };
     let now = Instant::now();
     let pool = SnapshotPool::new(

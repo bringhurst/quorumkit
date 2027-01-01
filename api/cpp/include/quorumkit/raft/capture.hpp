@@ -15,11 +15,6 @@ namespace quorumkit::raft {
 // one volume allowance. Account for other users of the disk separately.
 class SnapshotPool final {
  public:
-  struct Rate {
-    uint64_t bytes_per_second;
-    uint64_t burst_bytes;  // Must cover a whole stage.
-  };
-
   // Maximum time on the voter clock and total visible log bytes
   // above this base while a follower still needs its suffix.
   using Grace = quorumkit_raft_snapshot_grace;
@@ -29,7 +24,7 @@ class SnapshotPool final {
     uint64_t memory_bytes;
     uint64_t staging_bytes;
     uint64_t reserve_bytes;
-    std::optional<Rate> pace{};
+    std::optional<SnapshotRate> pace{};  // The burst must cover a whole stage.
   };
 
   // The caller enforces its encoder limit. Include the frozen state,
@@ -166,7 +161,7 @@ class SnapshotPool final {
     if (limits.pace && (!limits.pace->bytes_per_second || !limits.pace->burst_bytes)) {
       throw std::invalid_argument("Use a positive snapshot rate and burst");
     }
-    const auto rate = limits.pace.value_or(Rate{});
+    const auto rate = limits.pace.value_or(SnapshotRate{});
     const quorumkit_raft_capture_limits options{limits.jobs,          limits.memory_bytes,   limits.staging_bytes,
                                                 limits.reserve_bytes, rate.bytes_per_second, rate.burst_bytes};
     quorumkit_raft_capture_pool* pool = nullptr;

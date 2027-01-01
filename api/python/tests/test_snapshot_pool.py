@@ -268,6 +268,29 @@ def test_shared_slot(book: Book, pool: raft.SnapshotPool) -> None:
         assert worker.submit(printer, "south").result() is None
 
 
+def test_transfer_rate(book: Book) -> None:
+    rate = raft.SnapshotRate(4096, 68 << 20)
+    with book.open(create=True) as a:
+        for invalid in (
+            raft.SnapshotRate(0, 68 << 20),
+            raft.SnapshotRate(1, 4096),
+        ):
+            with pytest.raises(ValueError):
+                a.pace_snapshot_transfers(invalid)
+        with pytest.raises(OverflowError):
+            a.pace_snapshot_transfers(raft.SnapshotRate(1 << 64, 68 << 20))
+
+        a.pace_snapshot_transfers(rate)
+        with pytest.raises(ValueError, match="repeated"):
+            a.pace_snapshot_transfers(rate)
+        book.charge(a)
+        a.snapshot(b"\x00\x07")
+
+    with book.open(create=False) as back:
+        back.pace_snapshot_transfers(rate)
+        assert book.total == 7 and back.diagnostics.last_restore is not None
+
+
 def test_bad_inputs(book: Book, pool: raft.SnapshotPool) -> None:
     with pytest.raises(TypeError):
         copy.copy(pool)

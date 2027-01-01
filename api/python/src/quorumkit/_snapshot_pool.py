@@ -17,20 +17,16 @@ from quorumkit._live import BusyError, Peer
 from quorumkit._native import uint64
 from quorumkit._raft_progress import LogPosition, SnapshotAction, _position
 from quorumkit._session import Session
-from quorumkit._snapshot_policy import SnapshotCheck, SnapshotPolicy
+from quorumkit._snapshot_policy import (
+    SnapshotCheck,
+    SnapshotPolicy,
+    SnapshotRate,
+)
 
 if sys.version_info >= (3, 12):
     from typing import override
 else:
     from typing_extensions import override
-
-
-@dataclass(frozen=True, slots=True)
-class SnapshotRate:
-    """Pace local staging. The burst must cover a whole stage."""
-
-    bytes_per_second: int
-    burst_bytes: int
 
 
 @dataclass(frozen=True, slots=True)

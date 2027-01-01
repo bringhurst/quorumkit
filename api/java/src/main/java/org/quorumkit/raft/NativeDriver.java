@@ -53,7 +53,8 @@ final class NativeDriver implements AutoCloseable {
     PREPARED(14),
     PLAN_SNAPSHOT(15),
     PUBLISH_CAPTURE(16),
-    REQUEST_CAPTURE(17);
+    REQUEST_CAPTURE(17),
+    PACE_SNAPSHOT_TRANSFERS(18);
 
     final int code;
 
@@ -99,6 +100,20 @@ final class NativeDriver implements AutoCloseable {
           case PRESSURE -> 2;
         });
     return request;
+  }
+
+  boolean paceSnapshotTransfers(long now, SnapshotPool.Rate rate) {
+    var request = new Request().number(rate.bytesPerSecond()).number(rate.burstBytes());
+    var input =
+        new Cursor(handle.call(Op.PACE_SNAPSHOT_TRANSFERS.code, now, request.toByteArray()));
+    boolean accepted =
+        switch (input.tag()) {
+          case 0 -> false;
+          case 1 -> true;
+          default -> throw new IllegalStateException("Unknown snapshot transfer rate result");
+        };
+    input.end();
+    return accepted;
   }
 
   SnapshotPlan planSnapshot(long now, SnapshotPolicy policy, SnapshotPolicy.Check check) {

@@ -89,10 +89,17 @@ static void TwoBooks(void) {
                      .deadline_ms = now + 100,
                      .has_free_bytes = true,
                      .free_bytes = 1 << 20};
+  assert(quorumkit_raft_peer_pace_snapshot_transfers(NULL, 4096, 68 << 20) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_pace_snapshot_transfers(fees, 0, 68 << 20) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_pace_snapshot_transfers(fees, 4096, 0) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_pace_snapshot_transfers(fees, 4096, 68 << 20) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_pace_snapshot_transfers(fees, 4096, 68 << 20) == QUORUMKIT_RAFT_PEER_INVALID);
+
   Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_WAIT);
   const Position edit = Charge(fees, now, 7);
   Admission untouched = {.index = 99};
   assert(quorumkit_raft_peer_reserve_capture(fees, pool, now, &request, &untouched) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(quorumkit_raft_peer_pace_snapshot_transfers(fees, 4096, 68 << 20) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(untouched.index == 99);
   quorumkit_raft_capture_interest interest = {.wanted = 99};
   assert(quorumkit_raft_peer_request_capture(fees, now, 0, &interest) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);

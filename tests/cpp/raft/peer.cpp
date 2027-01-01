@@ -131,7 +131,7 @@ void FreezeBook(const std::filesystem::path& path) {
 
   const Pool pool({1, 1 << 20, 1 << 20, 4096});
   std::optional<Pool::Wait> bob;
-  Refuses<std::invalid_argument>([] { Pool bad({1, 1 << 20, 1 << 20, 4096, Pool::Rate{0, 0}}); });
+  Refuses<std::invalid_argument>([] { Pool bad({1, 1 << 20, 1 << 20, 4096, quorumkit::raft::SnapshotRate{0, 0}}); });
   int total = 0;
   auto apply = [&](AppliedData entry) { total += std::stoi(entry.data); };
   auto load = Sign([&](AppliedData image) { total = std::stoi(image.data); });
@@ -664,6 +664,9 @@ void ReplayGrace(const std::filesystem::path& path) {
   auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
   const auto term = a.GetStatus().term;
+  Refuses<std::invalid_argument>([&] { a.PaceSnapshotTransfers({4096, 4096}); });
+  a.PaceSnapshotTransfers({4096, 68 << 20});
+  Refuses<std::invalid_argument>([&] { a.PaceSnapshotTransfers({8192, 68 << 20}); });
   assert(a.Propose(term, "Dave", now).index == 2);
   a.Snapshot("Dave", now);
   const auto edit = a.Propose(term, "Steve", now);

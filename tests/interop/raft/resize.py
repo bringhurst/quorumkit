@@ -52,6 +52,8 @@ def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
 def capture(
     peer: raft.Peer, edits: list[raft.Entry], term: int, *, transfer: bool
 ) -> None:
+    peer.pace_snapshot_transfers(raft.SnapshotRate(8 << 20, 68 << 20))
+
     # Simulate a full volume before giving the writer 128 MiB to use.
     index = 2 if transfer else 20
     request = raft.SnapshotRequest(

@@ -593,6 +593,18 @@ class Peer final {
     Finish(quorumkit_raft_peer_complete(Handle(), now_ms, Name(sender), ticket.value_, Borrow(reply)));
   }
 
+  // Set once on this open. One sender burst pays for whole packets
+  // across all destinations and retries. Allow 68 MiB for any image.
+  void PaceSnapshotTransfers(SnapshotRate rate) {
+    const auto result = quorumkit_raft_peer_pace_snapshot_transfers(Handle(), rate.bytes_per_second, rate.burst_bytes);
+    if (result == QUORUMKIT_RAFT_PEER_INVALID) throw std::invalid_argument("Invalid or repeated transfer rate");
+    if (result == QUORUMKIT_RAFT_PEER_BUSY) throw Busy();
+    if (result != QUORUMKIT_RAFT_PEER_OK) {
+      Stop();
+      throw Stopped();
+    }
+  }
+
   // Check the current prefix after application. A plan is local to this
   // event. Check again if the host takes another step before freezing.
   [[nodiscard]] SnapshotPlan PlanSnapshot(const SnapshotPolicy& policy, SnapshotCheck request, TimeMs now_ms = Now()) {

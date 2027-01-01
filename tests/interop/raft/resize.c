@@ -77,6 +77,7 @@ static void Drain(struct Registry* registry, quorumkit_raft_peer_result status) 
 // Give every writer the same two volume readings. The first leaves
 // just the reserve. The second admits one full image before allocation.
 static void Capture(struct Registry* registry) {
+  assert(quorumkit_raft_peer_pace_snapshot_transfers(registry->peer, 8 << 20, 68 << 20) == QUORUMKIT_RAFT_PEER_OK);
   const uint64_t index = registry->transfer ? 2 : 20;
   const quorumkit_raft_capture_limits limits = {1, 512 << 20, 68 << 20, 16 << 20, 0, 0};
   quorumkit_raft_capture_pool* pool;
