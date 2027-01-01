@@ -131,7 +131,7 @@ fn limit(value: Option<u64>) -> Threshold {
 }
 
 #[repr(C)]
-struct Policy {
+pub(super) struct Policy {
     entries: Threshold,
     bytes: Threshold,
     age: Threshold,
@@ -163,22 +163,25 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+pub(super) fn action(tag: u8) -> Result<SnapshotAction, PeerError> {
+    Ok(match tag {
+        1 => SnapshotAction::Unchanged,
+        2 => SnapshotAction::ClockLimit,
+        3 => SnapshotAction::Wait,
+        4 => SnapshotAction::MissingBytes,
+        5 => SnapshotAction::Manual,
+        6 => SnapshotAction::Pressure,
+        7 => SnapshotAction::Recovered,
+        8 => SnapshotAction::Age,
+        9 => SnapshotAction::Entries,
+        10 => SnapshotAction::Bytes,
+        _ => return Err(PeerError::Stopped),
+    })
+}
+
 impl Advice {
     fn copy(self, start: Instant) -> Result<SnapshotPlan, PeerError> {
-        let action = match self.action {
-            1 => SnapshotAction::Unchanged,
-            2 => SnapshotAction::ClockLimit,
-            3 => SnapshotAction::Wait,
-            4 => SnapshotAction::MissingBytes,
-            5 => SnapshotAction::Manual,
-            6 => SnapshotAction::Pressure,
-            7 => SnapshotAction::Recovered,
-            8 => SnapshotAction::Age,
-            9 => SnapshotAction::Entries,
-            10 => SnapshotAction::Bytes,
-            _ => return Err(PeerError::Stopped),
-        };
-
+        let action = action(self.action)?;
         let time = |ms| {
             start
                 .checked_add(Duration::from_millis(ms))
@@ -217,14 +220,10 @@ impl Advice {
     }
 }
 
-impl Handle {
-    pub fn plan_snapshot(
-        &mut self,
-        start: Instant,
-        now: u64,
-        limits: SnapshotPolicy,
-        request: SnapshotCheck,
-    ) -> Result<SnapshotPlan, PeerError> {
+impl TryFrom<SnapshotPolicy> for Policy {
+    type Error = PeerError;
+
+    fn try_from(limits: SnapshotPolicy) -> Result<Self, PeerError> {
         let age = match limits.max_age {
             Some(duration) => {
                 let ms = u64::try_from(duration.as_millis()).map_err(|_| PeerError::Invalid)?;
@@ -235,12 +234,24 @@ impl Handle {
             }
             None => None,
         };
-        let policy = Policy {
+        Ok(Self {
             entries: limit(limits.max_log_entries),
             bytes: limit(limits.max_log_bytes),
             age: limit(age),
             gap: limits.min_gap,
-        };
+        })
+    }
+}
+
+impl Handle {
+    pub fn plan_snapshot(
+        &mut self,
+        start: Instant,
+        now: u64,
+        limits: SnapshotPolicy,
+        request: SnapshotCheck,
+    ) -> Result<SnapshotPlan, PeerError> {
+        let policy = Policy::try_from(limits)?;
         let mut out = MaybeUninit::<Advice>::uninit();
         // SAFETY: The voter is exclusively borrowed through this call.
         // The policy and output are local and success writes every field.

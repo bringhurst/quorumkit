@@ -7,8 +7,9 @@ mod native;
 pub use native::{
     Backup, BackupError, BackupOptions, InstallPublication, InstallStep, Installations, LogSize,
     LogUsage, OfferOutcome, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
-    SnapshotAction, SnapshotCheck, SnapshotPlan, SnapshotPolicy, SnapshotSave, SnapshotSaves,
-    SuffixDecision, restore_seed,
+    SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotLimits, SnapshotPlan, SnapshotPolicy,
+    SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSave, SnapshotSaves, SnapshotSkip,
+    SnapshotTicket, SuffixDecision, restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
@@ -277,6 +278,13 @@ pub enum PeerError {
     Invalid,
     /// The encoded application state exceeded 64 MiB. The voter can still serve.
     SnapshotTooLarge(usize),
+    /// The encoder exceeded the size declared for this reservation.
+    CaptureLimit {
+        /// Length of the encoded state in bytes.
+        bytes: usize,
+        /// Maximum state length declared before encoding.
+        limit: u64,
+    },
     /// Opening the store failed. Inspect the directory before retrying.
     Open,
     /// Check the disk and its owner before retrying retirement.
@@ -309,6 +317,9 @@ impl fmt::Display for PeerError {
             Self::Invalid => f.write_str("invalid Raft argument, route or time"),
             Self::SnapshotTooLarge(bytes) => {
                 write!(f, "Snapshot state: {bytes} bytes, limit 67108864")
+            }
+            Self::CaptureLimit { bytes, limit } => {
+                write!(f, "Snapshot state: {bytes} bytes, reserved limit {limit}")
             }
             Self::Open => f.write_str("cannot open the Raft voter directory"),
             Self::Retire => f.write_str("cannot retire the Raft voter directory"),
