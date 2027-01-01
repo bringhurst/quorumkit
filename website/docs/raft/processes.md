@@ -399,6 +399,26 @@ next replication pass. A quiet voter loses its place after a turn with
 space available. Allow time for a heartbeat and the owner's other work.
 A refused offer spends no rate credit and reads no image.
 
+### Can B take another image?
+
+Use a second pool for incoming stages. A sender can wait for a voter
+in the same process. Sharing its last slot with the receiver could
+leave both waiting forever. The first voter to attach sets the pool's
+direction. Attaching in the other direction fails.
+
+Attach after recovery and before taking requests from the network.
+Call `quorumkit_raft_peer_share_snapshot_installs(peer, pool)` in C
+or `peer.ShareSnapshotInstalls(pool)` in C++. Each new installation
+reserves the checked image size and the configured packet copies before
+making a private copy. The slot covers preparation, publication and
+the log edit. Charge transport buffers, live state, decoded candidates,
+reopen and disk space separately.
+
+When no slot fits, B still saves a higher term. It refuses the new
+image and leaves its log in place. A retry for a cut already covered
+needs no slot. Compare `refused`, `covered`, `published` and `activated`
+on the [receiving voter](#did-b-install-the-image-twice).
+
 ## Did A send it twice?
 
 | Host | Read the sender counters |

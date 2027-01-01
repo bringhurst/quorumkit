@@ -671,14 +671,15 @@ class Peer final {
   // Attach before the first offer on this open. The voter keeps the
   // pool alive after its caller drops the original handle.
   void ShareSnapshotTransfers(const TransferPool& pool) {
-    const auto result = quorumkit_raft_peer_share_snapshot_transfers(Handle(), pool.pool_.get());
-    if (result == QUORUMKIT_RAFT_PEER_INVALID) throw std::invalid_argument("Cannot attach transfer pool");
-    if (result == QUORUMKIT_RAFT_PEER_BUSY) throw Busy();
-    if (result != QUORUMKIT_RAFT_PEER_OK) {
-      Stop();
-      throw Stopped();
-    }
+    CheckPool(quorumkit_raft_peer_share_snapshot_transfers(Handle(), pool.pool_.get()));
     shared_transfers_ = true;
+  }
+
+  // Give incoming stages a separate allowance before receiving traffic.
+  // Hold a slot from the first private copy through publication. A
+  // covered retry and a stale offer need no slot.
+  void ShareSnapshotInstalls(const TransferPool& pool) {
+    CheckPool(quorumkit_raft_peer_share_snapshot_installs(Handle(), pool.pool_.get()));
   }
 
   // Set once on this open. One sender burst pays for whole packets
@@ -916,6 +917,15 @@ class Peer final {
             nanoseconds(save.elapsed_ns),
             nanoseconds(save.encode_ns),
             nanoseconds(save.publish_ns)};
+  }
+
+  void CheckPool(quorumkit_raft_peer_result result) {
+    if (result == QUORUMKIT_RAFT_PEER_INVALID) throw std::invalid_argument("Cannot attach transfer pool");
+    if (result == QUORUMKIT_RAFT_PEER_BUSY) throw Busy();
+    if (result != QUORUMKIT_RAFT_PEER_OK) {
+      Stop();
+      throw Stopped();
+    }
   }
 
   void Stop() noexcept {

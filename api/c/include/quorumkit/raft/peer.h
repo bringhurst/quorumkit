@@ -463,10 +463,12 @@ quorumkit_raft_peer_result quorumkit_raft_peer_snapshot_transfers(const quorumki
 quorumkit_raft_peer_result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer,
                                                                        uint64_t bytes_per_second, uint64_t burst_bytes);
 
-// Share one outbound snapshot allowance across voters in this process.
+// Share one snapshot allowance across voters in this process. Use
+// separate pools for sending and receiving. The first attachment
+// chooses the direction for the lifetime of the pool.
 // Each offer costs one checked image plus packet_copies times the exact
 // packet size. Include the native packet, bridge and transport copies.
-// Give ordinary traffic and incoming data their own capacity.
+// Give ordinary traffic, ingress queues and application state separate capacity.
 typedef struct quorumkit_raft_transfer_pool quorumkit_raft_transfer_pool;
 typedef struct quorumkit_raft_transfer_hold quorumkit_raft_transfer_hold;
 typedef struct {
@@ -488,6 +490,14 @@ void quorumkit_raft_transfer_pool_close(quorumkit_raft_transfer_pool* pool);
 // order. A silent sender loses its turn after turn_ms with room to send.
 quorumkit_raft_peer_result quorumkit_raft_peer_share_snapshot_transfers(quorumkit_raft_peer* peer,
                                                                         const quorumkit_raft_transfer_pool* pool);
+
+// Attach once after draining and before receiving the first offer. A
+// new install holds a slot from the checked request through private
+// decoding and publication. Without a slot the voter can still save a
+// higher term, refuse the install or acknowledge an already covered cut.
+// Reopen uses its own recovery allowance. Only OK changes the voter.
+quorumkit_raft_peer_result quorumkit_raft_peer_share_snapshot_installs(quorumkit_raft_peer* peer,
+                                                                       const quorumkit_raft_transfer_pool* pool);
 
 // Call on the latest SEND before advancing the cursor. EMPTY means this
 // packet uses no pool. Only OK sets out. Keep the hold with any copies
