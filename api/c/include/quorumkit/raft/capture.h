@@ -62,7 +62,8 @@ enum {
   QUORUMKIT_RAFT_CAPTURE_PACED,
   QUORUMKIT_RAFT_CAPTURE_CLOCK_LIMIT,
   QUORUMKIT_RAFT_CAPTURE_BEHIND,
-  QUORUMKIT_RAFT_CAPTURE_BACKOFF  // The previous private stage ran out of space.
+  QUORUMKIT_RAFT_CAPTURE_BACKOFF,  // The previous private stage ran out of space.
+  QUORUMKIT_RAFT_CAPTURE_REPLAY    // Let a follower finish with the current suffix.
 };
 
 typedef struct {

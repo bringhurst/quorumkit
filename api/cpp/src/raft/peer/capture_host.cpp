@@ -31,6 +31,8 @@ uint8_t Outcome(Deferred::Reason reason) {
       return QUORUMKIT_RAFT_CAPTURE_BEHIND;
     case Reason::kBackoff:
       return QUORUMKIT_RAFT_CAPTURE_BACKOFF;
+    case Reason::kReplay:
+      return QUORUMKIT_RAFT_CAPTURE_REPLAY;
     case Reason::kInvalid:
       return 0;
   }

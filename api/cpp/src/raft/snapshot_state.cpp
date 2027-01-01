@@ -239,6 +239,7 @@ std::error_code ReplicaState::BuildSnapshot(std::string_view peer, protocol::Sna
              .snapshot = {.position = options_.snapshot, .voters = options_.snapshot_voters}};
   id = ++replication_id_;
   progress.snapshot = {.id = id, .last = options_.snapshot.index};
+  progress.replay_base = options_.snapshot.index;
   return {};
 }
 
@@ -246,6 +247,17 @@ std::size_t ReplicaState::SnapshotFlights() const {
   // A term change or removal discards the peer's progress. Count the
   // outstanding tickets here so no second counter needs the same resets.
   return std::ranges::count_if(progress_, [](const auto& row) { return row.second.snapshot.has_value(); });
+}
+
+bool ReplicaState::ReplayingSnapshot(uint64_t applied) const {
+  const auto base = options_.snapshot.index;
+  if (!base || replica_.GetStatus().role != QUORUMKIT_RAFT_LEADER) return false;
+
+  // Losing the install reply leaves the peer dependent on the same
+  // suffix. A later cut, removal or term change ends this observation.
+  return std::ranges::any_of(progress_, [base, applied](const auto& row) {
+    return row.second.replay_base == base && row.second.matched < applied;
+  });
 }
 
 bool ReplicaState::HasPendingSnapshot(std::string_view peer, uint64_t id) const {
@@ -297,6 +309,7 @@ std::error_code ReplicaState::CompleteSnapshot(std::string_view peer, uint64_t i
   if (response->success) {
     progress.confirmed = true;
     progress.matched = installed;
+    if (installed == status.last_log.index) progress.replay_base = 0;
     progress.next = installed + 1;
     progress.probing = false;
     return AdvanceCommit(status);

@@ -364,6 +364,156 @@ void OversizedState(const fs::path& path) {
   }
 }
 
+// C misses every offer. A and B keep charging fees. The third fee
+// uses log space before A hears back from B, so count it at admission.
+void WaitingBytes(const fs::path& root) {
+  const raft::VoterConfiguration voters{{"a", "b", "c"}, {}};
+  Endpoint a({"fees", "a", voters}, {}, root / "a", true, "book/1", 0);
+  Endpoint b({"fees", "b", voters}, {}, root / "b", true, "book/1", 0);
+  const auto now = Elect(a, b);
+  const auto term = View(a).term;
+  raft::LogPosition fee;
+  assert(!a.driver().Submit(now, term, "7", fee));
+  Exchange(a, b, now);
+  assert(a.TakeUpdates().at(0).data == "7");
+  assert(!a.SaveSnapshot(now, "7"));
+
+  assert(!a.driver().Submit(now, term, "2", fee));
+  Exchange(a, b, now);
+  assert(a.TakeUpdates().at(0).data == "2");
+  const raft::peer::CapturePool pool({1, 1 << 20, 1 << 20, 4096});
+  raft::peer::CaptureRequest request{
+      {.max_log_bytes = 25}, raft::SnapshotCheck::kRoutine, {8, 256, 4096, 4096}, 0, now + 100, 1 << 20};
+  request.grace = {50, 50};
+  const auto check = [&] { return a.ReserveCapture(pool, now, request); };
+  assert(std::get<raft::peer::Deferred>(check()).retry_ms == now + 50);
+
+  request.check = raft::SnapshotCheck::kManual;
+  auto earlier = std::get<raft::peer::CaptureLease>(check());
+  request.check = raft::SnapshotCheck::kRoutine;
+  assert(!a.driver().Submit(now, term, "1", fee));
+  assert(a.TakeUpdates().empty());
+
+  // A queued offer names the old base. Neither the earlier worker nor
+  // a new writer may replace the image before the packet owns its bytes.
+  assert(a.PublishCapture(now, std::move(earlier), "9") == std::errc::operation_in_progress);
+  assert(a.SaveSnapshot(now, "9") == std::errc::operation_in_progress);
+  assert(std::get<raft::peer::Deferred>(check()).reason == raft::peer::Deferred::Reason::kRunning);
+  assert(a.Saves().Take().count == 1 && View(a).snapshot.index == 2);
+
+  // Drain the send queue before changing the base. Delay B's reply
+  // so the new fee still needs the log when the writer takes its cut.
+  const auto append = ToB(a, now);
+  auto job = std::get<raft::peer::CaptureLease>(check());
+  const auto& log = job.Plan().usage;
+  assert(log.since_snapshot.bytes == 25 && log.waiting.bytes == 25);
+  assert(log.applied == 3 && fee.index == 4);
+  assert(!a.PublishCapture(now, std::move(job), "9"));
+  assert(View(a).snapshot.index == 3);
+
+  assert(!a.Complete(now, "b", append.id, b.Receive(now, "a", append.packet)));
+  assert(a.TakeUpdates().at(0).data == "1");
+  assert(View(a).applied == 4);
+}
+
+// A saves 7, applies 2 and adds B. Lose the install reply. Can B
+// finish at 9 with one activation and one ordinary suffix append?
+void ProtectSuffix(const fs::path& root, bool expire) {
+  using namespace raft::peer;
+  const raft::DriverOptions timing{.heartbeat_ms = 10};
+  Endpoint a({"fees", "a", {{"a"}, {}}}, timing, root / "a", true, "book/1", 0);
+  auto now = Tick(a);
+  const auto term = View(a).term;
+  raft::LogPosition fee;
+  assert(!a.driver().Submit(now, term, "7", fee));
+  assert(a.TakeUpdates().at(0).data == "7");
+  assert(!a.SaveSnapshot(now, "7"));
+
+  // A pauses new proposals while adding a voter. Apply the second
+  // fee before starting the change and arm the policy during the copy.
+  assert(!a.driver().Submit(now, term, "2", fee));
+  assert(a.TakeUpdates().at(0).data == "2" && fee.index == 3);
+  const auto until = now + 35;
+
+  raft::MembershipRead read;
+  raft::MembershipView current;
+  assert(!a.driver().BeginMembershipRead(now, term, read));
+  assert(!a.driver().CheckMembershipRead(read, current));
+  const std::vector<std::string> names{"a", "b"};
+  assert(!a.driver().ChangeVoters(now, current, names));
+  Endpoint b({"fees", "b", {}}, timing, root / "b", true, "book/1", now);
+  Exchange(a, b, now);
+  now = Tick(a);
+  const auto offer = ToB(a, now);
+  assert(offer.kind == raft::RequestKind::kSnapshot);
+
+  const CapturePool pool({1, 1 << 20, 1 << 20, 4096});
+  CaptureRequest request{{.max_log_entries = 1, .max_age_ms = 35},
+                         raft::SnapshotCheck::kRoutine,
+                         {8, 256, 4096, 4096},
+                         0,
+                         now + 100,
+                         1 << 20};
+  const auto check = [&] { return a.ReserveCapture(pool, now, request); };
+  const auto ready = [&] { return std::holds_alternative<CaptureLease>(check()); };
+  assert(ready());  // The default leaves every routine trigger alone.
+  request.grace = {50, 0};
+  assert(std::get<Deferred>(check()).reason == Deferred::Reason::kInvalid);
+  request.grace = {50, 26};
+  const auto held = [&] {
+    const auto result = std::get<Deferred>(check());
+    assert(result.reason == Deferred::Reason::kReplay && result.retry_ms == until);
+    assert(View(a).snapshot.index == 2 && a.Saves().Latest()->cut.index == 2);
+  };
+  held();
+
+  // The file entry is a 24-byte header and one byte of command. Pressure
+  // and a manual request can each bypass the delay without spending it.
+  request.grace = {50, 25};
+  assert(ready());
+  request.grace = {50, 26};
+  request.check = raft::SnapshotCheck::kPressure;
+  assert(ready());
+  request.check = raft::SnapshotCheck::kManual;
+  assert(ready());
+  request.check = raft::SnapshotCheck::kRoutine;
+
+  assert(b.Receive(now, "a", offer.packet).empty());
+  assert(b.Pending() && b.Pending()->State() == "7");
+  assert(!b.Prepared(now, b.Pending()->ticket).empty());
+  assert(b.TakeUpdates().at(0).position.index == 2);
+  assert(!a.Complete(now, "b", offer.id, {}));
+  now = Tick(a);
+  const auto retry = ToB(a, now);
+  assert(retry.kind == raft::RequestKind::kSnapshot);
+
+  // Renew the capacity reading with a longer delay. Keep the first alarm.
+  request.policy.max_age_ms.reset();
+  request.grace = {100, 1024};
+  held();
+
+  if (expire) {
+    now = until - 1;
+    held();
+    ++now;
+    assert(!a.PublishCapture(now, std::get<CaptureLease>(check()), "9"));
+    assert(View(a).snapshot.index == 3);
+    return;
+  }
+
+  const auto reply = b.Receive(now, "a", retry.packet);
+  assert(!reply.empty() && !b.Pending() && b.TakeUpdates().empty());
+  assert(!a.Complete(now, "b", retry.id, reply));
+  held();
+  now = Tick(a);
+  const auto suffix = ToB(a, now);
+  assert(suffix.kind == raft::RequestKind::kAppend);
+  assert(!a.Complete(now, "b", suffix.id, b.Receive(now, "a", suffix.packet)));
+  const auto applied = b.TakeUpdates();
+  assert(applied.size() == 1 && Same(applied.front().position, fee) && applied.front().data == "2");
+  assert(now < until && ready());
+}
+
 // Several empty learners ask for the same prefix. Measure actual packet
 // bytes before the transport has any opportunity to refuse a send.
 void PendingOffers(size_t learners) {
@@ -445,6 +595,9 @@ int main() {
   }
   Corrections(path);
   Reopen(fs::path(path) / "b");
+  WaitingBytes(fs::path(path) / "waiting");
+  ProtectSuffix(fs::path(path) / "caught-up", false);
+  ProtectSuffix(fs::path(path) / "expired", true);
   SnapshotVoters(fs::path(path) / "roster");
   SnapshotSize(fs::path(path) / "size");
   OversizedState(fs::path(path) / "large");

@@ -153,6 +153,7 @@ class ReplicaState final {
   [[nodiscard]] std::error_code BuildSnapshot(std::string_view peer, protocol::SnapshotRequest& request, uint64_t& id);
   [[nodiscard]] bool HasPendingSnapshot(std::string_view peer, uint64_t id) const;
   [[nodiscard]] std::size_t SnapshotFlights() const;
+  [[nodiscard]] bool ReplayingSnapshot(uint64_t applied) const;
   [[nodiscard]] std::error_code CompleteSnapshot(std::string_view peer, uint64_t id,
                                                  const protocol::SnapshotResponse* response, bool* contact);
 
@@ -192,6 +193,9 @@ class ReplicaState final {
     std::optional<TimeMs> last_append_send_ms{};
     std::vector<PendingAppend> appends{};
     std::optional<SnapshotFlight> snapshot{};
+    // The last image offered until this peer reaches the tip. Only the
+    // optional local capture scheduler uses it. It proves no contact.
+    uint64_t replay_base = 0;
     std::optional<LeaseContact> lease_contact{};
 
     void RecordError();

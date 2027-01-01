@@ -1,5 +1,7 @@
 #include "driver_access.hpp"
 
+#include <algorithm>
+
 #include "replica_state.hpp"
 
 namespace quorumkit::raft::detail {
@@ -22,6 +24,15 @@ std::error_code DriverAccess::Published(const Driver& driver, SnapshotMetadata& 
   // describe the voters at its own last included entry.
   image = {driver.replica_->SnapshotPosition(), driver.replica_->SnapshotVoters()};
   return {};
+}
+
+bool DriverAccess::ReplayingSnapshot(const Driver& driver) {
+  return driver.replica_->ReplayingSnapshot(driver.applied_);
+}
+
+bool DriverAccess::QueuedSnapshot(const Driver& driver) {
+  return std::ranges::any_of(
+      driver.outgoing_, [](const OutboundRequest& request) { return request.token.kind == RequestKind::kSnapshot; });
 }
 
 bool DriverAccess::ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now) {
