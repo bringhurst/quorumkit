@@ -62,6 +62,11 @@ class SegmentStorage final : public raft::LogStorage {
   uint64_t FirstIndex() const override { return static_cast<uint64_t>(log_->FirstIndex()); }
   uint64_t LastIndex() const override { return static_cast<uint64_t>(log_->LastIndex()); }
 
+  std::optional<uint64_t> BytesThrough(uint64_t index) const override {
+    if (index > kMaxIndex) return std::nullopt;
+    return log_->BytesThrough(static_cast<int64_t>(index));
+  }
+
   std::optional<uint64_t> Term(uint64_t index) const override {
     if (index > kMaxIndex) {
       return std::nullopt;
@@ -203,6 +208,7 @@ class ReplicaStorage final : public raft::Storage {
 
   uint64_t FirstIndex() const override { return log_->FirstIndex(); }
   uint64_t LastIndex() const override { return log_->LastIndex(); }
+  std::optional<uint64_t> BytesThrough(uint64_t index) const override { return log_->BytesThrough(index); }
   std::optional<uint64_t> Term(uint64_t index) const override { return log_->Term(index); }
   std::optional<raft::EntryKind> Kind(uint64_t index) const override { return log_->Kind(index); }
   std::error_code Read(uint64_t index, raft::LogEntry& entry) const override { return log_->Read(index, entry); }

@@ -44,6 +44,12 @@ class LogStorage {
   [[nodiscard]] virtual std::optional<EntryKind> Kind(uint64_t index) const = 0;
   [[nodiscard]] virtual std::error_code Read(uint64_t index, LogEntry& entry) const = 0;
 
+  // Optional indexed measurement for local snapshot policy. Count encoded
+  // records from FirstIndex() through index, including both endpoints.
+  // FirstIndex() - 1 names the empty prefix. Return no value when the
+  // count is unavailable. Never scan the records or issue I/O here.
+  [[nodiscard]] virtual std::optional<uint64_t> BytesThrough(uint64_t) const { return std::nullopt; }
+
   // Check the entry against the store's format and size limits without writing.
   [[nodiscard]] virtual std::error_code Validate(LogEntryView entry) const = 0;
 

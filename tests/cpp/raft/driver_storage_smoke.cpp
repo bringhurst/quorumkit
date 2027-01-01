@@ -5,6 +5,48 @@
 namespace quorumkit::raft::test {
 namespace {
 
+// The image is durable at 1. The custom store still has the matching
+// prefix. Only the second record belongs to the unapplied suffix.
+void MeasureAboveImage() {
+  struct Indexed final : VolatileStorage {
+    using VolatileStorage::VolatileStorage;
+    std::optional<uint64_t> tip = UINT64_MAX;
+    std::optional<uint64_t> BytesThrough(uint64_t index) const override {
+      assert(index == 1 || index == 2);
+      return index == 1 ? UINT64_MAX - 25 : tip;
+    }
+  };
+
+  MemoryDisk disk;
+  disk.term_vote = {.term = 2, .voted_for = "b"};
+  disk.log = {{.term = 1, .kind = EntryKind::kNoOp, .data = {}, .voters = {}},
+              {.term = 2, .kind = EntryKind::kData, .data = "7", .voters = {}}};
+  auto storage = std::make_unique<Indexed>(disk);
+  auto* index = storage.get();
+  Startup startup;
+  startup.find_snapshot = [](std::optional<SnapshotMetadata>& out) {
+    out = SnapshotMetadata{{1, 1}, Config().initial_voters};
+    return std::error_code{};
+  };
+  startup.load_snapshot = [](const auto&) { return std::error_code{}; };
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::move(storage), startup, 0, [](uint64_t, LogEntry) { return std::error_code{}; }, ec);
+  assert(driver && !ec && disk.first == 1);
+  LogUsage usage;
+  assert(!driver->GetLogUsage(usage));
+  assert(usage.since_snapshot.bytes == 0 && usage.waiting.bytes == 25);
+  assert(usage.snapshot.index == 1 && usage.applied == 1 && usage.tip.index == 2);
+
+  // An incomplete or decreasing measurement cannot justify subtraction.
+  for (auto invalid : {std::optional<uint64_t>{}, std::optional<uint64_t>{7}}) {
+    index->tip = invalid;
+    assert(!driver->GetLogUsage(usage));
+    assert(!usage.since_snapshot.bytes && !usage.waiting.bytes);
+    assert(!usage.since_snapshot.entries && usage.waiting.entries == 1);
+  }
+}
+
 void RecoverAfterSelfVoteWriteFailure(bool vote_survives) {
   const std::vector<std::string> old_voters{"a", "b", "c"};
   const VoterConfiguration joint{.peers = {"a", "d", "e"}, .old_peers = old_voters};
@@ -157,12 +199,18 @@ void CompleteFollowerWriteOffThread() {
   assert(driver->ReceiveAppend(400, request.header, {}, reply) == pending);
   assert(driver->ReadAppliedData(1, data) == pending && driver->SetReadOnly(true) == pending);
   assert(driver->CheckReadBarrier({}) == pending);
+
+  // Sampling cannot touch the store while the append worker owns it.
+  LogUsage usage;
+  usage.applied = 99;
+  assert(driver->GetLogUsage(usage) == pending && usage.applied == 99);
   assert(applied.empty() && reply.term == 99);
   resume.set_value();
   const auto failed = io.get();
 
   assert(driver->Tick(400) == pending && applied.empty());
   assert(driver->CompleteAppend(2, failed, reply) == std::errc::io_error);
+  assert(driver->GetLogUsage(usage) == std::errc::io_error && usage.applied == 99);
   assert(reply.term == 99 && applied.empty() && disk.log.size() == 1 && disk.log.front().data == "first");
   assert(driver->Tick(3) == std::errc::io_error);
   driver.reset();
@@ -177,6 +225,11 @@ void CompleteFollowerWriteOffThread() {
   assert(!driver->CompleteAppend(6, done, reply) && reply.success && reply.last_index == 2);
   assert((applied == std::vector<std::string>{"first", "second"}));
   assert(driver->CompleteAppend(7, done, reply) == std::errc::invalid_argument);
+
+  // This host has no byte index. Both entry counts are still known.
+  assert(!driver->GetLogUsage(usage));
+  assert(usage.applied == 2 && usage.since_snapshot.entries == 2 && usage.waiting.entries == 0);
+  assert(!usage.since_snapshot.bytes && !usage.waiting.bytes);
 
   auto canceled = request;
   canceled.header.term = 3;
@@ -414,6 +467,7 @@ void AppendedBeforeApplyFailure() {
 }  // namespace quorumkit::raft::test
 
 int main() {
+  quorumkit::raft::test::MeasureAboveImage();
   quorumkit::raft::test::RecoverAfterSelfVoteWriteFailure(false);
   quorumkit::raft::test::RecoverAfterSelfVoteWriteFailure(true);
   quorumkit::raft::test::RecoverAfterFollowerWriteFailure(false);

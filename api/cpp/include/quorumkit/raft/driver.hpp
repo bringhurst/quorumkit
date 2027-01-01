@@ -136,6 +136,23 @@ struct PeerReplication {
   std::optional<TimeMs> last_append_send_ms{};  // Send time of the latest current-term AppendEntries reply.
 };
 
+// One owner's visible log at three inclusive positions. A snapshot can
+// cover the applied part after the host finishes all application work.
+// The remaining entries still need the log. Byte counts exclude the
+// snapshot itself, file metadata and any hidden prefix in a live segment.
+struct LogUsage {
+  struct Size {
+    uint64_t entries = 0;
+    std::optional<uint64_t> bytes;  // Absent if the store has no encoded size.
+  };
+
+  LogPosition snapshot{};
+  uint64_t applied = 0;
+  LogPosition tip{};
+  Size since_snapshot;  // (snapshot.index, applied]
+  Size waiting;         // (applied, tip.index]
+};
+
 struct ReplicaView {
   Role role;
   uint64_t term;
@@ -350,6 +367,9 @@ class Driver final {
   [[nodiscard]] std::error_code TransferLeadership(TimeMs now, uint64_t expected_term, std::optional<std::string> peer);
   [[nodiscard]] bool TransferInProgress() const;
   [[nodiscard]] std::error_code GetView(ReplicaView& view) const;
+  // Sample between events. An outstanding append worker owns the store
+  // until completion. Leave usage untouched on failure.
+  [[nodiscard]] std::error_code GetLogUsage(LogUsage& usage) const;
   [[nodiscard]] uint64_t AppliedIndex() const;
 
   // Has this voter applied a committed position from the same group?

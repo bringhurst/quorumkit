@@ -156,6 +156,34 @@ std::error_code Driver::GetView(ReplicaView& view) const {
   return {};
 }
 
+std::error_code Driver::GetLogUsage(LogUsage& usage) const {
+  Status status;
+  if (auto ec = GetStatus(status)) return ec;
+
+  const auto base = replica_->SnapshotPosition();
+  const auto tip = status.last_log;
+  if (base.index > applied_ || applied_ > tip.index) {
+    return std::make_error_code(std::errc::state_not_recoverable);
+  }
+
+  LogUsage next{.snapshot = base, .applied = applied_, .tip = tip, .since_snapshot = {}, .waiting = {}};
+  next.since_snapshot.entries = applied_ - base.index;
+  next.waiting.entries = tip.index - applied_;
+
+  // A published image can lead the physical prefix during recovery.
+  // Subtract the store's count at the cut before charging applied bytes.
+  const auto cut = replica_->BytesThrough(base.index);
+  const auto applied = base.index == applied_ ? cut : replica_->BytesThrough(applied_);
+  const auto last = applied_ == tip.index ? applied : replica_->BytesThrough(tip.index);
+  if (cut && applied && last && *cut <= *applied && *applied <= *last) {
+    next.since_snapshot.bytes = *applied - *cut;
+    next.waiting.bytes = *last - *applied;
+  }
+
+  usage = next;
+  return {};
+}
+
 uint64_t Driver::AppliedIndex() const { return applied_; }
 
 std::error_code Driver::AdvanceClock(TimeMs now) {
