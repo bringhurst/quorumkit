@@ -40,6 +40,52 @@ isolation and then a whole conversation with a follower.
   Batches carry up to 128 entries. Both drivers run in memory. A virtual
   clock skips the waits.
 
+## Which group has the file?
+
+Alice has 65,536 files to check at the National Goose Registry. How much
+longer does it take to find each owner when the map grows from 16 rows
+to 65,536? Run the same lookups through all five language APIs.
+
+Use the Release build above. Run the commands from the checkout root.
+To run all five, install Rust 1.85 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+with Python 3.11 or newer, JDK 25 and the [Java build tools](../website/docs/java/first-order.md#open-for-business).
+
+```sh
+cmake --build build-perf --parallel 4
+cmake --install build-perf --prefix "$PWD/build-perf/sdk"
+export LIBRARY_PATH="$PWD/build-perf/sdk/lib"
+if [ "$(uname)" = Darwin ]; then
+  export DYLD_LIBRARY_PATH="$LIBRARY_PATH"
+  export QUORUMKIT_NATIVE="$LIBRARY_PATH/libquorumkit_native.dylib"
+else
+  export LD_LIBRARY_PATH="$LIBRARY_PATH"
+  export QUORUMKIT_NATIVE="$LIBRARY_PATH/libquorumkit_native.so"
+fi
+
+./build-perf/benchmarks/quorumkit_benchmarks --benchmark_filter=RingLookup \
+  --benchmark_min_time=0.1s --benchmark_repetitions=5
+cargo bench --manifest-path api/rust/Cargo.toml --bench lookup
+(cd api/java && ./gradlew shadowJar)
+java --enable-native-access=ALL-UNNAMED -Djava.library.path="$LIBRARY_PATH" \
+  -cp api/java/build/libs/quorumkit-all.jar benchmarks/Lookup.java
+uv run --locked python api/python/examples/lookup_cost.py
+```
+
+Each program builds a complete map with 16, 256 and 65,536 rows. Row
+zero belongs to group 1. The high 16 bits of each key give its slot.
+Start at slot zero and advance by 40,503 modulo 65,536. The stride is odd,
+so each pass visits every slot once. With 256 rows, slots 0 through 255
+belong to group 1 and slot 256 belongs to group 2.
+
+Compare the middle of five wall clock samples in nanoseconds per lookup.
+Each lookup checks the group ID against the slot number. The clock skips
+map creation and key generation. Google Benchmark times whole passes in
+[C and C++](sharding.cpp). [Rust](../api/rust/benches/lookup.rs) and
+[Python](../api/python/examples/lookup_cost.py) skip two warmup passes.
+[Java](Lookup.java) skips 100 to give the JVM time to compile the loop.
+Timing includes the cost of returning a row to the caller. C and Rust
+borrow a row. C++, Java and Python return a copy.
+
 ## What does the line at the sign cost?
 
 Five boards list *Gale* for inspection. The last door, E, wants to

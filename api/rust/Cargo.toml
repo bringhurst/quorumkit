@@ -6,7 +6,7 @@ rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/bringhurst/quorumkit"
 description = "Run Raft voters, ABD registers and SWIM detectors with the QuorumKit native SDK"
-include = ["src/**", "examples/**", "tests/**", "README.md"]
+include = ["src/**", "examples/**", "tests/**", "benches/**", "README.md"]
 
 [features]
 raft-peer = []
@@ -19,6 +19,10 @@ required-features = ["raft-peer"]
 [[example]]
 name = "printer"
 required-features = ["swim"]
+
+[[bench]]
+name = "lookup"
+harness = false
 
 [lints.rust]
 missing_docs = "deny"
