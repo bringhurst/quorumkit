@@ -229,6 +229,11 @@ fn snapshot_state_sizes() -> Result<(), PeerError> {
     back.tick(back.status()?.deadline)?;
     assert_eq!(back.state()?.total, 5);
     assert_eq!(back.progress().last_update, Some(last));
+    let replayed = back.diagnostics()?;
+    assert!(!replayed.stopped && !replayed.needs_drain);
+    assert_eq!(replayed.last_restore.unwrap().index, 4);
+    assert_eq!(replayed.log.unwrap().first_index, 5);
+    assert_eq!(replayed.last_update, Some(last));
     Ok(())
 }
 
@@ -413,6 +418,10 @@ fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
     let mut reopened = registry.reopen("a", now)?;
     assert_eq!(reopened.state()?.restored, Some(edit));
     assert_eq!(reopened.progress().last_update, Some(edit));
+    let active = reopened.diagnostics()?;
+    assert_eq!(active.last_restore, Some(edit));
+    assert_eq!(active.log.unwrap().snapshot, Some(edit));
+    assert_eq!(active.image_step, quorumkit::raft::ImageStep::Idle);
     assert!(reopened.state()?.edits.is_empty());
 
     // Restoring the last edit covers the earlier empty command too.
@@ -439,6 +448,82 @@ fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
     Ok(())
 }
 
+// The election replays both fees in one event. A failed callback leaves
+// the last successful position in its original term, even after close.
+#[test]
+fn stop_above_snapshot() -> Result<(), PeerError> {
+    struct Book {
+        total: u8,
+        refuse: u8,
+    }
+
+    impl StateMachine for Book {
+        const SNAPSHOT_FORMAT: Option<&'static str> = Some("fees/1");
+
+        fn apply(&mut self, fee: Entry<'_>) -> io::Result<()> {
+            if fee.data == [self.refuse] {
+                return Err(io::Error::other("cannot load fee"));
+            }
+            self.total += fee.data[0];
+            Ok(())
+        }
+
+        fn snapshot(&self) -> io::Result<Vec<u8>> {
+            Ok(vec![self.total])
+        }
+
+        fn prepare_restore(&self, image: Entry<'_>) -> io::Result<Self> {
+            if image.data == [self.refuse] {
+                return Err(io::Error::other("cannot load book"));
+            }
+            Ok(Self {
+                total: image.data[0],
+                refuse: self.refuse,
+            })
+        }
+    }
+
+    let registry = Registry::new();
+    let path = registry.0.join("a");
+    let start = Instant::now();
+    let book = |refuse| Book { total: 0, refuse };
+    let (cut, first, second) = {
+        let mut a = Peer::create("fees", "a", &path, &["a"], book(0), start)?;
+        let now = a.status()?.deadline;
+        a.tick(now)?;
+        let term = a.status()?.term;
+        let cut = a.propose(now, term, &[7])?;
+        a.snapshot(now)?;
+        let first = a.propose(now, term, &[2])?;
+        let second = a.propose(now, term, &[1])?;
+        assert_eq!(a.state()?.total, 10);
+        (cut, first, second)
+    };
+
+    let reopen = |fee| Peer::reopen("fees", "a", &path, book(fee), start);
+    assert!(matches!(reopen(7), Err(PeerError::Application(_))));
+    for (fee, expected) in [(2, cut), (1, first)] {
+        let mut a = reopen(fee)?;
+        assert_eq!(a.state()?.total, 7);
+        assert!(matches!(
+            a.tick(a.status()?.deadline),
+            Err(PeerError::Application(_))
+        ));
+        let view = a.diagnostics()?;
+        assert!(view.stopped && view.needs_drain);
+        assert!(view.log.unwrap().applied >= second.index);
+        assert_eq!(view.last_restore, Some(cut));
+        assert_eq!(view.last_update, Some(expected));
+        assert_eq!(a.progress().last_update, Some(expected));
+    }
+
+    let mut back = reopen(0)?;
+    back.tick(back.status()?.deadline)?;
+    assert_eq!(back.state()?.total, 10);
+    assert_eq!(back.diagnostics()?.last_update, Some(second));
+    Ok(())
+}
+
 #[test]
 fn failed_snapshot_publication_stops_the_voter() -> Result<(), PeerError> {
     let registry = Registry::new();
@@ -451,7 +536,11 @@ fn failed_snapshot_publication_stops_the_voter() -> Result<(), PeerError> {
     assert!(matches!(a.snapshot(now), Err(PeerError::Stopped)));
     assert_eq!(a.progress().group, "registry");
     assert_eq!(a.progress().last_update, Some(edit));
+    let failed = a.diagnostics()?;
+    assert!(failed.stopped && failed.log.unwrap().snapshot.is_none());
+    assert_eq!(failed.last_update, Some(edit));
     assert!(matches!(a.tick(now), Err(PeerError::Stopped)));
+    assert_eq!(a.diagnostics()?, failed);
     assert!(matches!(a.take_requests(), Err(PeerError::Stopped)));
     Ok(())
 }
@@ -494,6 +583,10 @@ fn an_error_or_panic_closes_only_the_failed_voter() -> Result<(), PeerError> {
         assert!(matches!(a.status(), Err(PeerError::Stopped)));
         assert_eq!(a.progress().group, "registry");
         assert_eq!(a.progress().last_update, Some(first));
+        let failed = a.diagnostics()?;
+        assert!(failed.stopped && failed.needs_drain);
+        assert_eq!(failed.log.unwrap().applied, first.index + 1);
+        assert_eq!(failed.last_update, Some(first));
 
         let mut recovered = registry.reopen("a", now)?;
         recovered.tick(recovered.status()?.deadline)?;

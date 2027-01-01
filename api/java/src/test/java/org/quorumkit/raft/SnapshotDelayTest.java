@@ -1,7 +1,9 @@
 package org.quorumkit.raft;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.quorumkit.raft.ReplicaTest.SUMS;
 import static org.quorumkit.raft.ReplicaTest.WAIT;
 
@@ -14,6 +16,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -97,6 +100,10 @@ class SnapshotDelayTest {
     assertEquals(9L, b.readAtLeast(added, WAIT));
     assertEquals(cut.index(), b.status().snapshotIndex());
     assertEquals(fee, b.lastUpdate().orElseThrow());
+    var active = b.diagnostics();
+    assertTrue(active.image().isEmpty());
+    assertEquals(cut, active.lastRestore().orElseThrow());
+    assertEquals(fee, active.lastUpdate().orElseThrow());
     assertEquals(1, link.restores.get());
     return added;
   }
@@ -151,6 +158,54 @@ class SnapshotDelayTest {
         b.engine.driver.close();
         clock.shutdown();
       }
+    }
+  }
+
+  @Test
+  void refuseTheImageBeforePublishing() throws InterruptedException {
+    var clock = new Timeline();
+    var link = new Link(Runnable::run);
+    var group = Raft.group("fees").transport(link);
+    var checking = new AtomicReference<Diagnostics>();
+    var owner = new AtomicReference<Replica<Long, Long, Long>>();
+    var broken =
+        SUMS.snapshotsWith(
+            "large-sum/1",
+            Codec.of(
+                value -> new byte[0],
+                bytes -> {
+                  checking.set(owner.get().diagnostics());
+                  throw new IllegalArgumentException("Wrong book");
+                }));
+    var a =
+        Engine.open(group.localPeer("a").bootstrap("a"), link.book(), clock, 42, Optional.empty());
+    var b = Engine.open(group.localPeer("b").joinAsLearner(), broken, clock, 42, Optional.empty());
+    owner.set(b);
+    try (a;
+        b) {
+      var leader = a.awaitLeadership(WAIT);
+      var cut = leader.submitWithPosition(7L).position();
+      a.saveSnapshot();
+      // A admitted the promotion. A timeout alone cannot tell its caller what B saved.
+      var unknown =
+          assertThrows(OutcomeUnknownException.class, () -> leader.addVoter("b", PROMOTION));
+      assertInstanceOf(RequestTimeoutException.class, unknown.getCause());
+
+      var expected =
+          new Diagnostics.Image(
+              new Diagnostics.Position(cut.term(), cut.index()),
+              /* install= */ true,
+              Diagnostics.Step.CHECK);
+      assertEquals(expected, checking.get().image().orElseThrow());
+      var failed = b.diagnostics();
+      assertTrue(failed.stopped() && failed.needsDrain());
+      assertTrue(failed.log().snapshot().isEmpty());
+      assertTrue(failed.lastRestore().isEmpty());
+      assertEquals(expected, failed.image().orElseThrow());
+    } finally {
+      a.engine.driver.close();
+      b.engine.driver.close();
+      clock.shutdown();
     }
   }
 

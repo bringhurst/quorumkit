@@ -111,6 +111,7 @@ class TestPeer:
                     a.tick,
                     a.take_requests,
                     lambda: a.progress,
+                    lambda: a.diagnostics,
                 ):
                     with pytest.raises(RuntimeError):
                         other.submit(call).result()
@@ -222,6 +223,10 @@ class TestPeer:
             pytest.fail("Opened an unreadable book")
         assert isinstance(failure.value.__cause__, ValueError)
         assert failed.progress.last_update is None
+        view = failed.diagnostics
+        assert view.stopped and view.needs_drain and view.log is None
+        assert view.image_step is raft.ImageStep.CHECK_REOPEN
+        assert view.last_restore is None and view.last_update is None
         assert not images
         assert tail.read_bytes() == saved + b"x"
         assert image.read_bytes() == original
@@ -503,6 +508,54 @@ class TestPeer:
 
         assert recovered.progress == raft.ApplicationProgress("registry", first)
 
+    def test_stop_above_snapshot(self) -> None:
+        total = 0
+        refuse = 0
+
+        def charge(entry: raft.Entry) -> None:
+            nonlocal total
+            fee = int.from_bytes(entry.data, "big")
+            if fee == refuse:
+                raise ValueError("Cannot load the fee")
+            total += fee
+
+        with self.peer(bootstrap=["a"], apply=charge, restore=charge) as a:
+            self.advance(a)
+            cut = a.propose(a.status.term, b"\x07")
+            a.snapshot(b"\x07")
+            first = a.propose(a.status.term, b"\x02")
+            second = a.propose(a.status.term, b"\x01")
+            assert total == 10
+
+        total = 0
+        refuse = 7
+        broken = self.peer(apply=charge, restore=charge)
+        with pytest.raises(raft.ApplicationError), broken:
+            pytest.fail("The snapshot activation failed")
+        assert broken.diagnostics.image_step is raft.ImageStep.ACTIVATE_REOPEN
+        assert broken.diagnostics.last_update is None and total == 0
+
+        # Both commands arrive during the new leader's opening event.
+        for fee, expected, amount in [(2, cut, 7), (1, first, 9)]:
+            refuse = fee
+            total = 0
+            with self.peer(apply=charge, restore=charge) as back:
+                assert total == 7
+                with pytest.raises(raft.ApplicationError) as failure:
+                    self.advance(back)
+            assert isinstance(failure.value.__cause__, ValueError)
+            view = back.diagnostics
+            assert view.stopped and view.needs_drain
+            assert view.log and view.log.applied >= second.index
+            assert view.last_restore == cut and view.last_update == expected
+            assert back.progress.last_update == expected and total == amount
+
+        total = 0
+        refuse = 0
+        with self.peer(apply=charge, restore=charge) as recovered:
+            self.advance(recovered)
+            assert total == 10 and recovered.diagnostics.last_update == second
+
     def test_interrupt_closes_only_one_voter(self) -> None:
         def interrupted(entry: raft.Entry) -> None:
             raise KeyboardInterrupt
@@ -533,6 +586,10 @@ class TestPeer:
             with pytest.raises(RuntimeError):
                 a.snapshot(b"Steve")
             assert a.progress == raft.ApplicationProgress("registry", edit)
+            stopped = a.diagnostics
+            assert stopped.stopped and stopped.last_update == edit
+            assert stopped.log is not None and stopped.log.snapshot is None
+            assert stopped.log.tip == edit and stopped.log.first_index == 1
             with pytest.raises(RuntimeError):
                 a.tick()
 
@@ -607,6 +664,17 @@ class TestPeer:
                 assert isinstance(error.value.__cause__, ValueError)
                 assert b.progress.last_update is None and not self.entries["b"]
 
+            failed = b.diagnostics
+            assert failed.stopped and failed.needs_drain and failed.image == cut
+            assert failed.last_restore is None and failed.last_update is None
+            assert failed.log is not None
+            if failure == "prepare":
+                assert failed.image_step is raft.ImageStep.CHECK_INSTALL
+                assert failed.log.snapshot is None
+            else:
+                assert failed.image_step is raft.ImageStep.ACTIVATE_INSTALL
+                assert failed.log.snapshot == cut
+
             assert events == (
                 ["prepare"] if failure == "prepare" else ["prepare", "activate"]
             )
@@ -622,6 +690,14 @@ class TestPeer:
                 assert recovered == [raft.Entry(cut, b"7")]
                 assert self.entries["b"] == [raft.Entry(fee, b"2")]
                 assert back.progress.last_update == fee
+                active = back.diagnostics
+                assert not active.stopped and not active.needs_drain
+                assert active.image_step is raft.ImageStep.IDLE
+                assert active.last_restore == cut and active.last_update == fee
+                assert active.log is not None and active.log.snapshot == cut
+                assert active.log.first_index == cut.index + 1
+            assert back.diagnostics.stopped and not active.stopped
+            assert b.diagnostics == failed
 
     def test_grow_to_four_and_shrink_to_one(self) -> None:
         with (

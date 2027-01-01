@@ -58,11 +58,24 @@ static View Inspect(Peer* peer) {
   return view;
 }
 
+static quorumkit_raft_diagnostics Diagnostics(const Peer* peer) {
+  quorumkit_raft_diagnostics copy;
+  assert(quorumkit_raft_peer_diagnostics(peer, &copy) == QUORUMKIT_RAFT_PEER_OK);
+  if (copy.has_log) {
+    assert(copy.log.first_index == copy.log.snapshot.index + 1);
+    assert(copy.log.snapshot.index <= copy.log.applied && copy.log.applied <= copy.log.committed);
+    assert(copy.log.committed <= copy.log.tip.index);
+  }
+  return copy;
+}
+
 static void Progress(Peer* peer, const char* group, Position last) {
   quorumkit_raft_application_progress progress;
   assert(quorumkit_raft_peer_progress(peer, &progress) == QUORUMKIT_RAFT_PEER_OK);
   assert(strcmp(progress.group, group) == 0);
   assert(progress.last_update.term == last.term && progress.last_update.index == last.index);
+  const quorumkit_raft_diagnostics view = Diagnostics(peer);
+  assert(view.last_update.term == last.term && view.last_update.index == last.index);
 }
 
 static void Drained(Peer* peer) {
@@ -85,6 +98,9 @@ static void* OtherThread(void* peer) {
   assert(quorumkit_raft_peer_progress(peer, &progress) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(!progress.group);
 
+  quorumkit_raft_diagnostics copy = {.image_step = 99};
+  assert(quorumkit_raft_peer_diagnostics(peer, &copy) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(copy.image_step == 99);
   assert(quorumkit_raft_peer_tick(peer, 5000) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_connect(peer, "missing", 1000) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_wait(peer, 5000, 0) == QUORUMKIT_RAFT_PEER_INVALID);
@@ -181,13 +197,20 @@ static void SnapshotSizes(void) {
   assert(quorumkit_raft_peer_prepared(a, saved.ticket) == QUORUMKIT_RAFT_PEER_OK);
   assert(Take(a, QUORUMKIT_RAFT_RESTORE).position.index == 4);
   Drained(a);
+
+  // The old suffix is on disk. Only the new election can establish its commit.
+  const quorumkit_raft_diagnostics restored = Diagnostics(a);
+  assert(restored.log.tip.index == 6 && restored.log.committed == 4 && restored.last_restore.index == 4);
   assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
   for (unsigned index = 5; index <= 6; ++index) {
     const Effect applied = Take(a, QUORUMKIT_RAFT_APPLY);
     assert(applied.position.index == index && applied.bytes.size == 1 && applied.bytes.data[0] == one);
+    const quorumkit_raft_diagnostics applying = Diagnostics(a);
+    assert(applying.last_update.index == index - 1 && applying.last_restore.index == 4);
   }
   Drained(a);
   Progress(a, "fees", last);
+  assert(Diagnostics(a).last_restore.index == 4);
   quorumkit_raft_peer_close(a);
 }
 
@@ -250,6 +273,9 @@ static void One(void) {
   const Commit edit = {"registry", applied.position};
   Progress(a, "registry", (Position){0});
   assert(quorumkit_raft_peer_progress(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_diagnostics(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  const quorumkit_raft_diagnostics waiting = Diagnostics(a);
+  assert(waiting.has_log && waiting.needs_drain && waiting.log.applied == 2 && !waiting.last_update.index);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
@@ -262,7 +288,11 @@ static void One(void) {
   assert(quorumkit_raft_peer_check_applied(a, (Commit){"fees", position}) == QUORUMKIT_RAFT_PEER_INVALID);
 
   assert(quorumkit_raft_peer_snapshot(a, now, command) == QUORUMKIT_RAFT_PEER_OK);
+  const quorumkit_raft_diagnostics saved = Diagnostics(a);
+  assert(saved.has_log && !saved.stopped && !saved.needs_drain && saved.log.snapshot.index == 2);
+  assert(saved.log.tip.index == 2 && saved.log.first_index == 3 && !saved.last_restore.index);
   quorumkit_raft_peer_close(a);
+  assert(!waiting.log.snapshot.index && !waiting.last_update.index);
   assert(Reopen("registry", "b", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(Reopen("other", "a", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
   assert(Create("registry", "a", "one", voters, 1, 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);
@@ -316,7 +346,53 @@ static void FailedSave(void) {
   Effect effect;
   assert(quorumkit_raft_peer_next(a, &effect) == QUORUMKIT_RAFT_PEER_STOPPED);
   Progress(a, "registry", position);
+  const quorumkit_raft_diagnostics failed = Diagnostics(a);
+  assert(failed.stopped && failed.has_log && !failed.log.snapshot.index && failed.log.applied == position.index);
   quorumkit_raft_peer_close(a);
+}
+
+// Stop at activation and at each of the two fees above the cut. The
+// position moves only when the host asks for the next effect.
+static void StopAboveCut(void) {
+  Peer* a;
+  assert(Create("fees", "a", "fees", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t now = Inspect(a).deadline_ms;
+  assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t term = Inspect(a).term;
+  const uint8_t fees[] = {7, 2, 1};
+  Position edits[3];
+  for (int i = 0; i < 3; ++i) {
+    const Bytes bytes = {fees + i, 1};
+    assert(quorumkit_raft_peer_submit(a, now, term, bytes, &edits[i]) == QUORUMKIT_RAFT_PEER_OK);
+    assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == edits[i].index);
+    Drained(a);
+    if (i == 0) assert(quorumkit_raft_peer_snapshot(a, now, bytes) == QUORUMKIT_RAFT_PEER_OK);
+  }
+  quorumkit_raft_peer_close(a);
+
+  for (int stop = 0; stop <= 3; ++stop) {
+    assert(Reopen("fees", "a", "fees", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+    const Effect image = Take(a, QUORUMKIT_RAFT_PREPARE_IMAGE);
+    assert(image.bytes.size == 1 && image.bytes.data[0] == 7);
+    assert(quorumkit_raft_peer_prepared(a, image.ticket) == QUORUMKIT_RAFT_PEER_OK);
+    assert(Take(a, QUORUMKIT_RAFT_RESTORE).position.index == edits[0].index);
+    if (stop > 0) {
+      Drained(a);
+      assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
+      for (int i = 1; i <= stop && i < 3; ++i) {
+        const Effect fee = Take(a, QUORUMKIT_RAFT_APPLY);
+        assert(fee.position.index == edits[i].index && fee.position.term == term);
+        assert(fee.bytes.size == 1 && fee.bytes.data[0] == fees[i]);
+      }
+      if (stop == 3) Drained(a);
+    }
+
+    Progress(a, "fees", stop ? edits[stop - 1] : (Position){0});
+    const quorumkit_raft_diagnostics view = Diagnostics(a);
+    assert(view.last_restore.index == (stop ? edits[0].index : 0));
+    assert(view.needs_drain == (stop < 3));
+    quorumkit_raft_peer_close(a);
+  }
 }
 
 // The next election commits two commands from the previous term together.
@@ -497,6 +573,22 @@ static void Round(Peer* a, Peer* b, uint64_t now) {
   Drained(a);
 }
 
+// Fail the first publication after the host checks the candidate. Keep
+// the last complete log view and stop before giving A a reply.
+static void FailInstall(Peer* b, uint64_t now, Bytes packet, Position cut) {
+  assert(quorumkit_raft_peer_deliver(b, now, "a", packet) == QUORUMKIT_RAFT_PEER_OK);
+  const Effect image = Take(b, QUORUMKIT_RAFT_PREPARE_IMAGE);
+  assert(mkdir("target/quorumkit/image", 0700) == 0);
+  assert(quorumkit_raft_peer_prepared(b, image.ticket) == QUORUMKIT_RAFT_PEER_STOPPED);
+
+  const quorumkit_raft_diagnostics failed = Diagnostics(b);
+  assert(failed.stopped && failed.image_step == QUORUMKIT_RAFT_IMAGE_INSTALL_FAILED);
+  assert(failed.image.index == cut.index && failed.image.term == cut.term);
+  assert(failed.has_log && !failed.log.snapshot.index && !failed.last_restore.index);
+  Bytes reply = {0};
+  assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_STOPPED);
+}
+
 // Stop in RESTORE before returning the install reply. The new owner
 // must load the image again and cannot release the previous owner's reply.
 static void StopDuringRestore(void) {
@@ -526,34 +618,64 @@ static void StopDuringRestore(void) {
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
   const Effect send = Take(a, QUORUMKIT_RAFT_SEND);
   Drained(a);
+  FailInstall(b, now, send.bytes, edit);
+  quorumkit_raft_peer_close(b);
+  assert(rmdir("target/quorumkit/image") == 0);
+
+  assert(Reopen("snapshot", "b", "target", now, &b) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_deliver(b, now, "a", send.bytes) == QUORUMKIT_RAFT_PEER_OK);
   Bytes reply = {0};
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  const quorumkit_raft_diagnostics offered = Diagnostics(b);
+  assert(offered.has_log && offered.image_step == QUORUMKIT_RAFT_IMAGE_CHECK_INSTALL);
+  assert(offered.needs_drain && !offered.log.snapshot.index && offered.image.index == edit.index);
   const Effect candidate = Take(b, QUORUMKIT_RAFT_PREPARE_IMAGE);
   assert(candidate.position.index == edit.index && candidate.bytes.size == command.size);
   assert(memcmp(candidate.bytes.data, command.data, command.size) == 0);
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_prepared(b, send.ticket) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(Diagnostics(b).image_step == QUORUMKIT_RAFT_IMAGE_CHECK_INSTALL);
   assert(quorumkit_raft_peer_prepared(b, candidate.ticket) == QUORUMKIT_RAFT_PEER_OK);
   assert(Take(b, QUORUMKIT_RAFT_RESTORE).position.index == edit.index);
+  const quorumkit_raft_diagnostics published = Diagnostics(b);
+  assert(published.log.snapshot.index == edit.index && published.log.applied == edit.index);
+  assert(published.image_step == QUORUMKIT_RAFT_IMAGE_ACTIVATE_INSTALL && !published.last_restore.index);
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(!reply.data && !reply.size);
   Progress(b, "snapshot", (Position){0});
   quorumkit_raft_peer_close(b);
 
   assert(Reopen("snapshot", "b", "target", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  const quorumkit_raft_diagnostics opening = Diagnostics(b);
+  assert(!opening.has_log && opening.image_step == QUORUMKIT_RAFT_IMAGE_CHECK_REOPEN);
+  assert(opening.image.index == edit.index && !opening.last_restore.index);
   const Effect reopened = Take(b, QUORUMKIT_RAFT_PREPARE_IMAGE);
   assert(quorumkit_raft_peer_prepared(b, candidate.ticket) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_prepared(b, reopened.ticket) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Diagnostics(b).image_step == QUORUMKIT_RAFT_IMAGE_ACTIVATE_REOPEN);
   assert(Take(b, QUORUMKIT_RAFT_RESTORE).position.index == edit.index);
+  assert(!Diagnostics(b).last_restore.index);
   Drained(b);
   Progress(b, "snapshot", edit);
+  const quorumkit_raft_diagnostics active = Diagnostics(b);
+  assert(active.has_log && !active.needs_drain && active.last_restore.index == edit.index);
+  assert(active.image_step == QUORUMKIT_RAFT_IMAGE_IDLE && !active.image.index);
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_EMPTY);
   assert(quorumkit_raft_peer_deliver(b, now, "a", send.bytes) == QUORUMKIT_RAFT_PEER_OK);
   Drained(b);  // Already covered. Do not restore a third time.
   assert(Reply(b).size);
   quorumkit_raft_peer_close(b);
   quorumkit_raft_peer_close(a);
+
+  // On a new open, an unreadable log marker leaves no driver view.
+  assert(truncate("target/quorumkit/log/log_meta", 1) == 0);
+  assert(Reopen("snapshot", "b", "target", now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  const Effect damaged = Take(b, QUORUMKIT_RAFT_PREPARE_IMAGE);
+  assert(quorumkit_raft_peer_prepared(b, damaged.ticket) == QUORUMKIT_RAFT_PEER_STOPPED);
+  const quorumkit_raft_diagnostics failed = Diagnostics(b);
+  assert(failed.stopped && !failed.has_log && failed.image_step == QUORUMKIT_RAFT_IMAGE_REOPEN_FAILED);
+  assert(failed.image.index == edit.index && !failed.last_restore.index && !failed.last_update.index);
+  quorumkit_raft_peer_close(b);
 }
 
 // Bob asks to read after the heartbeat left. Its late reply says nothing
@@ -863,6 +985,7 @@ int main(void) {
   One();
   FailedSave();
   FailedReplay();
+  StopAboveCut();
   StopDuringRestore();
   Three();
   Resize();

@@ -140,7 +140,7 @@ impl Backup {
             return Ok(None);
         }
         if status == 8 {
-            voter.handle = None;
+            voter.stop();
         }
         check(status)?;
         Ok(Some(cut))

@@ -48,6 +48,31 @@ impl<const PADDED: bool> StateMachine for Edits<PADDED> {
     }
 }
 
+fn check_image<const PADDED: bool>(
+    peer: &Peer<Edits<PADDED>>,
+    term: u64,
+    restored: bool,
+) -> Result<(), PeerError> {
+    let cut = LogPosition {
+        term,
+        index: if PADDED { 2 } else { 20 },
+    };
+    let gus = LogPosition {
+        term,
+        index: if PADDED { 6 } else { 21 },
+    };
+    let view = peer.diagnostics()?;
+    let log = view.log.unwrap();
+    assert!(!view.stopped && !view.needs_drain && view.image.is_none());
+    assert_eq!(log.snapshot, Some(cut));
+    assert_eq!(log.first_index, cut.index + 1);
+    assert!(log.tip.unwrap().index >= log.committed && log.committed >= log.applied);
+    assert!(log.applied >= gus.index);
+    assert_eq!(view.last_restore, restored.then_some(cut));
+    assert_eq!(view.last_update, Some(gus));
+    Ok(())
+}
+
 fn membership(peer: &mut Peer<impl StateMachine>, term: u64) -> Result<Membership, PeerError> {
     let read = peer.read_membership(Instant::now(), term)?;
     loop {
@@ -150,7 +175,11 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
 
         loop {
             if let Some(state) = peer.read_at_least(&committed)? {
-                println!("{}", state.0.concat());
+                let edits = state.0.concat();
+                if matches!(phase.as_str(), "restore" | "replay") {
+                    check_image(&peer, committed.position.term, true)?;
+                }
+                println!("{edits}");
                 if phase == "replay" {
                     while Path::new(running).try_exists()? {
                         peer.step(WAIT)?;
@@ -201,6 +230,9 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
         peer.step(WAIT)?;
     }
 
+    if PADDED || phase == "snapshot" {
+        check_image(&peer, if PADDED { 2 } else { term }, !leader)?;
+    }
     println!("{}", peer.state()?.0.concat());
     if reopen {
         return Ok(());

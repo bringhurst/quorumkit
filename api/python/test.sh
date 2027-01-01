@@ -30,7 +30,7 @@ cp examples/*.py tests/*.py ../../tests/interop/raft/voters.py "${work}"
 # environment so they can only find the client through the installed wheel.
 UV_PROJECT_ENVIRONMENT="${work}/checks" uv sync --locked --only-group types --project ../..
 cd "${work}"
-examples=(one.py peer.py doors.py printer.py route.py readings.py)
+examples=(one.py peer.py doors.py printer.py route.py readings.py last_update.py)
 checks/bin/mypy --strict --python-executable "${python}" "${examples[@]}"
 checks/bin/ty check --error all --error-on-warning --python "${python}" "${examples[@]}"
 
@@ -44,6 +44,14 @@ done
 if [[ -f "${library}/../include/quorumkit/swim.h" ]]; then
   "${python}" -I -Werror printer.py | tee actual.txt
   diff -u printer.text actual.txt
+fi
+
+if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" ]]; then
+  # Each process opens the same voter after the previous owner exits.
+  for action in save stop recover; do
+    "${python}" -I -Werror last_update.py "${action}" "${work}/a"
+  done | tee actual.txt
+  diff -u last_update.text actual.txt
 fi
 
 if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" &&

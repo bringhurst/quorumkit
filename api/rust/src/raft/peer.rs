@@ -60,6 +60,59 @@ pub trait StateMachine {
     }
 }
 
+/// Image work on this open, including the last step before a failed callback.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImageStep {
+    /// No candidate.
+    Idle,
+    /// Decode a saved image before opening the suffix.
+    CheckReopen,
+    /// Decode an incoming image before publication.
+    CheckInstall,
+    /// Activate the image found on disk.
+    ActivateReopen,
+    /// Activate the published install before replying.
+    ActivateInstall,
+    /// Could not finish opening the log after validation.
+    ReopenFailed,
+    /// Could not finish installation after validation.
+    InstallFailed,
+}
+
+/// Last complete driver view. Each index includes its entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LogProgress {
+    /// Published base, if one exists.
+    pub snapshot: Option<LogPosition>,
+    /// Last known entry, including an uncommitted one.
+    pub tip: Option<LogPosition>,
+    /// First visible suffix position, even for an empty suffix.
+    pub first_index: u64,
+    /// Last known commit index.
+    pub committed: u64,
+    /// Includes no-ops and commands waiting on the application.
+    pub applied: u64,
+}
+
+/// Local evidence on one open. A failed save can leave the disk ahead.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Diagnostics {
+    /// The owner has stopped processing events.
+    pub stopped: bool,
+    /// An effect or reply was still waiting for the host.
+    pub needs_drain: bool,
+    /// Which image step was waiting or failed?
+    pub image_step: ImageStep,
+    /// Absent until recovery finishes opening the log.
+    pub log: Option<LogProgress>,
+    /// Candidate position for the current step.
+    pub image: Option<LogPosition>,
+    /// Last image the application activated on this open.
+    pub last_restore: Option<LogPosition>,
+    /// Last command or image the application finished on this open.
+    pub last_update: Option<LogPosition>,
+}
+
 /// One observation of local progress. A follower may be behind the leader.
 #[derive(Clone, Debug)]
 pub struct Status {
@@ -296,7 +349,38 @@ pub struct Peer<M> {
     start: Instant,
     state: M,
     progress: ApplicationProgress,
+    final_view: Option<Diagnostics>,
     requests: Vec<Request>,
+}
+
+// An application panic unwinds through this guard. Only a complete drain
+// moves the handle back into the peer. Copy the final view before close.
+struct Turn<'a, M> {
+    peer: &'a mut Peer<M>,
+    handle: Option<Handle>,
+}
+
+impl<M> Drop for Turn<'_, M> {
+    fn drop(&mut self) {
+        if let Some(handle) = &self.handle {
+            self.peer.record_stop(handle);
+        }
+    }
+}
+
+impl<M> Peer<M> {
+    fn record_stop(&mut self, handle: &Handle) {
+        self.final_view = handle.diagnostics().ok().map(|view| Diagnostics {
+            stopped: true,
+            ..view
+        });
+    }
+
+    fn stop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            self.record_stop(&handle);
+        }
+    }
 }
 
 impl<M: StateMachine> Peer<M> {
@@ -368,6 +452,7 @@ impl<M: StateMachine> Peer<M> {
                 group: group.to_owned(),
                 last_update: None,
             },
+            final_view: None,
             requests: Vec::new(),
         };
 
@@ -424,16 +509,18 @@ impl<M: StateMachine> Peer<M> {
     ) -> Result<T, PeerError> {
         let ms = self.millis(now)?;
 
-        // A panic or a failed apply drops the handle here. Never let the
-        // caller release a reply or read a half-applied state in that case.
-        let mut handle = self.handle.take().ok_or(PeerError::Stopped)?;
-        let result = call(&mut handle, ms);
+        let mut turn = Turn {
+            handle: self.handle.take(),
+            peer: self,
+        };
+        let handle = turn.handle.as_mut().ok_or(PeerError::Stopped)?;
+        let result = call(handle, ms);
         if matches!(result, Err(PeerError::Stopped)) {
             return result;
         }
 
-        self.drain(&mut handle)?;
-        self.handle = Some(handle);
+        turn.peer.drain(handle)?;
+        turn.peer.handle = turn.handle.take();
         result
     }
 
@@ -446,6 +533,15 @@ impl<M: StateMachine> Peer<M> {
     /// a fresh application before reading state again.
     pub fn progress(&self) -> &ApplicationProgress {
         &self.progress
+    }
+
+    /// Copy the log and application positions even after a stop. This
+    /// cannot acknowledge an update or release a reply.
+    pub fn diagnostics(&self) -> Result<Diagnostics, PeerError> {
+        match &self.handle {
+            Some(handle) => handle.diagnostics(),
+            None => self.final_view.ok_or(PeerError::Stopped),
+        }
     }
 
     /// Read the local application without a freshness check.
@@ -499,7 +595,7 @@ impl<M: StateMachine> Peer<M> {
         let handle = self.handle.as_mut().ok_or(PeerError::Stopped)?;
         let result = call(handle);
         if matches!(result, Err(PeerError::Stopped)) {
-            self.handle = None;
+            self.stop();
         }
 
         result

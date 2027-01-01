@@ -19,6 +19,19 @@ using quorumkit::raft::Peer;
 
 constexpr size_t kImageSize = 64 * 1024 * 1024;
 
+void CheckImage(const Peer& peer, uint64_t term, bool transfer, bool restored) {
+  const uint64_t cut = transfer ? 2 : 20;
+  const uint64_t gus = transfer ? 6 : 21;
+  const auto view = peer.GetDiagnostics();
+  const auto& log = view.log.value();
+  assert(!view.stopped && !view.needs_drain && view.image_step == Peer::ImageStep::kIdle);
+  assert(log.snapshot.value().term == term && log.snapshot->index == cut && log.first_index == cut + 1);
+  assert(log.tip.value().index >= log.committed && log.committed >= log.applied && log.applied >= gus);
+  assert(view.last_restore.has_value() == restored);
+  assert(!restored || (view.last_restore->term == term && view.last_restore->index == cut));
+  assert(view.last_update.value().term == term && view.last_update->index == gus);
+}
+
 Peer Open(Peer::Options options, bool reopen) {
   if (reopen) {
     return Peer::Reopen(std::move(options));
@@ -117,6 +130,7 @@ int main(int argc, char** argv) {
       peer.Step();
     }
 
+    if (restore) CheckImage(peer, last.position.term, transfer, true);
     std::cout << edits << std::endl;
     if (restore) {
       // Either voter can win the election. Keep the first one to
@@ -164,6 +178,7 @@ int main(int argc, char** argv) {
     peer.Step();
   }
 
+  if (transfer || phase == "snapshot") CheckImage(peer, transfer ? 2 : term, transfer, !leader);
   std::cout << edits << std::endl;
   if (reopen) {
     return 0;

@@ -107,6 +107,8 @@ class Bridge final : public quorumkit::java::Handle {
       // No status or reply crosses the bridge until the decoder returns.
       output.Byte(4);
       output.Long(image->ticket);
+      output.Position(image->snapshot.position);
+      output.Byte(image->download.has_value());
       output.Bytes(image->State());
       return;
     }
@@ -286,6 +288,10 @@ class Bridge final : public quorumkit::java::Handle {
     output.Peers(view.voters.peers);
     output.Peers(view.voters.old_peers);
     output.Long(endpoint_->driver().NextDeadline().value());
+
+    // Neither the tip nor the snapshot has to belong to the current term.
+    output.Long(view.snapshot.term);
+    output.Long(view.last_log.term);
   }
 
   std::unique_ptr<peer::Endpoint> endpoint_;

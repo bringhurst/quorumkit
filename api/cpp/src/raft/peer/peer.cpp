@@ -60,7 +60,7 @@ struct quorumkit_raft_peer {
   bool reply_waiting = false;
   bool preparing = false;
   std::vector<Update> updates;
-  raft::LogPosition last_update{};
+  quorumkit_raft_diagnostics progress{};
   std::vector<raft::peer::Call> calls;
   size_t cursor = 0;
   bool pending = false;
@@ -72,9 +72,12 @@ struct quorumkit_raft_peer {
   }
 
   void Collect() {
-    if (endpoint.Pending()) {
+    if (const auto* image = endpoint.Pending()) {
       // Reopen has no driver yet. An incoming offer may already have
       // saved a higher term. Hold every effect until validation returns.
+      const auto cut = image->snapshot.position;
+      progress.image = {cut.term, cut.index};
+      progress.image_step = image->download ? QUORUMKIT_RAFT_IMAGE_CHECK_INSTALL : QUORUMKIT_RAFT_IMAGE_CHECK_REOPEN;
       preparing = false;
       pending = true;
       return;
@@ -89,6 +92,24 @@ struct quorumkit_raft_peer {
     calls = endpoint.TakeRequests();
     cursor = 0;
     pending = !updates.empty() || !calls.empty() || (link && link->HasReply());
+
+    // Publish only after every fallible part of the event. The snapshot
+    // profile requires a representable successor even at an empty tip.
+    progress.log = {{view.snapshot.term, view.snapshot.index},
+                    {view.last_log.term, view.last_log.index},
+                    view.snapshot.index + 1,
+                    view.committed,
+                    view.applied};
+    progress.has_log = true;
+  }
+
+  void FinishUpdate(const Update& update) {
+    progress.last_update = {update.position.term, update.position.index};
+    if (update.kind == Update::Kind::kSnapshot) {
+      progress.last_restore = progress.last_update;
+      progress.image_step = QUORUMKIT_RAFT_IMAGE_IDLE;
+      progress.image = {};
+    }
   }
 };
 
@@ -269,8 +290,8 @@ Result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, quorumkit_raft_effect
   // The driver may have advanced through the whole batch. Each call to
   // next confirms only the update the host just finished. A failure can
   // leave the remaining commands committed and still waiting for replay.
-  if (peer->cursor && peer->cursor <= peer->updates.size()) {
-    peer->last_update = peer->updates[peer->cursor - 1].position;
+  if (peer->pending && peer->cursor && peer->cursor <= peer->updates.size()) {
+    peer->FinishUpdate(peer->updates[peer->cursor - 1]);
   }
 
   if (peer->cursor < peer->updates.size()) {
@@ -314,8 +335,8 @@ Result quorumkit_raft_peer_prepared(quorumkit_raft_peer* peer, quorumkit_raft_ti
 
   // Resume the same owner event. No driver call can run between the
   // offer and its completion. Publication can fail after the rename.
+  const bool install = image->download.has_value();
   try {
-    const bool install = image->download.has_value();
     auto reply = peer->endpoint.Prepared(peer->now, image->ticket);
     if (install) {
       if (peer->link) {
@@ -327,8 +348,18 @@ Result quorumkit_raft_peer_prepared(quorumkit_raft_peer* peer, quorumkit_raft_ti
 
     peer->preparing = false;
     peer->Collect();
+
+    // Only a queued RESTORE asks the host to activate the private state.
+    if (!peer->updates.empty() && peer->updates.front().kind == Update::Kind::kSnapshot) {
+      peer->progress.image_step =
+          install ? QUORUMKIT_RAFT_IMAGE_ACTIVATE_INSTALL : QUORUMKIT_RAFT_IMAGE_ACTIVATE_REOPEN;
+    } else {
+      peer->progress.image_step = QUORUMKIT_RAFT_IMAGE_IDLE;
+      peer->progress.image = {};
+    }
     return QUORUMKIT_RAFT_PEER_OK;
   } catch (...) {
+    peer->progress.image_step = install ? QUORUMKIT_RAFT_IMAGE_INSTALL_FAILED : QUORUMKIT_RAFT_IMAGE_REOPEN_FAILED;
     peer->stopped = true;
     return QUORUMKIT_RAFT_PEER_STOPPED;
   }
@@ -347,6 +378,17 @@ Result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_pee
   return QUORUMKIT_RAFT_PEER_OK;
 }
 
+Result quorumkit_raft_peer_diagnostics(const quorumkit_raft_peer* peer, quorumkit_raft_diagnostics* out) {
+  if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  // Never consult the store or advance the cursor here. A failed save
+  // can stop the driver while the host still needs the last observation.
+  *out = peer->progress;
+  out->stopped = peer->stopped;
+  out->needs_drain = peer->pending || peer->reply_waiting;
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
 Result quorumkit_raft_peer_progress(quorumkit_raft_peer* peer, quorumkit_raft_application_progress* out) {
   if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) {
     return QUORUMKIT_RAFT_PEER_INVALID;
@@ -354,8 +396,7 @@ Result quorumkit_raft_peer_progress(quorumkit_raft_peer* peer, quorumkit_raft_ap
 
   // The stopped driver and store may be unusable. These two fields live
   // until the owner closes the peer.
-  const auto last = peer->last_update;
-  *out = {peer->endpoint.config().group_id.c_str(), {last.term, last.index}};
+  *out = {peer->endpoint.config().group_id.c_str(), peer->progress.last_update};
   return QUORUMKIT_RAFT_PEER_OK;
 }
 

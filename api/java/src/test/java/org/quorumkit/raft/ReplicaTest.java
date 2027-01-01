@@ -2,6 +2,7 @@ package org.quorumkit.raft;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,8 +15,10 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
@@ -80,6 +83,11 @@ class ReplicaTest {
       cut = replica.awaitLeadership(WAIT).submitWithPosition(7L).position();
       replica.saveSnapshot();
       assertEquals(replica.status().appliedIndex(), replica.status().snapshotIndex());
+      var saved = replica.diagnostics();
+      assertTrue(saved.lastRestore().isEmpty());
+      assertEquals(
+          new Diagnostics.Position(cut.term(), cut.index()), saved.log().snapshot().orElseThrow());
+      assertEquals(cut.index() + 1, saved.log().firstIndex());
 
       position = replica.submitWithPosition(5L).position();
       assertThrows(CompletionException.class, () -> local.open(SUMS));
@@ -89,9 +97,19 @@ class ReplicaTest {
     assertThrows(CompletionException.class, () -> local.localPeer("b").open(SUMS));
     try (var recovered = local.open(SUMS)) {
       assertEquals(7L, recovered.readLocal());
-      assertEquals(cut, recovered.lastUpdate().orElseThrow());
+      var loaded = recovered.diagnostics();
+      assertEquals(cut, loaded.lastRestore().orElseThrow());
+      assertEquals(cut, loaded.lastUpdate().orElseThrow());
+      assertEquals(
+          new Diagnostics.Position(position.term(), position.index()),
+          loaded.log().tip().orElseThrow());
+      assertEquals(cut.index(), loaded.log().committed());
       assertEquals(12L, recovered.readAtLeast(position, WAIT));
-      assertEquals(position, recovered.lastUpdate().orElseThrow());
+      var replayed = recovered.diagnostics();
+      assertFalse(replayed.stopped() || replayed.needsDrain());
+      assertEquals(cut, replayed.lastRestore().orElseThrow());
+      assertEquals(position, replayed.lastUpdate().orElseThrow());
+      assertEquals(cut, loaded.lastUpdate().orElseThrow());
       assertEquals(13L, recovered.submit(1L));
     }
   }
@@ -313,7 +331,59 @@ class ReplicaTest {
       Files.createDirectory(data.resolve("quorumkit/image"));
       assertThrows(IllegalStateException.class, replica::saveSnapshot);
       assertThrows(IllegalStateException.class, replica::readLocal);
-      assertEquals(first.position(), replica.lastUpdate().orElseThrow());
+      var failed = replica.diagnostics();
+      assertTrue(failed.stopped());
+      assertTrue(failed.log().snapshot().isEmpty());
+      assertEquals(first.position(), failed.lastUpdate().orElseThrow());
+    }
+  }
+
+  @Test
+  void stopAboveSnapshot(@TempDir Path data) throws InterruptedException {
+    var group = Raft.group("fees").localPeer("a").directory(data);
+    CommitPosition cut;
+    CommitPosition first;
+    CommitPosition second;
+    try (var a = group.bootstrap("a").open(SUMS)) {
+      var leader = a.awaitLeadership(WAIT);
+      cut = leader.submitWithPosition(7L).position();
+      a.saveSnapshot();
+      first = leader.submitWithPosition(2L).position();
+      second = leader.submitWithPosition(1L).position();
+    }
+
+    // Both commands arrive in one election event. A failed application must leave
+    // the original position of the last callback that returned on this open.
+    for (long refuse : new long[] {2, 1}) {
+      var failed = new CountDownLatch(1);
+      var broken =
+          StateMachine.returningNewState(
+                  0L,
+                  Codec.int64(),
+                  (total, fee) -> {
+                    if (fee == refuse) {
+                      failed.countDown();
+                      throw new IllegalArgumentException("Cannot load fee");
+                    }
+                    return total + fee;
+                  })
+              .snapshotsWith("sum/1", Codec.int64());
+      var a = group.open(broken);
+      try (a) {
+        assertTrue(failed.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+      }
+
+      var view = a.diagnostics();
+      assertTrue(view.stopped() && view.needsDrain());
+      assertTrue(view.log().applied() >= second.index());
+      assertEquals(cut, view.lastRestore().orElseThrow());
+      assertEquals(refuse == 2 ? cut : first, view.lastUpdate().orElseThrow());
+      assertEquals(view.lastUpdate(), a.lastUpdate());
+    }
+
+    try (var back = group.open(SUMS)) {
+      assertEquals(10L, back.readAtLeast(second, WAIT));
+      assertEquals(second, back.lastUpdate().orElseThrow());
     }
   }
 
@@ -337,6 +407,10 @@ class ReplicaTest {
       assertThrows(IllegalStateException.class, replica::readLocal);
       assertEquals("fees", replica.group());
       assertEquals(first.position(), replica.lastUpdate().orElseThrow());
+      var failed = replica.diagnostics();
+      assertTrue(failed.stopped() && failed.needsDrain());
+      assertEquals(first.position().index() + 1, failed.log().applied());
+      assertEquals(first.position(), failed.lastUpdate().orElseThrow());
     }
   }
 }

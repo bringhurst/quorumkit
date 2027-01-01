@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.machine.Codec;
@@ -68,11 +69,18 @@ final class NativeDriver implements AutoCloseable {
     return new Response(handle.call(op.code, now, request.toByteArray()));
   }
 
-  record Turn<S>(Response response, Optional<S> candidate) {}
+  record Prepared<S>(S state, Diagnostics.Image image) {}
+
+  record Turn<S>(Response response, Optional<Prepared<S>> candidate) {}
 
   // The image belongs to a single owner event. Decode the private candidate
   // between calls. If decoding fails, closing the handle discards the offer.
-  <S> Turn<S> step(long now, Op op, Request request, Optional<Codec<S>> reader) {
+  <S> Turn<S> step(
+      long now,
+      Op op,
+      Request request,
+      Optional<Codec<S>> reader,
+      Consumer<Diagnostics.Image> progress) {
     var buffer = handle.call(op.code, now, request.toByteArray());
     if (buffer.get(0) != 4) {
       return new Turn<>(new Response(buffer), Optional.empty());
@@ -80,9 +88,21 @@ final class NativeDriver implements AutoCloseable {
 
     var input = new Cursor(buffer.position(1));
     long ticket = input.number();
-    var candidate = Optional.of(reader.orElseThrow().decode(input.bytes()));
-    var response = call(now, Op.PREPARED, new Request().number(ticket));
-    return new Turn<>(response, candidate);
+    var cut = new Diagnostics.Position(input.number(), input.number());
+    boolean install = input.tag() != 0;
+    progress.accept(new Diagnostics.Image(cut, install, Diagnostics.Step.CHECK));
+    var state = reader.orElseThrow().decode(input.bytes());
+
+    // PREPARED consumes the ticket and can publish before failing. Leave the previous
+    // driver view available until the complete reply has been copied.
+    try {
+      var response = call(now, Op.PREPARED, new Request().number(ticket));
+      var image = new Diagnostics.Image(cut, install, Diagnostics.Step.ACTIVATE);
+      return new Turn<>(response, Optional.of(new Prepared<>(state, image)));
+    } catch (RuntimeException | Error failure) {
+      progress.accept(new Diagnostics.Image(cut, install, Diagnostics.Step.FAILED));
+      throw failure;
+    }
   }
 
   /// Write the fields that `api/java/native/raft/bridge.cpp` reads for one operation. Integers use
@@ -132,6 +152,7 @@ final class NativeDriver implements AutoCloseable {
     final byte[] reply;
     final Status status;
     final long deadline;
+    final Diagnostics.LogProgress log;
 
     private Response(ByteBuffer input) {
       events = new Cursor(input);
@@ -141,6 +162,16 @@ final class NativeDriver implements AutoCloseable {
       reply = events.bytes();
       status = events.status();
       deadline = events.number();
+      log =
+          new Diagnostics.LogProgress(
+              position(events.number(), status.snapshotIndex()),
+              position(events.number(), status.lastIndex()),
+              status.commitIndex(),
+              status.appliedIndex());
+    }
+
+    private static Optional<Diagnostics.Position> position(long term, long index) {
+      return index == 0 ? Optional.empty() : Optional.of(new Diagnostics.Position(term, index));
     }
 
     Membership membership() {

@@ -90,6 +90,9 @@ void SnapshotSizes(const std::filesystem::path& path) {
   assert(total == 3);
   a.Tick(a.GetStatus().deadline_ms);
   assert(total == 5 && a.Progress().last_update.value().index == 6);
+  const auto replayed = a.GetDiagnostics();
+  assert(replayed.log.value().snapshot.value().index == 4 && replayed.log->first_index == 5);
+  assert(replayed.last_restore.value().index == 4 && replayed.last_update.value().index == 6);
 }
 
 void One(const std::filesystem::path& path) {
@@ -115,6 +118,7 @@ void One(const std::filesystem::path& path) {
     std::thread other([&] {
       Refuses<std::logic_error>([&] { a.Tick(now); });
       Refuses<std::logic_error>([&] { (void)a.Progress(); });
+      Refuses<std::logic_error>([&] { (void)a.GetDiagnostics(); });
       Refuses<std::logic_error>([&] { (void)a.TakeRequests(); });
       Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
     });
@@ -147,6 +151,10 @@ void One(const std::filesystem::path& path) {
   auto recovered = Peer::Reopen(options);
   assert(recovered.GetStatus().applied == 3 && sign == kEdit);
   assert(recovered.Progress().last_update.value().index == 3);
+  const auto loaded = recovered.GetDiagnostics();
+  assert(!loaded.stopped && !loaded.needs_drain && loaded.image_step == Peer::ImageStep::kIdle);
+  assert(loaded.log.value().snapshot.value().index == 3 && loaded.log->first_index == 4);
+  assert(loaded.last_restore.value().index == 3 && loaded.last_update.value().index == 3);
 }
 
 Peer::Request ToB(Peer& a, uint64_t now) {
@@ -542,6 +550,9 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
     a.Tick(now);
     Exchange(a, b, now);
     assert(sign == kEdit && !a.CheckChange(add));
+    const auto installed = b.GetDiagnostics();
+    assert(installed.log.value().snapshot.value().index == 2 && installed.last_restore.value().index == 2);
+    assert(!installed.image && !a.GetDiagnostics().last_restore);
   }
 
   sign.clear();
@@ -578,6 +589,58 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
   Refuses<Peer::NotLeader>([&] { (void)a.RemoveVoter("a", pair, now + 2000); });
 }
 
+// Replay both fees in one event. Keep the original position of each
+// successful callback even when an election has advanced the term.
+void StopAboveCut(const std::filesystem::path& path) {
+  struct BrokenBook {};
+  int total = 0;
+  int refuse = 0;
+  auto charge = [&](AppliedData entry) {
+    assert(entry.data.size() == 1);
+    const int fee = entry.data.front();
+    if (fee == refuse) throw BrokenBook{};
+    total += fee;
+  };
+  Peer::Options book{"fees", "a", path, charge, Sign(charge), "fees/1"};
+
+  LogPosition cut, first, second;
+  {
+    auto a = Peer::Create(book, {"a"}, 0);
+    const auto now = a.GetStatus().deadline_ms;
+    a.Tick(now);
+    const auto term = a.GetStatus().term;
+    cut = a.Propose(term, "\x07", now);
+    a.Snapshot("\x07", now);
+    first = a.Propose(term, "\x02", now);
+    second = a.Propose(term, "\x01", now);
+    assert(total == 10);
+  }
+
+  total = 0;
+  refuse = 7;
+  Refuses<BrokenBook>([&] { Peer::Reopen(book, 0); });
+  assert(total == 0);
+  for (const int fee : {2, 1}) {
+    total = 0;
+    refuse = fee;
+    auto a = Peer::Reopen(book, 0);
+    assert(total == 7);
+    Refuses<BrokenBook>([&] { a.Tick(a.GetStatus().deadline_ms); });
+
+    const auto stopped = a.GetDiagnostics();
+    const auto expected = fee == 2 ? cut : first;
+    assert(stopped.stopped && stopped.needs_drain && stopped.last_restore.value().index == cut.index);
+    assert(stopped.last_update.value().term == expected.term && stopped.last_update->index == expected.index);
+    assert(stopped.log.value().applied >= second.index && total == (fee == 2 ? 7 : 9));
+  }
+
+  total = 0;
+  refuse = 0;
+  auto recovered = Peer::Reopen(book, 0);
+  recovered.Tick(recovered.GetStatus().deadline_ms);
+  assert(total == 10 && recovered.GetDiagnostics().last_update.value().index == second.index);
+}
+
 void FailedSave(const std::filesystem::path& path) {
   auto update = [](AppliedData) {};
   auto a = Peer::Create({"registry", "a", path, update, Sign(update), "sign/1"}, {"a"}, 0);
@@ -595,6 +658,9 @@ void FailedSave(const std::filesystem::path& path) {
   const auto progress = a.Progress();
   assert(progress.group == "registry" && progress.last_update);
   assert(progress.last_update->term == edit.term && progress.last_update->index == edit.index);
+  const auto failed = a.GetDiagnostics();
+  assert(failed.stopped && !failed.log.value().snapshot && failed.log->tip.value().index == edit.index);
+  assert(failed.last_update.value().index == edit.index && !failed.last_restore);
   Refuses<Peer::Stopped>([&] { (void)a.GetStatus(); });
   Refuses<Peer::Stopped>([&] { (void)a.TakeRequests(); });
 }
@@ -611,6 +677,7 @@ void Reentry(const std::filesystem::path& path) {
     Refuses<std::logic_error>([&] { (void)a.GetStatus(); });
     Refuses<std::logic_error>([&] { (void)a.ReadMembership(1, now); });
     Refuses<std::logic_error>([&] { (void)a.Progress(); });
+    Refuses<std::logic_error>([&] { (void)a.GetDiagnostics(); });
   };
   assert(a.Propose(a.GetStatus().term, kEdit, now).index == 2);
   Refuses<std::logic_error>([&] { a.Snapshot(kEdit, now); });
@@ -628,6 +695,9 @@ void Reentry(const std::filesystem::path& path) {
   const auto progress = a.Progress();
   assert(progress.group == "registry" && progress.last_update);
   assert(progress.last_update->index == 2 && progress.last_update->term == term);
+  const auto stopped = a.GetDiagnostics();
+  assert(stopped.stopped && stopped.needs_drain && stopped.log.value().applied == 3);
+  assert(stopped.last_update.value().index == 2 && !stopped.image);
 }
 
 }  // namespace
@@ -646,6 +716,7 @@ int main() {
   Retire(root / "resize");
   RemoveLeader(root / "remove", false);
   RemoveLeader(root / "lost", true);
+  StopAboveCut(root / "fees");
   FailedSave(root / "fault");
   Reentry(root / "reentry");
   std::filesystem::remove_all(root);

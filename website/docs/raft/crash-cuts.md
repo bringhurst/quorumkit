@@ -75,6 +75,8 @@ see what the next worker finds.
 
 We've saved the trouble of reading `a b` to plan every edit. Could we
 [throw those entries away](./snapshots.md) and keep just their effect?
+[Stop during replay](./last-update.md) to see which entries still need
+the application after a snapshot.
 
 [append-failure]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Model/AppendFailure.lean
 [append-storage]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Persistence/AppendStorage.lean

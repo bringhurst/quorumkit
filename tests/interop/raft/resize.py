@@ -47,6 +47,23 @@ def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
                 raise AssertionError("Added E with the old voter list")
 
 
+def check_image(
+    peer: raft.Peer, term: int, *, transfer: bool, restored: bool
+) -> None:
+    cut = raft.LogPosition(term, 2 if transfer else 20)
+    gus = raft.LogPosition(term, 6 if transfer else 21)
+    view = peer.diagnostics
+    assert not view.stopped and not view.needs_drain
+    assert view.image_step is raft.ImageStep.IDLE
+    log = view.log
+    assert log and log.snapshot == cut and log.first_index == cut.index + 1
+    assert (
+        log.tip and log.tip.index >= log.committed >= log.applied >= gus.index
+    )
+    assert view.last_restore == (cut if restored else None)
+    assert view.last_update == gus
+
+
 def main(
     phase: str, local: str, log: str, keys: str, running: str, *last: str
 ) -> None:
@@ -85,6 +102,10 @@ def main(
             while not peer.has_applied(committed):
                 peer.step()
 
+            if phase in ("restore", "replay"):
+                check_image(
+                    peer, position.term, transfer=transfer, restored=True
+                )
             print("".join(edit.data.decode() for edit in edits), flush=True)
             if phase == "replay":
                 while Path(running).exists():
@@ -120,6 +141,12 @@ def main(
 
         while len(edits) < (3 if reopen or transfer else 2):
             peer.step()
+
+        if transfer:
+            check_image(peer, 2, transfer=True, restored=not leader)
+        elif phase == "snapshot":
+            assert term is not None
+            check_image(peer, term, transfer=False, restored=False)
 
         print("".join(edit.data.decode() for edit in edits), flush=True)
         if reopen:
