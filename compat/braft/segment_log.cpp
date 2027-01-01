@@ -170,13 +170,15 @@ std::string ClosedSegmentName(int64_t first, int64_t last) {
   return std::string{kClosedPrefix} + IndexName(first) + "_" + IndexName(last);
 }
 
-std::error_code ReadSegmentSize(int fd, off_t& size) {
+std::error_code ReadSegmentSize(int fd, SegmentUse use, off_t& size) {
   struct stat info{};
   if (fstat(fd, &info) < 0) {
     return SysError();
   }
 
-  if (!S_ISREG(info.st_mode) || info.st_size < 0) {
+  // Recovery may trim even a closed segment during suffix repair.
+  // Check the open descriptor before the first edit to any segment.
+  if (!S_ISREG(info.st_mode) || info.st_size < 0 || (use == SegmentUse::kLog && info.st_nlink != 1)) {
     return Corruption();
   }
 
@@ -233,10 +235,10 @@ std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_byt
   return ReadRecord(read, bytes, max_entry_bytes, offset, record);
 }
 
-std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t> closed_last,
+std::error_code ScanSegmentRecords(int fd, SegmentUse use, int64_t first, std::optional<int64_t> closed_last,
                                    std::size_t max_entry_bytes, std::vector<RecordLocation>& records, off_t& bytes) {
   off_t size = 0;
-  if (auto ec = ReadSegmentSize(fd, size)) {
+  if (auto ec = ReadSegmentSize(fd, use, size)) {
     return ec;
   }
 
@@ -317,8 +319,8 @@ std::error_code ScanSegment(int dir, std::size_t max_entry_bytes, Segment& segme
     return SysError();
   }
 
-  return detail::ScanSegmentRecords(file.Get(), segment.first, segment.closed_last, max_entry_bytes, segment.records,
-                                    segment.bytes);
+  return detail::ScanSegmentRecords(file.Get(), detail::SegmentUse::kLog, segment.first, segment.closed_last,
+                                    max_entry_bytes, segment.records, segment.bytes);
 }
 
 std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_bytes) {
@@ -328,7 +330,7 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
   }
 
   off_t bytes = 0;
-  if (auto ec = ReadSegmentSize(file.Get(), bytes)) {
+  if (auto ec = ReadSegmentSize(file.Get(), detail::SegmentUse::kLog, bytes)) {
     return ec;
   }
 

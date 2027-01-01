@@ -72,6 +72,13 @@ segment that ends before 4 and syncs the directory after each removal.
 A file holding entries 3 and 4 stays in place. Inspection during voter
 retirement leaves all the files alone.
 
+Give the log one private copy of each segment. A second hard link to
+an open file would see the next append or tail repair. A closed file
+can also change during suffix repair. Recovery refuses a shared segment
+before changing the tail or removing old files. Keep the names stable
+under the writer lock. The standalone segment reader can still read a
+shared copy. [Snapshot files](./snapshots.md) have their own reuse rules.
+
 How much log can A still read? Suppose entry 4 carries two bytes and
 entry 5 carries three. Each record has a 24-byte header. On the open
 `SegmentLog`, `BytesThrough(3)` gives zero, `BytesThrough(4)` gives 26

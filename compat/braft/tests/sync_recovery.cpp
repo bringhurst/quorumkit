@@ -856,6 +856,47 @@ void CheckBeforeCleanup() {
   std::filesystem::remove_all(directory);
 }
 
+// A second name for a segment lets a different store see our tail
+// repair. Reject the chain before touching the tail or the old prefix.
+void SharedSegment() {
+  const auto directory = TempDirectory();
+  FiveSegments(directory);
+  const compat::SegmentLog::Options options{.segment_bytes = 1};
+  assert(!compat::SaveFirstLogIndex(directory, 4));
+  const auto old = directory / compat::detail::ClosedSegmentName(1, 1);
+  const auto live = directory / compat::detail::ClosedSegmentName(4, 4);
+  const auto tail = directory / compat::detail::OpenSegmentName(5);
+  const auto alias = directory / "other-book";
+  std::ofstream(tail, std::ios::app) << "torn";
+  assert(std::filesystem::file_size(tail) == 29);
+
+  std::error_code ec;
+  for (const auto& segment : {tail, live, old}) {
+    std::filesystem::create_hard_link(segment, alias);
+    {
+      std::vector<compat::detail::File> locks;
+      assert(!compat::detail::LockDirectory(directory, locks));
+      compat::detail::LogInventory report;
+      auto error = compat::detail::InspectSegments(directory, locks.front().Get(), options.max_entry_bytes, {}, report);
+      assert(error == std::errc::illegal_byte_sequence);
+    }
+
+    auto log = compat::SegmentLog::Open(directory, options, ec);
+    assert(std::filesystem::file_size(tail) == 29 && std::filesystem::exists(old));
+    assert(!log && ec == std::errc::illegal_byte_sequence);
+    assert(std::filesystem::equivalent(segment, alias));
+    assert(std::filesystem::remove(alias));
+  }
+
+  for (int pass = 0; pass < 2; ++pass) {
+    auto log = compat::SegmentLog::Open(directory, options, ec);
+    assert(log && !ec && log->FirstIndex() == 4 && log->LastIndex() == 5);
+    assert(std::filesystem::file_size(tail) == 25 && !std::filesystem::exists(old));
+    CheckBytes(*log);
+  }
+  std::filesystem::remove_all(directory);
+}
+
 void ResetLogAfterIncompleteRemoval() {
   const auto directory = TempDirectory();
   const auto options = compat::SegmentLog::Options{.segment_bytes = 1};
@@ -1298,6 +1339,7 @@ int main(int argc, char** argv) {
   FailVoteClose();
   KeepOverlappingPrefix();
   CheckBeforeCleanup();
+  SharedSegment();
   ResetLogAfterIncompleteRemoval();
   SyncVoteBeforeReopen();
   FailPayloadClose();

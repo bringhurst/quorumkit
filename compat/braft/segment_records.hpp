@@ -22,13 +22,16 @@ struct RecordLocation {
 
 std::string OpenSegmentName(int64_t first);
 std::string ClosedSegmentName(int64_t first, int64_t last);
-std::error_code ReadSegmentSize(int fd, off_t& size);
+// A log must own its segment before it can repair a tail or replace
+// a suffix. A standalone reader never edits the file it opens.
+enum class SegmentUse { kLog, kReader };
+std::error_code ReadSegmentSize(int fd, SegmentUse use, off_t& size);
 std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
                                   StoredLogRecord& record);
 
 // Index the complete records. Only an open segment may end with a short
 // record. The caller chooses whether to trim the file after the scan.
-std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t> closed_last,
+std::error_code ScanSegmentRecords(int fd, SegmentUse use, int64_t first, std::optional<int64_t> closed_last,
                                    std::size_t max_entry_bytes, std::vector<RecordLocation>& records, off_t& bytes);
 
 // Which files can recovery remove? Count only segment files. The first

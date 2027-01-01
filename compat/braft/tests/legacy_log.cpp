@@ -145,7 +145,9 @@ void CreateLocalLog() {
     scoped_refptr<braft::Segment> closed = new braft::Segment(path.string(), 1, 2, 0);
     const auto open_path = path / "log_inprogress_00000000000000000001";
     const auto closed_path = path / "log_00000000000000000001_00000000000000000002";
-    std::filesystem::copy_file(open_path, closed_path);
+    // The standalone reader owns no writer lease and never repairs a
+    // file. Remove this second name before reopening the writable log.
+    std::filesystem::create_hard_link(open_path, closed_path);
     assert(closed->load(nullptr) == 0 && closed->last_index() == 2);
     assert(!closed->get(0) && !closed->get(3));
     std::filesystem::remove(closed_path);

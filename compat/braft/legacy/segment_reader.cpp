@@ -51,8 +51,8 @@ int Segment::load(ConfigurationManager* manager) {
   const auto closed_last = _is_open ? std::nullopt : std::optional{last};
   std::vector<compat::detail::RecordLocation> records;
   off_t bytes = 0;
-  if (const auto error =
-          compat::detail::ScanSegmentRecords(file, _first_index, closed_last, kMaxEntryBytes, records, bytes)) {
+  if (const auto error = compat::detail::ScanSegmentRecords(file, compat::detail::SegmentUse::kReader, _first_index,
+                                                            closed_last, kMaxEntryBytes, records, bytes)) {
     return LoadError(error.value());
   }
 

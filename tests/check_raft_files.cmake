@@ -91,6 +91,11 @@ file(RENAME "${disk}/saved" "${root}/image")
 file(REMOVE "${tail}")
 
 execute_process(COMMAND "${FIXTURE}" --suffix "${disk}" COMMAND_ERROR_IS_FATAL ANY)
+# A shared inode makes this store unsafe to repair. Only the operator
+# can say which directory should keep the file.
+file(CREATE_LINK "${tail}" "${disk}/other-book")
+inspect(1 "status=invalid reason=segments" ${plan} fees 3 4)
+file(REMOVE "${disk}/other-book")
 inspect(0 "required_first=4 required_last=4" ${plan} fees 3 4)
 inspect(0 "receipt_position=suffix commit=unverified" ${plan} fees 4 5)
 inspect(2 "reason=receipt-suffix-term" ${plan} fees 4 4)
