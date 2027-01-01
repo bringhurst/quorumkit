@@ -68,6 +68,19 @@ replay every time the engine starts?
 at that index, sync it, and publish the image before reporting success.
 Only then does the driver compact the log.
 
+Use `Driver::GetLogUsage` between events to count entries above the
+last cut. `since_snapshot` ends at the driver's applied index. `waiting`
+starts at the next entry and includes the tip. Finish the application
+callbacks before capturing state. A worker that owns the log makes
+the query return `operation_in_progress` and leaves the output alone.
+
+A file voter also reports encoded bytes. The [segment index](/compat/braft/storage#why-are-the-old-segments-still-here)
+counts a four-byte command as 28 bytes. After a restart the command can
+start in `waiting`. When a new leader commits an opening no-op, both
+records move into `since_snapshot` for a total of 52 bytes. A custom
+store can implement `LogStorage::BytesThrough` using its own index.
+Without that index the byte counts are absent.
+
 Suppose the ferry (C) has been offline since entry 6. The leader may
 have discarded the entries C needs, so it offers an image instead. On the sending side,
 publish or open a reader for the requested image. On the receiving side:

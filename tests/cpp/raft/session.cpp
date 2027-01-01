@@ -87,6 +87,51 @@ void AppendSuffix(const fs::path& path) {
   assert(!log->ReplaceSuffix(3, entries));
 }
 
+// The log's 24-byte headers count even for no-ops. After restarting,
+// the second fee needs a new commit before it counts toward a capture.
+void ChargeBytes(const fs::path& path) {
+  const auto usage = [](Endpoint& owner) {
+    LogUsage result;
+    assert(!owner.driver().GetLogUsage(result));
+    assert(result.since_snapshot.entries == result.applied - result.snapshot.index);
+    assert(result.waiting.entries == result.tip.index - result.applied);
+    return result;
+  };
+
+  LogPosition first, second;
+  {
+    Endpoint a({"fees", "a", {{"a"}, {}}}, {}, path, true, "book/1", 0);
+    const auto empty = usage(a);
+    assert(empty.since_snapshot.bytes == 0 && empty.waiting.bytes == 0);
+    const auto now = a.driver().NextDeadline().value();
+    assert(!a.driver().Tick(now));
+    const auto term = usage(a).tip.term;
+    assert(!a.driver().Submit(now, term, "41:7", first));
+    assert(a.TakeUpdates().size() == 1);
+    const auto before = usage(a);
+    assert(before.since_snapshot.bytes == 52 && before.waiting.bytes == 0);
+
+    assert(!a.SaveSnapshot(now, "7/41:7"));
+    const auto saved = usage(a);
+    assert(saved.snapshot.index == first.index && saved.since_snapshot.bytes == 0);
+    assert(!a.driver().Submit(now, term, "42:2", second));
+    assert(a.TakeUpdates().size() == 1 && usage(a).since_snapshot.bytes == 28);
+  }
+
+  Endpoint a({"fees", "a", {}}, {}, path, false, "book/1", 0);
+  assert(a.Prepared(0, a.Pending()->ticket).empty());
+  assert(a.TakeUpdates().at(0).position.index == first.index);
+  const auto reopened = usage(a);
+  assert(reopened.applied == first.index && reopened.tip.index == second.index);
+  assert(reopened.since_snapshot.bytes == 0 && reopened.waiting.bytes == 28);
+
+  assert(!a.driver().Tick(a.driver().NextDeadline().value()));
+  assert(a.TakeUpdates().at(0).position.index == second.index);
+  const auto elected = usage(a);
+  assert(elected.applied == second.index + 1 && elected.since_snapshot.entries == 2);
+  assert(elected.since_snapshot.bytes == 52 && elected.waiting.bytes == 0);
+}
+
 void Export(const fs::path& path) {
   const auto image = path / "quorumkit" / "image";
   std::optional<Generation> first;
@@ -186,6 +231,7 @@ int main(int argc, char** argv) {
   assert(mkdtemp(path.data()));
   TwoImages(path);
   Reopen(path);
+  ChargeBytes(std::filesystem::path(path) / "usage");
   Export(std::filesystem::path(path) / "export");
   std::filesystem::remove_all(path);
 }

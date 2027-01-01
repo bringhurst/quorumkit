@@ -42,8 +42,20 @@ struct Segment {
   std::optional<int64_t> closed_last;
   off_t bytes = 0;
   std::vector<RecordLocation> records;
+  std::optional<uint64_t> prior_bytes = 0;  // Visible bytes in earlier segments.
 
   int64_t Last() const { return first - 1 + static_cast<int64_t>(records.size()); }
+
+  // A prefix cut can hide the early records in the first live file.
+  // Subtract their offset before charging this file to the voter.
+  std::optional<uint64_t> BytesThrough(int64_t visible, int64_t index) const {
+    if (!prior_bytes || records.empty()) return prior_bytes;
+    const auto start = records.at(std::max(visible, first) - first).offset;
+    const auto end = index == Last() ? bytes : records.at(index - first + 1).offset;
+    const auto count = static_cast<uint64_t>(end - start);
+    if (count > UINT64_MAX - *prior_bytes) return std::nullopt;
+    return *prior_bytes + count;
+  }
 };
 
 // Replay usually asks for the next record in the same file. Keep one
@@ -545,7 +557,18 @@ struct SegmentLog::Impl {
       }
     }
 
+    CountBytes();
     return {};
+  }
+
+  // Only recovery and a new first index can change the starting count
+  // of a surviving segment. A suffix replacement removes all later files.
+  void CountBytes() {
+    std::optional<uint64_t> prior = 0;
+    for (auto& segment : segments) {
+      segment.prior_bytes = prior;
+      prior = segment.BytesThrough(first, segment.Last());
+    }
   }
 
   const Segment* Find(int64_t index) const {
@@ -643,6 +666,9 @@ struct SegmentLog::Impl {
         Segment segment;
         segment.first = Last() + 1;
         segment.name = OpenSegmentName(segment.first);
+        if (!segments.empty()) {
+          segment.prior_bytes = segments.back().BytesThrough(first, Last());
+        }
         segments.push_back(std::move(segment));
       }
 
@@ -772,6 +798,15 @@ std::optional<EntryType> SegmentLog::Type(int64_t index) const {
   return segment->records[index - segment->first].type;
 }
 
+std::optional<uint64_t> SegmentLog::BytesThrough(int64_t index) const {
+  if (impl_->failed) return std::nullopt;
+  if (index == FirstIndex() - 1) return 0;
+
+  const auto* segment = impl_->Find(index);
+  if (!segment) return std::nullopt;
+  return segment->BytesThrough(FirstIndex(), index);
+}
+
 std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
   if (impl_->failed) {
     return std::make_error_code(std::errc::state_not_recoverable);
@@ -874,6 +909,7 @@ std::error_code SegmentLog::CompactPrefix(int64_t first_index) {
 
   segments.erase(segments.begin(), live);
   impl_->first = first_index;
+  impl_->CountBytes();
   impl_->failed = false;
   return {};
 }

@@ -72,6 +72,20 @@ segment that ends before 4 and syncs the directory after each removal.
 A file holding entries 3 and 4 stays in place. Inspection during voter
 retirement leaves all the files alone.
 
+How much log can A still read? Suppose entry 4 carries two bytes and
+entry 5 carries three. Each record has a 24-byte header. On the open
+`SegmentLog`, `BytesThrough(3)` gives zero, `BytesThrough(4)` gives 26
+and `BytesThrough(5)` gives 53. Entry 3 contributes nothing even if it
+shares a file with 4. Ask through the applied index to count the part
+that can go into a new snapshot. Subtract that count from the tip's
+count for the bytes still waiting for application.
+
+The query uses the in-memory record offsets. It takes no file lock and
+reads no blocks. Call it on the log owner. The index must lie between
+`FirstIndex() - 1` and `LastIndex()`, inclusive. The query returns no
+answer if the log stopped or the count exceeds 64 bits. Measure the
+filesystem to find out how much space a deletion released.
+
 If cleanup fails, close the store and check the error. Keep `log_meta`
 and the remaining files together. A new open checks the live log again
 and finishes the cleanup. Never move the first index back to recover
