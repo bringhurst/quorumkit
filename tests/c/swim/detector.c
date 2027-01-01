@@ -107,6 +107,71 @@ static void probe_printer(void) {
   assert(quorumkit_swim_close(c) == QUORUMKIT_SWIM_OK);
 }
 
+// Reopen from discovery with new IDs. All three due times and the
+// probe sequence repeat. Hold both replies across the observer change.
+static void restart_observer(void) {
+  quorumkit_swim* a = open_desk(1);
+  quorumkit_swim* b = open_desk(2);
+  quorumkit_swim* c = open_desk(3);
+  const quorumkit_swim_report suspect = {3, 0, QUORUMKIT_SWIM_SUSPECT};
+  quorumkit_swim_step step;
+  assert(quorumkit_swim_notice(a, 0, &suspect, &step) == QUORUMKIT_SWIM_OK);
+  const quorumkit_swim_timer alarm = step.timers[0];
+  const uint64_t helper = 2;
+  assert(quorumkit_swim_probe(a, 10, 3, &helper, 1, &step) == QUORUMKIT_SWIM_OK);
+  const quorumkit_swim_timer early = step.timers[0];
+  deliver(c, 11, 1, 3, &step);
+
+  // The next call on C ends the borrow of this direct reply.
+  uint8_t ack[QUORUMKIT_SWIM_MAX_PACKET];
+  assert(step.incarnation == 1 && step.packet_count == 1 && step.packets[0].to == 1);
+  const size_t size = step.packets[0].size;
+  assert(size <= sizeof(ack));
+  memcpy(ack, step.packets[0].data, size);
+  assert(quorumkit_swim_timeout(a, 13, &early, &step) == QUORUMKIT_SWIM_OK);
+  const quorumkit_swim_timer last = step.timers[0];
+  deliver(b, 14, 1, 2, &step);
+  deliver(c, 15, 2, 3, &step);
+  deliver(b, 16, 3, 2, &step);
+  assert(step.packet_count == 1 && step.packets[0].to == 1);
+  const quorumkit_swim_packet relay = step.packets[0];
+  assert(quorumkit_swim_close(a) == QUORUMKIT_SWIM_OK);
+  assert(quorumkit_swim_close(c) == QUORUMKIT_SWIM_OK);
+
+  quorumkit_swim_options fresh = options;
+  fresh.node = 6;
+  fresh.boot = 17;
+  const quorumkit_swim_report rows[] = {others[0], suspect};
+  assert(quorumkit_swim_open(&fresh, 0, rows, 2, &a, &step) == QUORUMKIT_SWIM_OK);
+  assert(quorumkit_swim_probe(a, 10, 3, &helper, 1, &step) == QUORUMKIT_SWIM_OK);
+  const quorumkit_swim_timer ask = step.timers[0];
+  assert(quorumkit_swim_timeout(a, 13, &early, &step) == QUORUMKIT_SWIM_OK);
+  assert(!step.packet_count && !step.result && step.timers[0].kind == QUORUMKIT_SWIM_ASK);
+  assert(quorumkit_swim_timeout(a, 13, &ask, &step) == QUORUMKIT_SWIM_OK);
+  const quorumkit_swim_timer deadline = step.timers[0];
+  assert(deadline.due == 20 && last.due == 20 && alarm.due == 20);
+  assert(quorumkit_swim_receive(a, 17, 3, ack, size, &step) == QUORUMKIT_SWIM_INVALID);
+  assert(quorumkit_swim_receive(a, 17, 2, relay.data, relay.size, &step) == QUORUMKIT_SWIM_INVALID);
+  assert(quorumkit_swim_close(b) == QUORUMKIT_SWIM_OK);
+
+  assert(quorumkit_swim_timeout(a, 20, &last, &step) == QUORUMKIT_SWIM_OK);
+  assert(!step.result && !step.change_count && step.timer_count == 2);
+  assert(quorumkit_swim_timeout(a, 20, &alarm, &step) == QUORUMKIT_SWIM_OK);
+  assert(!step.result && !step.change_count && step.timer_count == 2);
+  assert(step.timers[0].boot == 17 && step.timers[1].observer == 6);
+
+  // Discovery independently confirms incarnation one. The miss still
+  // belongs to the older sample and cannot change the fresh report.
+  const quorumkit_swim_report alive = {3, 1, QUORUMKIT_SWIM_ALIVE};
+  assert(quorumkit_swim_notice(a, 20, &alive, &step) == QUORUMKIT_SWIM_OK);
+  assert(step.change_count == 1 && step.changes[0].report.incarnation == 1);
+  assert(quorumkit_swim_timeout(a, 20, &deadline, &step) == QUORUMKIT_SWIM_OK);
+  assert(step.result && step.result->outcome == QUORUMKIT_SWIM_MISSED && step.result->observer == 6);
+  assert(step.result->boot == 17 && step.result->sequence == 1 && step.result->incarnation == 0);
+  assert(!step.timer_count && !step.change_count);
+  assert(quorumkit_swim_close(a) == QUORUMKIT_SWIM_OK);
+}
+
 static void full_desk(void) {
   quorumkit_swim_report rows[QUORUMKIT_SWIM_MAX_PEERS];
   for (size_t i = 0; i < QUORUMKIT_SWIM_MAX_PEERS; ++i) {
@@ -228,6 +293,7 @@ static void refusals(void) {
 
 int main(void) {
   probe_printer();
+  restart_observer();
   full_desk();
   refusals();
   return 0;

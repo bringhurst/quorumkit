@@ -98,6 +98,37 @@ private def emptyAck := noRoom.bind (·.next.step 11 (.receive 3 ack))
 #guard (emptyAck.bind (·.result)) = some ⟨id, 10, 20, 11, .answered none⟩
 #guard (emptyAck.map (·.next.gossip.pending)) = some [⟨⟨1, 0, .alive⟩, 0⟩]
 
+-- A stops with its first probe in flight. Trusted discovery starts a
+-- new observer at the same clock reading. The alarm and final timeout
+-- still tie at tick 20. Neither of A's tokens belongs to this observer.
+private def restart := Detector.start settings 6 17 0 [b, suspect]
+private def currentId : Probe := ⟨6, 17, 1, 3⟩
+private def currentAsk : Timer := ⟨currentId, .direct, 13⟩
+private def currentEnd : Timer := ⟨currentId, .indirect, 20⟩
+private def suspectA : Alarm := ⟨1, 3, 7, 20⟩
+private def againA := restart.bind (·.step 10 (.probe 3 [2]))
+private def oldAsk := againA.bind (·.next.step 13 (.timeout direct))
+private def asked := oldAsk.bind (·.next.step 13 (.timeout currentAsk))
+private def oldEnd := asked.bind (·.next.step 20 (.timeout last))
+private def oldAlarm := oldEnd.bind (·.next.step 20 (.expire suspectA))
+
+#guard (oldAsk.map (·.send)) = some []
+#guard (oldAsk.map (·.next.peer.timer)) = some (some currentAsk)
+#guard (asked.bind (·.next.step 17 (.receive 2 viaB))).isNone
+#guard (asked.bind (·.next.step 17 (.receive 3 { ack with reports := [answer] }))).isNone
+#guard (oldEnd.map (·.result)) = some none
+#guard (oldAlarm.map (·.next.peer.timer)) = some (some currentEnd)
+#guard (oldAlarm.map (·.next.alarms)) = some [⟨6, 3, 7, 20⟩]
+
+-- Accept the newer report separately from discovery. The pending
+-- timeout still names the incarnation sampled before the update.
+private def discovered := oldAlarm.bind (·.next.step 20 (.notice answer))
+private def freshMiss := discovered.bind (·.next.step 20 (.timeout currentEnd))
+#guard (discovered.map (·.changed)) = some [⟨6, answer, 20, 20⟩]
+#guard (freshMiss.bind (·.result)) = some ⟨currentId, 10, 20, 20, .missed⟩
+#guard (freshMiss.map (·.next.alarms)) = some []
+#guard (freshMiss.map (·.next.sampled)) = some 7
+
 -- An ACK at the deadline changes two rows. Report them in view order.
 private def closing := ask.bind (·.next.step 20 (.receive 3 { ack with reports := [d, answer] }))
 private def both := ask.bind (·.next.step 20 (.receive 3 { ack with reports :=

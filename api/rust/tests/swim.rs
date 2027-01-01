@@ -119,6 +119,72 @@ fn helper_zero_closes_before_a_reads_the_reply() -> Result<(), Error> {
 }
 
 #[test]
+fn restart_with_the_same_deadline() -> Result<(), Error> {
+    let suspect = Report {
+        state: Health::Suspect,
+        ..alive(3)
+    };
+    let (alarm, direct, relay, first, last) = {
+        let mut a = SETTINGS.open(1, 7, 0, &[alive(0), alive(3)])?;
+        let mut b = SETTINGS.open(0, 9, 0, &[alive(1), alive(3)])?;
+        let mut c = SETTINGS.open(3, 8, 0, &[alive(1), alive(0)])?;
+        let alarm = a.notice(0, suspect)?.timers[0];
+        let ping = a.probe(10, 3, &[0])?;
+        let direct = c.receive(11, 1, packet(&ping, 3))?;
+        let ask = a.timeout(13, ping.timers[0])?;
+        let retry = b.receive(14, 1, packet(&ask, 0))?;
+        let ack = c.receive(15, 0, packet(&retry, 3))?;
+        let relay = b.receive(16, 3, packet(&ack, 0))?;
+        (alarm, direct, relay, ping.timers[0], ask.timers[0])
+    };
+
+    // Start from discovery. The sequence and all three due times match
+    // those of the old observer. Its destination and boot have changed.
+    let mut back = SETTINGS.open(6, 17, 0, &[alive(0), suspect])?;
+    let ping = back.probe(10, 3, &[0])?;
+    let stale = back.timeout(13, first)?;
+    assert!(stale.outgoing.is_empty());
+    assert_eq!(stale.timers, ping.timers);
+    let waiting = back.timeout(13, ping.timers[0])?;
+    for (sender, answer) in [(3, &direct), (0, &relay)] {
+        assert_eq!(
+            back.receive(17, sender, packet(answer, 1)),
+            Err(Error::Invalid)
+        );
+    }
+    for timer in [last, alarm] {
+        assert_eq!(timer.due, 20);
+        let late = back.timeout(20, timer)?;
+        assert!(late.changes.is_empty() && late.result.is_none());
+        assert_eq!(late.timers, waiting.timers);
+    }
+
+    let current = Report {
+        incarnation: direct.incarnation,
+        ..alive(3)
+    };
+    assert_eq!(current.incarnation, 1);
+    assert_eq!(back.notice(20, current)?.changes[0].report, current);
+    let miss = back.timeout(20, waiting.timers[0])?;
+    assert_eq!(
+        miss.result,
+        Some(Observation {
+            outcome: Outcome::Missed,
+            observer: 6,
+            subject: 3,
+            boot: 17,
+            sequence: 1,
+            incarnation: 0,
+            started: 10,
+            deadline: 20,
+            observed_at: 20
+        })
+    );
+    assert!(miss.timers.is_empty() && miss.changes.is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_worker_can_deliver_a_packet_after_the_sender_drops() -> Result<(), Error> {
     let ping = {
         let mut a = SETTINGS.open(1, 7, 0, &[alive(3)])?;
