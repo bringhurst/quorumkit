@@ -94,6 +94,26 @@ A still has a suspicion at incarnation 0. At 30 ms A marks C dead.
 Bob can watch page seven come out at that very moment. A's view gives
 it no right to [remove a voter](./membership.md) or release a lock.
 
+## Did the snapshot cause the warning?
+
+Put the printer and a [fee book](./snapshot-age.md) on one virtual
+clock. In [the pause experiment][pause], A and B both ping C at 0 ms.
+Pause A's detector for 15 ms. Each trip takes one millisecond each way.
+B hears back at 2 ms. C's answer to A stays in the queue.
+
+The queue peaks at two packets. The two pings and two replies carry
+288 bytes in all. At 4 ms the fee book saves its snapshot with one
+reply still waiting in the detector queue. A wakes at 15 ms, twelve
+milliseconds after its first timer was due. It reports a miss and
+suspects a working printer. A fresh probe clears the warning at 17 ms.
+
+Repeat the same pause with automatic capture off. The queue, timer and
+false alarm match. The pause was an input to the experiment. Simulated
+saves take no virtual time. Measure an actual disk and owner thread
+before using these numbers to set a timeout.
+
+[pause]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/ProbeTest.java
+
 ## Run the detector on your event loop
 
 Open, use and close each [detector][detector] on one platform thread.

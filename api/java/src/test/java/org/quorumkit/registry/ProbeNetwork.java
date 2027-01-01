@@ -38,6 +38,10 @@ final class ProbeNetwork implements AutoCloseable {
   private final List<Step.Result> results = new ArrayList<>();
   private Set<Link> cuts = Set.of();
   private int queued;
+  private int peak;
+  private long packets;
+  private long bytes;
+  private long lateness;
   private int full;
   private int throttled;
   private boolean closed;
@@ -155,6 +159,14 @@ final class ProbeNetwork implements AutoCloseable {
     return List.copyOf(results);
   }
 
+  // Count each accepted send once, even when a link drops it. A delayed
+  // delivery keeps its queue slot. Waking a timer spends no packet credit.
+  record Traffic(int queued, int peak, long packets, long bytes, long maxTimerLatenessMillis) {}
+
+  Traffic traffic() {
+    return new Traffic(queued, peak, packets, bytes, lateness);
+  }
+
   int full() {
     return full;
   }
@@ -210,11 +222,17 @@ final class ProbeNetwork implements AutoCloseable {
           step.timers().stream().min(Comparator.comparingLong(Step.Timer::due)).orElseThrow();
       long at = Math.max(wake, next.due());
       if (at <= clock.now()) {
-        take(peer.timeout(clock.now(), next));
+        fire(next);
         return;
       }
 
-      cancel = clock.schedule(at, () -> take(peer.timeout(clock.now(), next)));
+      cancel = clock.schedule(at, () -> fire(next));
+    }
+
+    private void fire(Step.Timer timer) {
+      long now = clock.now();
+      lateness = Math.max(lateness, now - timer.due());
+      take(peer.timeout(now, timer));
     }
 
     void send(Step.Packet packet) {
@@ -233,16 +251,20 @@ final class ProbeNetwork implements AutoCloseable {
         return;
       }
 
+      byte[] data = packet.bytes();
       sent++;
+      packets++;
+      bytes += data.length;
       var link = new Link(desk, route(packet.to()));
       if (!cuts.contains(link)) {
         queued++;
-        clock.schedule(tick + 1, () -> deliver(link, packet));
+        peak = Math.max(peak, queued);
+        clock.schedule(tick + 1, () -> deliver(link, data));
       }
     }
   }
 
-  private void deliver(Link link, Step.Packet packet) {
+  private void deliver(Link link, byte[] data) {
     if (closed || cuts.contains(link)) {
       queued--;
       return;
@@ -250,12 +272,12 @@ final class ProbeNetwork implements AutoCloseable {
 
     var receiver = port(link.to());
     if (clock.now() < receiver.wake) {
-      clock.schedule(receiver.wake, () -> deliver(link, packet));
+      clock.schedule(receiver.wake, () -> deliver(link, data));
       return;
     }
 
     queued--;
-    receiver.take(receiver.peer.receive(clock.now(), node(link.from()), packet.bytes()));
+    receiver.take(receiver.peer.receive(clock.now(), node(link.from()), data));
   }
 
   @Override
