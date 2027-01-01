@@ -102,7 +102,7 @@ std::string AddressPool(std::vector<std::string> addresses, LiveRuntime::Outboun
 
 void LiveReplica::Impl::Receive(RpcMethod method, const RpcPacket& packet, RpcReply reply) {
   if (method == RpcMethod::kCaptureSnapshot) {
-    reply(SaveSnapshot(detail::LiveNow()), {});
+    SaveSnapshot(detail::LiveNow(), [reply = std::move(reply)](auto ec) { reply(ec, {}); });
     return;
   }
 

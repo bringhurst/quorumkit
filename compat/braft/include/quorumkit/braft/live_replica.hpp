@@ -146,6 +146,12 @@ class LiveReplica final {
     // driver's monotonic clock in milliseconds. A packet can move the
     // election deadline after the worker has scheduled this wakeup.
     std::function<void(TimeMs scheduled, TimeMs started)> timer{};
+
+    // For local checkpoints, choose capture or freeze. Freeze runs on the
+    // replica worker at the applied index. Return a writer that owns an
+    // immutable image. It runs on a snapshot worker and must close every
+    // file before returning. Apply and load can run while it writes.
+    std::function<std::error_code(uint64_t index, StagedSnapshot::Capture& writer)> freeze{};
   };
 
   using Command = std::function<void(Driver&, TimeMs)>;
@@ -174,8 +180,10 @@ class LiveReplica final {
   [[nodiscard]] bool AddVoter(uint64_t expected_term, std::string peer, Completion done);
   [[nodiscard]] bool RemoveVoter(uint64_t expected_term, std::string peer, Completion done);
 
-  // Capture at the current applied index on the worker. Done runs after
-  // publication. A false result means done will not run.
+  // Capture at the current applied index. Done runs on the replica worker
+  // after publication or failure. With freeze, a second save during a write
+  // reports operation_in_progress. Stop waits for the writer and done.
+  // A false result means done will not run.
   [[nodiscard]] bool SaveSnapshot(Completion done);
 
   // Done runs after the storage lock is released. It runs on the replica

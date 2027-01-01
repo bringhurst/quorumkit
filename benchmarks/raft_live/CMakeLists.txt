@@ -35,6 +35,9 @@ if(BUILD_TESTING)
   check_districts(each 32 32 32)
   check_districts(hot 31 0 1)
 
+  add_test(NAME raft_neighbor_frozen COMMAND raft_groups 1 1 total 25 frozen)
+  set_tests_properties(raft_neighbor_frozen PROPERTIES LABELS live TIMEOUT 45)
+
   foreach(fault IN ITEMS snapshot apply queue disk)
     add_test(NAME raft_neighbor_${fault} COMMAND raft_groups 1 2 total 25 ${fault})
     set_tests_properties(raft_neighbor_${fault} PROPERTIES LABELS live TIMEOUT 45)

@@ -101,10 +101,11 @@ std::error_code LiveReplica::Impl::Open() {
     return Invalid();
   }
 
-  if ((paths.snapshot.empty() && (backend || callbacks.load || callbacks.capture || options.prune_snapshots ||
+  const bool local = callbacks.capture || callbacks.freeze;
+  if ((callbacks.capture && callbacks.freeze) ||
+      (paths.snapshot.empty() && (backend || callbacks.load || local || options.prune_snapshots ||
                                   options.snapshot_interval_ms != 0 || options.driver.start_snapshot_reader)) ||
-      (backend &&
-       (callbacks.load || callbacks.capture || options.prune_snapshots || options.driver.start_snapshot_reader))) {
+      (backend && (callbacks.load || local || options.prune_snapshots || options.driver.start_snapshot_reader))) {
     return Invalid();
   }
 
@@ -150,7 +151,7 @@ std::error_code LiveReplica::Impl::Open() {
   directory_locks = std::move(storage_locks);
   driver = std::move(opened);
   route = std::move(registration);
-  if (options.snapshot_interval_ms != 0 && (callbacks.capture || backend)) {
+  if (options.snapshot_interval_ms != 0 && (local || backend)) {
     snapshot_due = detail::LiveNow() + options.snapshot_interval_ms;
   }
 
@@ -248,6 +249,12 @@ void LiveReplica::Impl::AfterEvent() {
     return;
   }
 
+  // A background save can finish after the route has closed. Report a
+  // failed publication above and leave the transport shut down.
+  if (stop_pending) {
+    return;
+  }
+
   if (cli_enabled) {
     std::scoped_lock lock(ingress);
     known_leader = view.known_leader;
@@ -285,38 +292,6 @@ void LiveReplica::Impl::AfterEvent() {
       *due);
 }
 
-void LiveReplica::Impl::ReportCapture(CaptureTrigger trigger, std::error_code error, bool skipped) {
-  if (!callbacks.captured) {
-    return;
-  }
-
-  // Read the cut after the log edit. A failed publication can leave a
-  // new image on disk before the driver has moved its first index.
-  ReplicaView view;
-  if (!error) {
-    error = driver->GetView(view);
-  }
-  if (error) {
-    callbacks.captured({trigger, CaptureOutcome::kFailed, std::nullopt, error});
-    return;
-  }
-
-  const auto outcome = skipped ? CaptureOutcome::kSkipped : CaptureOutcome::kSaved;
-  callbacks.captured({trigger, outcome, view.snapshot, {}});
-}
-
-std::error_code LiveReplica::Impl::SaveSnapshot(TimeMs now, CaptureTrigger trigger) {
-  ReplicaView view;
-  auto error = callbacks.capture || options.driver.snapshot_backend ? driver->GetView(view) : Invalid();
-  const bool skipped = !error && view.applied - view.snapshot.index < options.snapshot_min_index_gap;
-  if (!error && !skipped) {
-    error = driver->SaveSnapshot(now, callbacks.capture);
-  }
-
-  ReportCapture(trigger, error, skipped);
-  return error;
-}
-
 void LiveReplica::Impl::Tick(TimeMs scheduled) {
   const auto now = detail::LiveNow();
   (void)driver->Tick(now);
@@ -329,7 +304,7 @@ void LiveReplica::Impl::Tick(TimeMs scheduled) {
 
   if (snapshot_due && now >= *snapshot_due) {
     snapshot_due = now + options.snapshot_interval_ms;
-    (void)SaveSnapshot(now, CaptureTrigger::kPeriodic);
+    SaveSnapshot(now, {}, CaptureTrigger::kPeriodic);
   }
 
   AfterEvent();
@@ -371,7 +346,7 @@ void LiveReplica::Impl::RequestStop(std::function<void()> done) {
 }
 
 void LiveReplica::Impl::MaybeFinishStop() {
-  if (stop_pending && driver && !downloading && !pruning && snapshot_sends.empty()) {
+  if (stop_pending && driver && !saving && !downloading && !pruning && snapshot_sends.empty()) {
     FinishStop();
   }
 }
@@ -467,12 +442,8 @@ bool LiveReplica::RemoveVoter(uint64_t expected_term, std::string peer, Completi
 }
 
 bool LiveReplica::SaveSnapshot(Completion done) {
-  return impl_->Enqueue([done = std::move(done)](Impl& state) {
-    const auto ec = state.SaveSnapshot(detail::LiveNow());
-    if (done) {
-      done(ec);
-    }
-  });
+  return impl_->Enqueue(
+      [done = std::move(done)](Impl& state) mutable { state.SaveSnapshot(detail::LiveNow(), std::move(done)); });
 }
 
 void LiveReplica::RequestStop(std::function<void()> done) { impl_->RequestStop(std::move(done)); }
