@@ -117,6 +117,37 @@ is the entire effect here. A real printer needs its own way to recognize
 an old request after a restart. Each till keeps [the original receipt](./retry.md).
 Try giving the north ticket to the south desk. It fails before either book changes.
 
+## Which disk can answer the question?
+
+Try the [three-store drill][recovery]. The sign uses one ABD peer.
+The fee book and the printer each use a separate one-voter Raft group.
+All three stores survive a restart. Alice keeps the original ticket.
+
+Pause the sign's next save after Alice reads Steve. Let the cashier
+charge her dollar. Cut the printer connection just before it accepts
+the job. Repeat with the connection cut just after acceptance. In both
+runs the cashier and printer take snapshots before the sign finishes
+saving Shirley.
+
+After reopening each store, check the following evidence:
+
+| Question | Where to look | Result |
+| --- | --- | --- |
+| What name is on the board now? | ABD read | Shirley |
+| Did the fund pay for Alice's copy? | Retry the saved request at the original book | Steve and a balance of $99 |
+| Did the printer accept it? | Read the printer's job for the book, Alice and ticket 7 | Missing in the first run. Steve and $99 in the second. |
+
+The printer records acceptance by creating a persistent [tree node](./cover.md#what-survives-a-restart).
+Check that record before sending another job. The first run creates it
+on retry. The second leaves the original version alone. Each run ends
+with one job and one charge. Keep the job history as long as clients
+can retry. If its latest copy is missing, stop and reconcile the tray.
+A physical printer also needs to record which jobs reached paper.
+
+The three disks describe different instants. To restore the entire
+office to one instant, the service would need a coordinated cut or a
+record of the requests and effects that crossed those cuts.
+
 <span id="what-did-we-buy" />
 
 ## When must the spelling match?
@@ -136,3 +167,4 @@ The same checkout can still use either book.
 [printer]: https://github.com/bringhurst/quorumkit/blob/master/api/java/examples/org/quorumkit/registry/ReceiptPrinter.java
 [tests]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/CheckoutTest.java
 [guide]: https://github.com/bringhurst/quorumkit/blob/master/api/java/test-guide.sh
+[recovery]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/registry/CheckoutRecoveryTest.java
