@@ -25,6 +25,8 @@ constexpr size_t kImageSize = 64 * 1024 * 1024;
 void Capture(Peer& peer, const std::string& edits, uint64_t term, bool transfer) {
   using Pool = quorumkit::raft::SnapshotPool;
   peer.PaceSnapshotTransfers({8 << 20, 68 << 20});
+  peer.ShareSnapshotTransfers(quorumkit::raft::TransferPool({1, 476 << 20, 6, 500, false}));
+
   const uint64_t index = transfer ? 2 : 20;
   const Pool pool({1, 512 << 20, 68 << 20, 16 << 20});
   Pool::Request request{{.max_log_entries = index},

@@ -3,7 +3,7 @@
 use quorumkit::raft::{
     CommitPosition, Entry, LogPosition, Membership, Peer, PeerError, SaveResult, SnapshotAction,
     SnapshotAdmission, SnapshotCheck, SnapshotLimits, SnapshotPolicy, SnapshotPool,
-    SnapshotRequest, SnapshotSkip, StateMachine,
+    SnapshotRequest, SnapshotSkip, StateMachine, TransferLimits, TransferPool,
 };
 use std::error::Error;
 use std::path::Path;
@@ -60,6 +60,14 @@ fn capture<const PADDED: bool>(
         bytes_per_second: 8 << 20,
         burst_bytes: 68 << 20,
     })?;
+    peer.share_snapshot_transfers(&TransferPool::new(TransferLimits {
+        jobs: 1,
+        memory_bytes: 476 << 20,
+        packet_copies: 6,
+        turn: Duration::from_millis(500),
+        shared_origin: None,
+    })?)?;
+
     let index = if PADDED { 2 } else { 20 };
     let now = Instant::now();
     let pool = SnapshotPool::new(
