@@ -90,6 +90,34 @@ the driver decides whether to wait for D:
   `renew_voter_catchup` renews while **every** lagging learner answers
   replication requests within the election window.
 
+### Can A record another fee while D catches up?
+
+The C++ driver pauses proposals during catch-up by default. To let the
+current voters keep writing, set `DriverOptions::write_during_catchup`
+to `true` before opening the driver. This option applies to data entries.
+Read barriers, another voter change and leadership transfer still wait.
+
+Try two voters A and B. Add C and send two fees to all three machines.
+Let C save both while B has neither. A still needs B to commit the fees.
+If C's answer reaches A at the learner deadline, A cancels the change.
+B can still commit the fees with A. See [the two deliveries][fees].
+
+[The proof][learner] follows one reservation in one leader term. A fee
+leaves the voter list alone. The commit search counts only the current
+voters. Each write leaves room for the joint and final entries. The
+leader checks the learner against the latest log and waits for all
+pending entries to commit before writing the joint list. New data then
+waits until the final list commits.
+
+A growing log can keep a learner behind. Allow time for a quiet interval
+or reduce the incoming write rate. A successful write gives no assurance
+that the learner will join.
+
+[fees]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_guard_smoke.cpp
+[learner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/Learner.lean
+
+### When does the change finish?
+
 Keep ticking once D catches up. The first tick after the joint write
 opens a new election window for quorum contact. Commit still needs both
 majorities. Confirm completion with a new membership read. Look for

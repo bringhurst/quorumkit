@@ -502,7 +502,11 @@ std::error_code ReplicaState::AppendLocal(std::span<LogEntryView> entries, LogPo
     return std::make_error_code(std::errc::read_only_file_system);
   }
 
-  if (catching_up_ || (kind == EntryKind::kData && PendingConfiguration())) {
+  // The learner can copy data during this reservation. Only the old
+  // voters can commit it. AdvanceCommit checks the new tip again before
+  // the joint write (Ongaro's thesis, section 4.2.1).
+  const bool pause = catching_up_ && (!options_.write_during_catchup || kind != EntryKind::kData);
+  if (pause || (kind == EntryKind::kData && PendingConfiguration())) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
@@ -529,8 +533,11 @@ std::error_code ReplicaState::AppendLocal(std::span<LogEntryView> entries, LogPo
     }
   }
 
+  // Leave both slots that ChangeVoters checked at admission. Cancellation
+  // releases them. Refuse a batch that would spend even the first one.
+  const auto limit = catching_up_ ? kMaxIndex - 2 : kMaxIndex;
   const auto previous = status.last_log.index;
-  if (entries.size() > kMaxIndex - previous) {
+  if (previous > limit || entries.size() > limit - previous) {
     return std::make_error_code(std::errc::value_too_large);
   }
 
@@ -538,7 +545,7 @@ std::error_code ReplicaState::AppendLocal(std::span<LogEntryView> entries, LogPo
   // consecutive positions. A failed save can leave a prefix on disk.
   // Stop the replica so only recovery can use those entries.
   for (std::size_t i = 0; i < entries.size(); ++i) {
-    const auto next = replica_.AppendLocal(kMaxIndex);
+    const auto next = replica_.AppendLocal(limit);
     if (!next) {
       failed_ = true;
       return CorruptLog();
