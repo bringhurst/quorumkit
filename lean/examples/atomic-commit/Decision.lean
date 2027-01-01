@@ -1,4 +1,4 @@
-import QuorumKit.AtomicCommit.Replicated
+import QuorumKit.AtomicCommit.Checkpoint
 import QuorumKit.HistoryChecks.Consensus
 import QuorumKit.Paxos.Acceptor
 import QuorumKit.Paxos.Learner
@@ -44,11 +44,23 @@ private def prepare (group : Nat) (requested : Vote) : Work Participant := do
   event s!"save vote {group} {label vote}"
   return part
 
-private def tell (group : Nat) (part : Participant) (out : Outcome) : Work Outcome := do
+private def tell (group : Nat) (part : Participant) (out : Outcome) : Work Participant := do
   event s!"send tell {group} {name out}"
-  let answer ← requireSome "tell" (part.tell transaction transaction group out).learned
+  let disk := part.tell transaction transaction group out
+  let answer ← requireSome "tell" disk.learned
   event s!"save learned {group} {name answer}"
-  return answer
+  return disk
+
+/-- Read the local record without consulting the coordinator or a clock.
+The group can return a saved result immediately on a retry. -/
+private def reopen (group : Nat) (image : Checkpoint) : Work Participant := do
+  let disk ← requireSome "checkpoint" (image.reopen transaction group)
+  let groups := String.intercalate "," (image.transaction.groups.map toString)
+  let vote := (disk.vote.map label).getD "none"
+  let result := (disk.learned.map name).getD "waiting"
+  let space := if disk.reserved then "held" else "settled"
+  event s!"open {image.transaction.id} {groups} {group} {vote} {result} {space}"
+  return disk
 
 private structure Slot (Value : Type) where
   secondDisk : Paxos.Acceptor Value
@@ -114,8 +126,10 @@ private def votes (west east : Participant) : Work (List Reply) := do
   event s!"send vote 8 {label eastReply.vote}"
   return [westReply, eastReply]
 
-/-- Return the first answer and the action to run after a crash. -/
-private def choose (kind : String) (west east : Participant) : Work (Outcome × Work Outcome) := do
+/-- Only the one-slot leader asks the reopened participants for their votes. -/
+private abbrev Restart := Participant → Participant → Work Outcome
+
+private def choose (kind : String) (west east : Participant) : Work (Outcome × Restart) := do
   let showVote := fun reply : Reply => label reply.vote
   let showResult := fun reply : Proposal => name reply.outcome
 
@@ -125,25 +139,26 @@ private def choose (kind : String) (west east : Participant) : Work (Outcome × 
     let decision ← requireSome "decision" disk
     event s!"save decision {name decision}"
 
-    return (decision, do
+    let saved := Proposal.mk transaction decision
+    return (decision, fun _ _ => do
       event "restart coordinator"
-      requireSome "reopen" (transaction.decide disk []))
+      requireSome "decision slot" (saved.reopenDecision transaction))
   | "one" =>
     let offer ← requireSome "result" (transaction.propose (← votes west east))
     let slot ← first showResult 0 offer
 
-    return (slot.chosen.outcome, do
+    return (slot.chosen.outcome, fun recoveredWest recoveredEast => do
       event "restart leader"
       event "send query 7"
       event "send query 8"
-      let fresh ← requireSome "retry" (transaction.propose (← votes west east))
+      let fresh ← requireSome "retry" (transaction.propose (← votes recoveredWest recoveredEast))
       return (← recover showResult 0 slot fresh).outcome)
   | "each" =>
     let westSlot ← first showVote 7 (← requireSome "west" (west.offer transaction 7))
     let eastSlot ← first showVote 8 (← requireSome "east" (east.offer transaction 8))
     let decision ← requireSome "chosen" (transaction.pick [westSlot.chosen, eastSlot.chosen])
 
-    return (decision, do
+    return (decision, fun _ _ => do
       event "restart leader"
       let left ← recover showVote 7 westSlot (transaction.fallback 7)
       let right ← recover showVote 8 eastSlot (transaction.fallback 8)
@@ -155,14 +170,29 @@ private def experiment (kind : String) (requested : Vote) (cut : Bool) : Work Ou
   let east ← prepare 8 .prepared
   let (out, restart) ← choose kind west east
 
-  let _ ← tell 7 west out
-  if cut then
+  let left ← tell 7 west out
+  let right ← if cut then do
+    let westImage := left.checkpoint transaction 7
+    let eastImage := east.checkpoint transaction 8
     event "crash"
-    let ready ← requireSome "east vote" east.vote
-    event s!"east {label ready} {((east.learned.map name).getD "waiting")}"
-    tell 8 east (← restart)
-  else
-    tell 8 east out
+    let recoveredWest ← reopen 7 westImage
+    let recoveredEast ← reopen 8 eastImage
+    tell 8 recoveredEast (← restart recoveredWest recoveredEast)
+  else tell 8 east out
+
+  let retried ← reopen 8 (right.checkpoint transaction 8)
+  requireSome "saved result" retried.learned
+
+/-- One serial schedule. Each send takes 1 ms and each save takes 2 ms.
+East waits from its durable yes through its own durable result. -/
+private def waitMillis (trace : Array String) : Nat := Id.run do
+  let mut elapsed := 0
+  for row in trace do
+    if row.startsWith "save vote 8 " then elapsed := 0
+    else if row == "crash" then elapsed := elapsed + 50
+    else if row.startsWith "send " then elapsed := elapsed + 1
+    else if row.startsWith "save " then elapsed := elapsed + 2
+  return elapsed
 
 def main (args : List String) : IO Unit := do
   for cut in [false, true] do
@@ -177,4 +207,4 @@ def main (args : List String) : IO Unit := do
         else
           let saves := trace.countP (·.startsWith "save ")
           let messages := trace.countP (·.startsWith "send ")
-          IO.println s!"{title}: {name answer}, {saves} saves, {messages} messages"
+          IO.println s!"{title}: {name answer}, {saves} saves, {messages} messages, east waited {waitMillis trace} ms"
