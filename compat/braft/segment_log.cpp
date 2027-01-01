@@ -132,13 +132,18 @@ bool ParseSegmentName(std::string_view name, Segment& segment) {
   return true;
 }
 
-std::error_code ListSegments(const std::filesystem::path& directory, std::vector<Segment>& segments) {
+std::error_code ListSegments(const std::filesystem::path& directory, std::vector<Segment>& segments,
+                             uint64_t* other_names = nullptr) {
   std::error_code ec;
   std::filesystem::directory_iterator it(directory, ec);
   for (; !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
     const auto name = it->path().filename().string();
     const std::string_view view = name;
-    if (!view.starts_with(kClosedPrefix) || view == "log_meta" || view.ends_with(".tmp")) {
+    if (view == "log_meta") continue;
+    if (!view.starts_with(kClosedPrefix) || view.ends_with(".tmp")) {
+      // The marker cannot establish ownership of an unrelated name.
+      // Count it for inspection without opening it or following a link.
+      if (other_names) ++*other_names;
       continue;
     }
 
@@ -342,13 +347,13 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
 // tail. A missing log_meta is legal only in an empty directory.
 std::error_code ScanLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
                         std::optional<int64_t>& first_index, std::vector<Segment>& segments,
-                        std::vector<Segment>& obsolete) {
+                        std::vector<Segment>& obsolete, uint64_t* other_names = nullptr) {
   if (auto ec = LoadFirstLogIndex(path, first_index)) {
     return ec;
   }
 
   std::vector<Segment> files;
-  if (auto ec = ListSegments(path, files)) {
+  if (auto ec = ListSegments(path, files, other_names)) {
     return ec;
   }
 
@@ -475,14 +480,14 @@ std::error_code detail::InspectSegments(const std::filesystem::path& path, int d
                                         LogPositions positions, LogInventory& out) {
   std::optional<int64_t> first;
   std::vector<Segment> segments, obsolete;
-  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments, obsolete)) {
+  LogInventory report;
+  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments, obsolete, &report.other_names)) {
     return ec;
   }
   if (!first) {
     return Corruption();
   }
 
-  LogInventory report;
   report.first = static_cast<uint64_t>(*first);
   report.last = report.first - 1;
   for (const auto& segment : obsolete) {

@@ -46,6 +46,7 @@ struct LogInventory {
   uint64_t tail_bytes = 0;     // Incomplete record in the live open file.
   uint64_t obsolete_bytes = 0;
   uint64_t obsolete_files = 0;
+  uint64_t other_names = 0;      // Neither segments nor log_meta. Includes temporary names.
   uint64_t allocated_bytes = 0;  // Blocks reported by stat, including obsolete files.
 };
 

@@ -460,9 +460,10 @@ compat::detail::LogInventory Inventory(const std::filesystem::path& directory, u
   // disk. The marker and the operator's notes are outside this count.
   uint64_t allocated = 0;
   for (const auto& file : std::filesystem::directory_iterator(directory)) {
-    if (file.path().filename() == "log_meta" || file.path().filename() == "notes") continue;
+    const auto name = file.path().filename();
+    if (name == "log_meta" || name == "notes" || name == "old-link" || name == "log_7.tmp") continue;
     struct stat info{};
-    assert(stat(file.path().c_str(), &info) == 0);
+    assert(lstat(file.path().c_str(), &info) == 0 && S_ISREG(info.st_mode));
     allocated += static_cast<uint64_t>(info.st_blocks) * 512;
   }
   assert(result.allocated_bytes == allocated);
@@ -559,6 +560,8 @@ void InterruptedPrefix(unsigned survivors) {
     }
   }
   std::ofstream(directory / "notes") << "unrelated";
+  std::filesystem::create_symlink("missing-target", directory / "old-link");
+  std::ofstream(directory / "log_7.tmp") << "private";
   {
     std::vector<compat::detail::File> locks;
     assert(!compat::detail::LockDirectory(directory, locks));
@@ -574,6 +577,7 @@ void InterruptedPrefix(unsigned survivors) {
   assert(before.first == 4 && before.last == 5 && before.first_term == 4 && before.last_term == 5);
   assert(before.cut_term == 4 && before.obsolete_files == count && before.obsolete_bytes == 25 * count);
   assert(before.live_bytes == 50 && !before.overlap_bytes && !before.tail_bytes);
+  assert(before.other_names == 3);
 
   // The directory sync makes a rename from the previous process
   // durable. A failed sync leaves the old prefix available.
@@ -599,6 +603,8 @@ void InterruptedPrefix(unsigned survivors) {
     log.reset();
     const auto after = Inventory(directory, 3);
     assert(!after.cut_term && after.live_bytes == 50 && !after.obsolete_files && !after.obsolete_bytes);
+    assert(after.other_names == 3 && std::filesystem::is_symlink(directory / "old-link"));
+    assert(std::filesystem::file_size(directory / "log_7.tmp") == 7);
   }
 
   auto log = compat::SegmentLog::Open(directory, options, ec);
@@ -606,9 +612,10 @@ void InterruptedPrefix(unsigned survivors) {
   log.reset();
   log = compat::SegmentLog::Open(directory, options, ec);
   assert(log && !ec && log->FirstIndex() == 6 && log->LastIndex() == 5);
-  assert(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}) == 2);
+  assert(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}) == 4);
   log.reset();
   const auto empty = Inventory(directory, 5);
+  assert(empty.other_names == 3);
   assert(empty.first == 6 && empty.last == 5 && !empty.first_term && !empty.last_term && !empty.cut_term);
   assert(!empty.live_bytes && !empty.allocated_bytes && !empty.obsolete_files);
   std::filesystem::remove_all(directory);
