@@ -120,6 +120,53 @@ void LateReply() {
   assert(missed.changes.at(0).report().state == Health::kSuspect && result.sequence == 1);
 }
 
+// Hold both answers until the original observer and both senders close.
+void RestartObserver() {
+  const Report suspect{3, 0, Health::kSuspect};
+  const swim::Node helpers[] = {0};
+  swim::Step suspicion, ping, direct, ask, relay;
+  {
+    Detector a(kOptions, kPeers, 0);
+    const Report old{1, 0, Health::kAlive};
+    const Report atB[] = {old, kPeers[1]};
+    const Report atC[] = {old, kPeers[0]};
+    Detector b({0, 9, 3, 10, 20, 3, 2}, atB, 0);
+    Detector c({3, 8, 3, 10, 20, 3, 2}, atC, 0);
+    suspicion = a.Notice(0, suspect);
+    ping = a.Probe(10, 3, helpers);
+    direct = c.Receive(11, 1, ping.outgoing.at(0).bytes);
+    ask = a.Timeout(13, ping.timers.at(0));
+    const auto retry = b.Receive(14, 1, ask.outgoing.at(0).bytes);
+    const auto ack = c.Receive(15, 0, retry.outgoing.at(0).bytes);
+    relay = b.Receive(16, 3, ack.outgoing.at(0).bytes);
+  }
+
+  const Report discovered[] = {kPeers[0], suspect};
+  Detector back({6, 17, 3, 10, 20, 3, 2}, discovered, 0);
+  const auto current = back.Probe(10, 3, helpers);
+  const auto early = back.Timeout(13, ping.timers.at(0));
+  assert(early.outgoing.empty() && early.timers.at(0).kind() == swim::TimerKind::kAsk);
+  const auto waiting = back.Timeout(13, current.timers.at(0));
+  Refuses<std::invalid_argument>([&] { (void)back.Receive(17, 3, direct.outgoing.at(0).bytes); });
+  Refuses<std::invalid_argument>([&] { (void)back.Receive(17, 0, relay.outgoing.at(0).bytes); });
+
+  // The old deadline and alarm both match tick 20. Neither can spend
+  // a timer owned by the new observer.
+  for (const auto& old : {ask.timers.at(0), suspicion.timers.at(0)}) {
+    assert(old.due() == 20);
+    const auto late = back.Timeout(20, old);
+    assert(!late.result && late.changes.empty() && late.timers.size() == 2);
+    assert(late.timers.at(0).boot() == 17 && late.timers.at(1).observer() == 6);
+  }
+  assert(direct.incarnation == 1);
+  const Report alive{3, direct.incarnation, Health::kAlive};
+  assert(back.Notice(20, alive).changes.at(0).report() == alive);
+  const auto miss = back.Timeout(20, waiting.timers.at(0));
+  const auto& result = miss.result.value();
+  assert(result.outcome == swim::Outcome::kMissed && result.observer == 6 && result.boot == 17);
+  assert(result.sequence == 1 && !result.incarnation && miss.timers.empty() && miss.changes.empty());
+}
+
 // Can a failed call cancel a timer? Keep every timer from open.
 void StartingAlarms() {
   std::vector<Report> rows;
@@ -222,6 +269,7 @@ void OneThread() {
 
 int main() {
   LateReply();
+  RestartObserver();
   StartingAlarms();
   AnswerFromC();
   RefusedOpen();

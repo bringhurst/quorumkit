@@ -126,6 +126,48 @@ class TestDetector:
             with pytest.raises(ValueError):
                 a.probe(24, 3)
 
+    def test_restart_at_the_same_tick(self) -> None:
+        suspect = Report(3, 0, Health.SUSPECT)
+        with (
+            desk() as a,
+            desk(0, [A, C], boot=9) as b,
+            desk(3, [A, B], boot=8) as c,
+        ):
+            alarm = a.notice(0, suspect).timers[0]
+            first = a.probe(10, 3, [0])
+            direct = c.receive(11, 1, self.packet(first, 3))
+            ask = a.timeout(13, first.timers[0])
+            retry = b.receive(14, 1, self.packet(ask, 0))
+            ack = c.receive(15, 0, self.packet(retry, 3))
+            relay = b.receive(16, 3, self.packet(ack, 0))
+
+        # The new observer reuses sequence 1 and both timer deadlines.
+        # None of the previous owner's packets or timers can finish it.
+        with desk(6, [B, suspect], boot=17) as back:
+            ping = back.probe(10, 3, [0])
+            stale = back.timeout(13, first.timers[0])
+            assert stale.timers == ping.timers and not stale.outgoing
+            waiting = back.timeout(13, ping.timers[0])
+            for sender, step in ((3, direct), (0, relay)):
+                with pytest.raises(ValueError):
+                    back.receive(17, sender, self.packet(step, 1))
+
+            for timer in (ask.timers[0], alarm):
+                assert timer.due == 20
+                late = back.timeout(20, timer)
+                assert not late.changes and late.result is None
+                assert late.timers == waiting.timers
+
+            # Trusted discovery can still bring C's newer incarnation.
+            alive = Report(3, direct.incarnation, Health.ALIVE)
+            assert alive.incarnation == 1
+            assert back.notice(20, alive).changes == (View(6, alive, 20),)
+            miss = back.timeout(20, waiting.timers[0])
+            assert miss.result == swim.Result(
+                Outcome.MISSED, 6, 3, 17, 1, 0, 10, 20, 20, None
+            )
+            assert not miss.changes and not miss.timers
+
     def test_only_a_complete_ack_from_c_finishes_the_probe(self) -> None:
         with desk(settings=replace(SETTINGS, room=0)) as a:
             suspect = Report(3, 0, Health.SUSPECT)

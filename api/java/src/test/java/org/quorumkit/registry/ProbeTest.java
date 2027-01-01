@@ -13,6 +13,8 @@ import static org.quorumkit.registry.ProbeLinks.Desk.E;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,9 @@ import org.quorumkit.raft.ProbeClock;
 import org.quorumkit.raft.Replica;
 import org.quorumkit.raft.SimulatedNetwork;
 import org.quorumkit.raft.Simulation;
+import org.quorumkit.raft.SnapshotPolicy;
+import org.quorumkit.raft.SnapshotPool;
+import org.quorumkit.raft.SnapshotSchedule;
 import org.quorumkit.registry.ProbeLinks.Desk;
 import org.quorumkit.registry.ProbeLinks.Hint;
 import org.quorumkit.registry.ProbeLinks.Link;
@@ -191,6 +196,77 @@ final class ProbeTest {
     assertTrue(quiet.packets().contains("641 crash c"));
     assertTrue(quiet.packets().contains("641 open c"));
     assertEquals(756, quiet.finished());
+  }
+
+  private record Pause(
+      ProbeNetwork.Traffic atFour, ProbeNetwork.Traffic atWake, long falseAlarms, long cleared) {}
+
+  // A misses its alarm at 3 while C answers B normally. The fee book
+  // gets its own owner event at 4 on this same virtual timeline.
+  private static Pause pausedObserver(boolean save) throws InterruptedException {
+    var clock = new ProbeClock(new SimulatedNetwork());
+    var plan = Simulation.group("fees").voters("a").seed(42);
+    var book =
+        StateMachine.returningNewState(0L, Codec.int64(), Long::sum)
+            .snapshotsWith("sum/1", Codec.int64());
+    var policy =
+        new SnapshotPolicy(
+            OptionalLong.empty(), OptionalLong.empty(), Optional.of(Duration.ofMillis(4)), 3);
+    var request =
+        new SnapshotPool.Request(
+            policy, SnapshotPolicy.Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.of(1 << 20));
+    var warnings = new ArrayList<Hint>();
+    try (var pool = new SnapshotPool(1, 1 << 20, 1 << 20, 4096, Optional.empty());
+        var group = plan.openOn(clock.network(), book);
+        var probes = new ProbeNetwork(clock, List.of(A, B, C), warnings::add)) {
+      var leader = group.awaitLeader();
+      var fee = leader.submitWithPosition(7L).position();
+      long start = clock.now();
+      if (save) {
+        leader.scheduleSnapshots(pool, request, Duration.ofSeconds(1));
+      }
+
+      probes.probe(A, C);
+      probes.probe(B, C);
+      probes.pause(A, 15);
+      clock.advance(4);
+      var atFour = probes.traffic();
+      assertEquals(1, probes.results().size());
+      assertEquals(Outcome.DIRECT, probes.results().getFirst().outcome());
+      assertEquals(start + 2, probes.results().getFirst().observedAt());
+      if (save) {
+        assertEquals(SnapshotSchedule.State.IDLE, leader.snapshotSchedule().state());
+        assertEquals(start + 4, leader.latestSnapshotSave().orElseThrow().ownerMillis());
+        assertEquals(fee.index(), leader.status().snapshotIndex());
+      } else {
+        assertTrue(leader.latestSnapshotSave().isEmpty());
+      }
+
+      clock.advance(11);
+      var atWake = probes.traffic();
+      assertEquals(Outcome.MISSED, probes.results().getLast().outcome());
+      assertEquals(start + 15, probes.results().getLast().observedAt());
+      assertEquals(Health.SUSPECT, probes.view(AC).report().state());
+      long alarms = warnings.stream().filter(Hint::suspect).count();
+
+      // The warning has no authority over the fee book or its quorum.
+      probes.probe(A, C);
+      clock.advance(2);
+      assertEquals(Health.ALIVE, probes.view(AC).report().state());
+      assertEquals(7L, leader.readWithQuorum());
+      return new Pause(atFour, atWake, alarms, probes.view(AC).observedAt() - start);
+    }
+  }
+
+  @Test
+  void compareTheSamePauseDuringASnapshot() throws InterruptedException {
+    var quiet = pausedObserver(/* save= */ false);
+    assertEquals(quiet, pausedObserver(/* save= */ true));
+    // Two direct pings and two replies, each with one 17-byte report.
+    assertEquals(new ProbeNetwork.Traffic(1, 2, 4, 288, 0), quiet.atFour());
+    assertEquals(new ProbeNetwork.Traffic(0, 2, 4, 288, 12), quiet.atWake());
+    assertEquals(1, quiet.falseAlarms());
+    assertEquals(17, quiet.cleared());
   }
 
   @Test

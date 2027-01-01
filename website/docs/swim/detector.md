@@ -84,6 +84,25 @@ On an orderly shutdown, pass `next.owner.leave.report` to the host for
 publication and stop the detector. Follow the [restart and leave rules](./reports.md#what-if-c-leaves)
 to keep delayed packets away from a replacement printer.
 
+## What if A restarts with an alarm in the queue?
+
+A starts probe 1 of C at tick 10. Hold the direct ACK and B's forwarded
+answer. Stop A. Give the replacement a fresh node ID and boot number,
+then start again from trusted discovery. Discard the old timer queue.
+Never restore it from the fee book.
+
+In the [restart case][tests], the new observer also starts probe 1 at
+10. Both the probe deadline and the suspicion alarm fall at 20. Try
+both old packets and all three old timers. Neither packet names the new
+destination. A probe timer names its original boot. A suspicion alarm
+names its original observer. Matching the subject, sequence and clock
+reading cannot make an old token current.
+
+Now give the new observer C's higher incarnation through discovery at
+20. Its own timer still reports a miss for the earlier incarnation.
+The fresh report survives. `Session.old_alarm` in the [history proof][history]
+checks every row of the new observer across later events.
+
 ## Which facts survive a whole run?
 
 [The proofs][history] follow one observer through accepted events.

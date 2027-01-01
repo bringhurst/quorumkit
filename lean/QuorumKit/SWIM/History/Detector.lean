@@ -53,6 +53,39 @@ theorem Session.rows (run : Session start d sent) :
     -- update with the one that led from the start to the previous row.
     simp only [finish, Input.refresh, rows, List.map_map]
 
+private theorem watch_observer {observer now grace : Nat} (reports : List Report) {rows : List View}
+    (opened : reports.mapM (View.watch observer now grace) = some rows) :
+    ∀ row ∈ rows, row.observer = observer := by
+  induction reports generalizing rows with
+  | nil =>
+    cases opened
+    simp
+  | cons report rest ih =>
+    simp [List.mapM_cons, View.watch, guard, Option.bind_eq_some_iff] at opened
+    obtain ⟨_, ⟨_, rfl⟩, tail, checked, rfl⟩ := opened
+    exact List.forall_mem_cons.mpr ⟨rfl, ih checked⟩
+
+/-- A suspicion timer carries the observer ID. Even when a new observer
+starts with the same report at the same tick, the old alarm cannot change
+any of its rows. The host must allocate a fresh node ID on restart. -/
+theorem Session.old_alarm {settings : Settings} {node boot first now : Nat} {reports : List Report}
+    (opened : Detector.start settings node boot first reports = some start)
+    (run : Session start d sent) {token : Alarm} (old : token.observer ≠ node)
+    {row : View} (member : row ∈ d.rows) : row.expire now token = row := by
+  -- Find the row that discovery installed at this position. All later
+  -- reports and probe results preserve its observer.
+  obtain ⟨f, rows, history⟩ := run.rows
+  rw [rows] at member
+  obtain ⟨initial, present, rfl⟩ := List.mem_map.mp member
+  have observer := (history initial).advances.1
+  simp [Detector.start, guard, Option.bind_eq_some_iff] at opened
+  obtain ⟨_, _, original, checked, rfl⟩ := opened
+  have same := watch_observer reports checked initial present
+  by_cases changed : (f initial).expire now token = f initial
+  · exact changed
+  · have alarm := (expires.mp changed).2.1
+    exact False.elim (old ((congrArg Alarm.observer alarm).trans (observer.symm.trans same)))
+
 private theorem pending_answer {p : Peer} {now : Nat} {id : Probe} {via : Option Node}
     {a : Attempt} (active : (p.answer now id via).next.pending = some a) :
     p.pending = some a := by

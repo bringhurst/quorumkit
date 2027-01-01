@@ -85,6 +85,57 @@ class DetectorTest {
     }
   }
 
+  @Test
+  @EnabledIfSystemProperty(named = "quorumkit.swim", matches = "true")
+  void restartAtTheSameTick() {
+    var suspect = new Report(3, 0, Health.SUSPECT);
+    Timer alarm;
+    Timer first;
+    Timer last;
+    Step direct;
+    Step relay;
+    try (var a = SETTINGS.open(1, 7, 0, List.of(B, C));
+        var b = SETTINGS.open(0, 9, 0, List.of(A, C));
+        var c = SETTINGS.open(3, 8, 0, List.of(A, B))) {
+      alarm = a.notice(0, suspect).timers().getFirst();
+      var ping = a.probe(10, 3, 0);
+      first = ping.timers().getFirst();
+      direct = c.receive(11, 1, packet(ping, 3));
+      var ask = a.timeout(13, first);
+      last = ask.timers().getFirst();
+      var retry = b.receive(14, 1, packet(ask, 0));
+      var ack = c.receive(15, 0, packet(retry, 3));
+      relay = b.receive(16, 3, packet(ack, 0));
+    }
+
+    // Reuse the sequence, probe start and timer ticks. Only the new
+    // observer can finish its probe or expire the starting suspicion.
+    try (var back = SETTINGS.open(6, 17, 0, List.of(B, suspect))) {
+      var ping = back.probe(10, 3, 0);
+      var early = back.timeout(13, first);
+      assertTrue(early.outgoing().isEmpty());
+      assertEquals(ping.timers(), early.timers());
+      var waiting = back.timeout(13, ping.timers().getFirst());
+      assertThrows(IllegalArgumentException.class, () -> back.receive(17, 3, packet(direct, 1)));
+      assertThrows(IllegalArgumentException.class, () -> back.receive(17, 0, packet(relay, 1)));
+      for (var timer : List.of(last, alarm)) {
+        assertEquals(20, timer.due());
+        var stale = back.timeout(20, timer);
+        assertTrue(stale.result().isEmpty() && stale.changes().isEmpty());
+        assertEquals(waiting.timers(), stale.timers());
+      }
+
+      assertEquals(1, direct.incarnation());
+      var alive = new Report(3, direct.incarnation(), Health.ALIVE);
+      assertEquals(List.of(new View(6, alive, 20)), back.notice(20, alive).changes());
+      var miss = back.timeout(20, waiting.timers().getFirst());
+      assertEquals(
+          new Result(Outcome.MISSED, 6, 3, 17, 1, 0, 10, 20, 20, OptionalLong.empty()),
+          miss.result().orElseThrow());
+      assertTrue(miss.timers().isEmpty() && miss.changes().isEmpty());
+    }
+  }
+
   private static byte[] packet(Step step, long to) {
     assertEquals(1, step.outgoing().size());
     var packet = step.outgoing().getFirst();
