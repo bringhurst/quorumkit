@@ -53,6 +53,10 @@ def capture(
     peer: raft.Peer, edits: list[raft.Entry], term: int, *, transfer: bool
 ) -> None:
     peer.pace_snapshot_transfers(raft.SnapshotRate(8 << 20, 68 << 20))
+    with raft.TransferPool(
+        jobs=1, memory_bytes=476 << 20, packet_copies=6, turn_ms=500
+    ) as packets:
+        peer.share_snapshot_transfers(packets)
 
     # Simulate a full volume before giving the writer 128 MiB to use.
     index = 2 if transfer else 20

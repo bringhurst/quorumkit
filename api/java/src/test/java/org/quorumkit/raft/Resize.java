@@ -131,6 +131,10 @@ final class Resize {
   private static void capture(Replica<?, ?, ?> owner, long term, long index)
       throws InterruptedException {
     owner.paceSnapshotTransfers(new SnapshotPool.Rate(8 << 20, 68 << 20));
+    try (var packets = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500))) {
+      owner.shareSnapshotTransfers(packets);
+    }
+
     var timeout = Duration.ofSeconds(9);
     try (var pool = new SnapshotPool(1, 512 << 20, 68 << 20, 16 << 20, Optional.empty())) {
       var low = owner.saveSnapshot(pool, request(index, 16 << 20), timeout);
