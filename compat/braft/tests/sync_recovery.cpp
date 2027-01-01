@@ -78,6 +78,7 @@ void SyncLogBeforeReopen() {
   assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", directory.c_str(), 1) == 0);
   const compat::LogRecord record{1, compat::EntryType::kData, "command"};
   assert(log->ReplaceSuffix(0, {&record, 1}) == std::errc::io_error);
+  assert(!log->BytesThrough(0) && !log->BytesThrough(1));
   log.reset();
 
   assert(!compat::SegmentLog::Open(directory, {}, ec) && ec == std::errc::io_error);
@@ -468,6 +469,81 @@ compat::detail::LogInventory Inventory(const std::filesystem::path& directory, u
   return result;
 }
 
+// Full scan for the oracle. The live query uses only indexed offsets.
+void CheckBytes(const compat::SegmentLog& log) {
+  const auto first = log.FirstIndex();
+  const auto last = log.LastIndex();
+  assert(!log.BytesThrough(first - 2));
+  assert(log.BytesThrough(first - 1) == 0);
+  if (last != INT64_MAX) assert(!log.BytesThrough(last + 1));
+
+  uint64_t bytes = 0;
+  for (auto index = first - 1; index < last;) {
+    ++index;
+    compat::StoredLogRecord record;
+    assert(!log.Read(index, record));
+    bytes += 24 + record.payload.size();
+    assert(log.BytesThrough(index) == bytes);
+  }
+}
+
+// Put the cut on a file boundary, in a closed segment and in the open
+// file. Replacing a suffix must also change the count when the last index
+// stays the same. Reopen after each edit to check the rebuilt index.
+void VisibleBytes(std::size_t segment_bytes) {
+  const auto directory = TempDirectory();
+  const compat::SegmentLog::Options options{.segment_bytes = segment_bytes};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, options, ec);
+  assert(log && !ec);
+  const auto reopen = [&] {
+    CheckBytes(*log);
+    const auto total = log->BytesThrough(log->LastIndex());
+    log.reset();
+    assert(Inventory(directory, 0).live_bytes == total);
+    log = compat::SegmentLog::Open(directory, options, ec);
+    assert(log && !ec);
+    CheckBytes(*log);
+  };
+
+  using Type = compat::EntryType;
+  const compat::LogRecord fees[] = {{1, Type::kNoOp, {}},
+                                    {1, Type::kData, "7"},
+                                    {1, Type::kData, "2"},
+                                    {2, Type::kNoOp, {}},
+                                    {2, Type::kData, "123"}};
+  CheckBytes(*log);
+  assert(!log->ReplaceSuffix(0, fees));
+  reopen();
+  assert(log->BytesThrough(5) == 125);
+  assert(!log->CompactPrefix(2));
+  reopen();
+  assert(log->BytesThrough(5) == 101);
+
+  const compat::LogRecord replacement[] = {{3, Type::kData, "12345"}, {3, Type::kNoOp, {}}, {3, Type::kData, "6"}};
+  assert(!log->ReplaceSuffix(2, replacement));
+  reopen();
+  assert(log->BytesThrough(5) == 103);
+  assert(!log->CompactPrefix(4));
+  assert(!log->CompactPrefix(4));
+  reopen();
+  assert(log->BytesThrough(5) == 49);
+
+  const compat::LogRecord later[] = {{3, Type::kData, "12"}, {3, Type::kData, "123"}};
+  assert(!log->ReplaceSuffix(3, later));
+  assert(log->BytesThrough(3) == 0 && log->BytesThrough(4) == 26 && log->BytesThrough(5) == 53);
+  reopen();
+
+  assert(!log->ReplaceSuffix(3, {}));
+  reopen();
+  assert(!log->Reset(INT64_MAX));
+  assert(!log->ReplaceSuffix(INT64_MAX - 1, std::span{fees, 1}));
+  reopen();
+  assert(log->BytesThrough(INT64_MAX) == 24);
+  log.reset();
+  std::filesystem::remove_all(directory);
+}
+
 // A crash after replacing log_meta can leave any of the old files.
 // Inspection must preserve the directory. Recovery owns the cleanup.
 void InterruptedPrefix(unsigned survivors) {
@@ -621,6 +697,7 @@ void FailMarkerClose() {
   const auto marker = directory / "log_meta.quorumkit.tmp";
   assert(setenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE", marker.c_str(), 1) == 0);
   assert(log->CompactPrefix(2) == std::errc::io_error);
+  assert(!log->BytesThrough(1) && !log->BytesThrough(2));
   assert(unsetenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE") == 0);
   log.reset();
 
@@ -1205,6 +1282,7 @@ int main(int argc, char** argv) {
 
   ReadCurrentSegment();
   RecoverAfterInterruptedSegmentCut();
+  for (auto bytes : {1u, 48u, 63u, 4096u}) VisibleBytes(bytes);
   for (unsigned survivors = 0; survivors < 8; ++survivors) {
     InterruptedPrefix(survivors);
   }
