@@ -71,6 +71,23 @@ fn check_image<const PADDED: bool>(
     assert_eq!(view.last_restore, restored.then_some(cut));
     assert_eq!(view.last_update, Some(gus));
 
+    let seen = peer.installations()?;
+    assert_eq!(seen.reopened + seen.activated, u64::from(restored));
+    assert_eq!(seen.validated, seen.published);
+    assert_eq!(seen.published, seen.ready);
+    assert_eq!(seen.ready, seen.activated);
+    if seen.activated != 0 {
+        assert_eq!(seen.cut, Some(cut));
+        assert_eq!(seen.first_index, Some(1));
+        assert_eq!(
+            seen.publication,
+            quorumkit::raft::InstallPublication::Published
+        );
+        assert_eq!(seen.through, quorumkit::raft::InstallStep::LoadReturned);
+        assert_eq!(seen.offers, 1 + seen.covered);
+        assert_eq!(seen.image_bytes, seen.offers * (IMAGE_SIZE as u64 + 66));
+    }
+
     let batch = peer.take_snapshot_saves()?;
     assert_eq!(batch.dropped, 0);
     assert_eq!(batch.records.len(), usize::from(!restored));
@@ -194,6 +211,7 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
             if let Some(state) = peer.read_at_least(&committed)? {
                 let edits = state.0.concat();
                 if matches!(phase.as_str(), "restore" | "replay") {
+                    assert_eq!(peer.installations()?.reopened, 1);
                     check_image(&mut peer, committed.position.term, true)?;
                 }
                 println!("{edits}");
@@ -248,6 +266,7 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
 
     if PADDED || phase == "snapshot" {
+        assert_eq!(peer.installations()?.reopened, 0);
         check_image(&mut peer, if PADDED { 2 } else { term }, !leader)?;
     }
     println!("{}", peer.state()?.0.concat());
