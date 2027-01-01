@@ -94,13 +94,28 @@ static void TwoBooks(void) {
   Admission untouched = {.index = 99};
   assert(quorumkit_raft_peer_reserve_capture(fees, pool, now, &request, &untouched) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(untouched.index == 99);
+  quorumkit_raft_capture_interest interest = {.wanted = 99};
+  assert(quorumkit_raft_peer_request_capture(fees, now, 0, &interest) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(interest.wanted == 99);
   Drain(fees);
+
+  assert(quorumkit_raft_peer_request_capture(fees, now, 0, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_request_capture(fees, now, INT64_MAX, &interest) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(interest.wanted == 99);
+  assert(quorumkit_raft_peer_request_capture(fees, now, 3, &interest) == QUORUMKIT_RAFT_PEER_OK);
+  assert(interest.place == QUORUMKIT_RAFT_DEMAND_BEHIND && !interest.wait.instance && !interest.wanted);
 
   request.has_free_bytes = false;
   Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_UNKNOWN_SPACE);
   request.has_free_bytes = true;
   const Admission frozen = Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
   assert(frozen.index == edit.index && frozen.trigger == QUORUMKIT_RAFT_PLAN_ENTRIES);
+  assert(quorumkit_raft_peer_request_capture(fees, now, 0, &interest) == QUORUMKIT_RAFT_PEER_OK);
+  assert(interest.place == QUORUMKIT_RAFT_DEMAND_JOIN && interest.wanted == edit.index);
+  const quorumkit_raft_capture_wait bob = interest.wait;
+  assert(bob.instance && bob.target == edit.index);
+  assert(quorumkit_raft_peer_check_capture(print, now, bob, &interest) == QUORUMKIT_RAFT_PEER_STALE);
+  assert(interest.wait.instance == bob.instance && interest.wait.target == bob.target);
   Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RUNNING);
   Charge(print, now, 7);
   Drain(print);
@@ -112,6 +127,10 @@ static void TwoBooks(void) {
   assert(quorumkit_raft_peer_publish_capture(print, now, frozen.ticket, first, &cut) == QUORUMKIT_RAFT_PEER_STALE);
   const Position later = Charge(fees, now, 2);
   Drain(fees);
+  assert(quorumkit_raft_peer_request_capture(fees, now, 0, &interest) == QUORUMKIT_RAFT_PEER_OK);
+  assert(interest.place == QUORUMKIT_RAFT_DEMAND_DEFER && interest.wanted == later.index);
+  const quorumkit_raft_capture_wait carol = interest.wait;
+  assert(carol.target == later.index && carol.instance == bob.instance);
   assert(quorumkit_raft_peer_publish_capture(fees, now, frozen.ticket, first, &cut) == QUORUMKIT_RAFT_PEER_STALE);
   Drain(fees);
   assert(quorumkit_raft_peer_publish_capture(fees, now, frozen.ticket, first, &cut) == QUORUMKIT_RAFT_PEER_INVALID);
@@ -124,12 +143,15 @@ static void TwoBooks(void) {
   assert(quorumkit_raft_peer_snapshot(fees, now, (Bytes){&total, 1}) == QUORUMKIT_RAFT_PEER_BUSY);
   Drain(fees);
   quorumkit_raft_capture_ticket_close(frozen.ticket);
+  assert(quorumkit_raft_peer_check_capture(fees, now, bob, &interest) == QUORUMKIT_RAFT_PEER_OK);
+  assert(interest.place == QUORUMKIT_RAFT_DEMAND_READY && interest.wait.target == edit.index);
+  assert(interest.wanted == later.index && !interest.base.index);
 
   const Admission canceled = Ask(print, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
   quorumkit_raft_capture_ticket_close(canceled.ticket);
   request.minimum = later.index + 1;
   Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_BEHIND);
-  request.minimum = later.index;
+  request.minimum = interest.wanted;
   const Admission short_job = Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
   const uint8_t oversized[] = {7, 2};
   assert(quorumkit_raft_peer_publish_capture(fees, now, short_job.ticket, (Bytes){oversized, 2}, &cut) ==
@@ -142,6 +164,11 @@ static void TwoBooks(void) {
          QUORUMKIT_RAFT_PEER_OK);
   Drain(fees);
   assert(cut.index == later.index && cut.term == later.term);
+  assert(quorumkit_raft_peer_check_capture(fees, now, carol, &interest) == QUORUMKIT_RAFT_PEER_OK);
+  assert(interest.place == QUORUMKIT_RAFT_DEMAND_COVERED && !interest.wanted && !interest.wait.instance);
+  assert(interest.base.term == cut.term && interest.base.index == cut.index);
+  assert(quorumkit_raft_peer_check_capture(fees, now, bob, &interest) == QUORUMKIT_RAFT_PEER_OK);
+  assert(interest.place == QUORUMKIT_RAFT_DEMAND_COVERED && interest.base.index == cut.index);
   request.minimum = 0;
   Ask(print, pool, now, request, QUORUMKIT_RAFT_CAPTURE_FULL);
   quorumkit_raft_capture_ticket_close(current.ticket);
@@ -154,9 +181,12 @@ static void TwoBooks(void) {
   // The ticket outlives both handles. Even a new owner of the same disk
   // at the same clock reading cannot finish the old job.
   const Admission old = Ask(print, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
+  assert(quorumkit_raft_peer_request_capture(print, now, 0, &interest) == QUORUMKIT_RAFT_PEER_OK);
+  const quorumkit_raft_capture_wait waiting = interest.wait;
   quorumkit_raft_capture_pool_close(pool);
   quorumkit_raft_peer_close(print);
   print = Open("print", false);
+  assert(quorumkit_raft_peer_check_capture(print, now, waiting, &interest) == QUORUMKIT_RAFT_PEER_STALE);
   assert(quorumkit_raft_peer_publish_capture(print, now, old.ticket, first, &cut) == QUORUMKIT_RAFT_PEER_STALE);
   quorumkit_raft_capture_ticket_close(old.ticket);
   quorumkit_raft_peer_close(print);
