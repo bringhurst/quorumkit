@@ -31,9 +31,10 @@ use native::Group;
 pub use peer::{
     ApplicationProgress, Applied, Backup, BackupError, BackupOptions, CommitPosition, Diagnostics,
     Entry, ImageStep, InstallPublication, InstallStep, Installations, LogPosition, LogProgress,
-    Membership, MembershipRead, OfferOutcome, Peer, PeerError, QuorumRead, Request, SaveResult,
-    SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, SnapshotSave, SnapshotSaves,
-    StateMachine, Status, SuffixDecision, Ticket, VoterChange, Write, WriteOutcome, restore_seed,
+    LogSize, LogUsage, Membership, MembershipRead, OfferOutcome, Peer, PeerError, QuorumRead,
+    Request, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, SnapshotAction,
+    SnapshotCheck, SnapshotPlan, SnapshotPolicy, SnapshotSave, SnapshotSaves, StateMachine, Status,
+    SuffixDecision, Ticket, VoterChange, Write, WriteOutcome, restore_seed,
 };
 use std::fmt;
 use std::ops::RangeInclusive;
