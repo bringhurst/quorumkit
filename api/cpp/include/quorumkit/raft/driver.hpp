@@ -71,6 +71,11 @@ struct DriverOptions {
   // followers of this leader. Omit for one slot per follower. A positive
   // limit rotates offers among peers waiting behind the snapshot base.
   std::optional<std::size_t> max_snapshot_flights = std::nullopt;
+
+  // Let the current voters commit data during learner catch-up. A busy
+  // log can delay promotion until a quiet interval or the deadline.
+  // The joint and final writes still run alone. Off by default.
+  bool write_during_catchup = false;
 };
 
 struct ReplicaConfig {

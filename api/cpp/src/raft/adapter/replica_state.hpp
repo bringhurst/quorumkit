@@ -22,6 +22,7 @@ struct ReplicaOptions {
   LogPosition snapshot{};
   VoterConfiguration snapshot_voters;
   uint32_t voter_catchup_margin = 0;
+  bool write_during_catchup = false;
 };
 
 // Private state shared by the driver and the legacy follower entry points.

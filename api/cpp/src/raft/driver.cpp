@@ -81,7 +81,8 @@ std::unique_ptr<Driver> Driver::Open(ReplicaConfig config, DriverOptions options
                                   .local_peer = config.local_peer,
                                   .snapshot = position,
                                   .snapshot_voters = snapshot ? snapshot->voters : std::move(config.initial_voters),
-                                  .voter_catchup_margin = options.voter_catchup_margin},
+                                  .voter_catchup_margin = options.voter_catchup_margin,
+                                  .write_during_catchup = options.write_during_catchup},
                                  std::move(storage), verified, ec);
   if (!replica) {
     return {};
