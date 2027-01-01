@@ -352,6 +352,7 @@ cmake --build build-live --target raft_groups
 ./build-live/benchmarks/raft_groups 8 2 total 25
 ./build-live/benchmarks/raft_groups 8 2 each 25
 ./build-live/benchmarks/raft_groups 8 2 hot 25
+./build-live/benchmarks/raft_groups 8 2 each 25 --append-workers 4
 ```
 
 The first two numbers give the district count and workers per office
@@ -363,6 +364,13 @@ The fourth argument sets the interval in ms (1 to 1,000). At 25 ms:
 * `each` sends 40 calls/s to every district.
 * `hot` sends the 17th call to the last district and the other 31 to
   district 0. Check how long the one caller in district 7 waits.
+
+By default each follower saves entries on its replica worker. Add
+`--append-workers N` to give each office 1 to 32 threads for follower
+writes. The office assigns voters to these threads in opening order
+and starts over at the first thread when it reaches the end. The leader
+still saves each proposal on its replica worker. The header reports
+`append_workers=0` for the default.
 
 `elapsed_ms` includes all 32 intervals and the time to apply any remaining
 writes on every voter. `peak_kib` is the process high-water mark for

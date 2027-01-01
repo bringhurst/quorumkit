@@ -18,7 +18,8 @@ struct StoredLogRecord {
 
 // Store log records in the braft segment format. The caller must stop braft
 // before opening this directory and close the log before giving it to braft.
-// Use the log on one thread. Keep its directory in place while it is open.
+// Serialize all calls, including reads, when handing the log to a storage
+// worker. Keep its directory in place while it is open.
 class SegmentLog final {
  public:
   struct Options {

@@ -177,7 +177,7 @@ if(QUORUMKIT_BUILD_BRPC OR TARGET brpc::brpc)
 
   find_package(Threads REQUIRED)
   add_library(quorumkit_braft_rpc STATIC
-    cli_client.cpp live_membership.cpp live_replica.cpp live_rpc.cpp live_runtime.cpp live_snapshot.cpp
+    cli_client.cpp live_append.cpp live_membership.cpp live_replica.cpp live_rpc.cpp live_runtime.cpp live_snapshot.cpp
     rpc.cpp rpc_endpoint.cpp cli.proto
   )
   protobuf_generate(TARGET quorumkit_braft_rpc APPEND_PATH)
@@ -462,7 +462,7 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   )
   target_include_directories(quorumkit_stock_braft SYSTEM PRIVATE "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
   target_link_libraries(quorumkit_stock_braft PRIVATE
-    "${QUORUMKIT_STOCK_BRAFT_LIBRARY}" quorumkit_braft_rpc
+    "${QUORUMKIT_STOCK_BRAFT_LIBRARY}" quorumkit_braft_rpc quorumkit_test_support
     "${QUORUMKIT_STOCK_LEVELDB_LIBRARY}" ${GFLAGS_TARGET} Threads::Threads
   )
   if(QUORUMKIT_BUILD_BRAFT_MERGED_META)

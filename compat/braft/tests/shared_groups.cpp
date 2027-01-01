@@ -1,5 +1,8 @@
 // Can the south office save a correction while the north office has a
 // full queue? Both groups use the same peer IDs and the same listener.
+#include <semaphore>
+
+#include "memory_storage.hpp"
 #include "stock_fixture.hpp"
 
 namespace stock_test {
@@ -56,14 +59,29 @@ struct File {
 
   std::unique_ptr<compat::LiveReplica> Open(const std::shared_ptr<compat::LiveRuntime>& runtime,
                                             const std::filesystem::path& root, const std::string& sender,
-                                            const std::string& local) {
+                                            const std::string& local, quorumkit::raft::test::Disk* disk = nullptr) {
     compat::LiveReplica::Options options;
     options.replica = {.data_directory = root / group,
                        .group_id = group,
                        .local_peer = local,
                        .snapshot_voters = {{sender, local}, {}}};
     options.driver.election_timeout_ms = 30000;
-    options.max_queued = 1;
+    options.max_queued = disk ? 2 : 1;
+
+    // A test log can stop inside ReplaceSuffix. Keep real vote and
+    // snapshot directories so reopen still has to take their locks.
+    if (disk) {
+      const auto meta = root / group / "raft_meta";
+      const auto images = root / group / "snapshot";
+      std::filesystem::create_directories(meta);
+      std::filesystem::create_directories(images);
+      options.replica.data_directory.clear();
+      options.replica.storage_directories =
+          compat::StorageDirectories{.log = {}, .raft_meta = meta, .snapshot = images};
+      options.replica.open_log = [disk](auto&) {
+        return std::make_unique<quorumkit::raft::test::MemoryStorage>(*disk);
+      };
+    }
 
     compat::LiveReplica::Callbacks callbacks;
     callbacks.apply = [this](uint64_t index, const auto& record) {
@@ -75,7 +93,10 @@ struct File {
 
     if (background) {
       callbacks.freeze = [this](uint64_t index, compat::StagedSnapshot::Capture& write) {
-        Require(owner == std::this_thread::get_id() && index == 1, "freeze Dave on the replica worker");
+        if (owner != std::this_thread::get_id() || index != 1) {
+          return std::make_error_code(std::errc::invalid_argument);
+        }
+
         if (std::exchange(fail_save, false)) {
           write = [](const auto& directory, auto&) {
             std::ofstream(directory / "name") << "partial";
@@ -88,7 +109,10 @@ struct File {
 
         // The replica worker can change the live name before the file opens.
         write = [owner = owner, name = name, wait = wait](const auto& directory, auto& files) {
-          Require(owner != std::this_thread::get_id(), "write on the snapshot worker");
+          if (owner == std::this_thread::get_id()) {
+            return std::make_error_code(std::errc::operation_not_permitted);
+          }
+
           if (!wait()) {
             return std::make_error_code(std::errc::timed_out);
           }
@@ -138,27 +162,31 @@ void Saved(std::future<std::error_code> result) {
   Check(result.get(), "publish the snapshot");
 }
 
-void Run(bool background) {
-  TempDirectory root;
+std::shared_ptr<compat::LiveRuntime> Listen(std::size_t workers, std::size_t disks) {
   std::error_code error;
   const auto local_only = [](auto, const auto& address) { return address.remote_ip == "127.0.0.1"; };
-  const std::size_t workers = background ? 1 : 2;
-  auto runtime =
-      compat::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = local_only, .replica_workers = workers}, error);
+  auto runtime = compat::LiveRuntime::Start(
+      {.listen = "127.0.0.1:0", .authorize = local_only, .replica_workers = workers, .append_workers = disks}, error);
   Check(error, "start one listener for both groups");
-  const auto local = runtime->Address() + ":7";
-  const auto sender = runtime->Address() + ":8";
+  return runtime;
+}
 
+// The same stock request can target either replica. Never change the
+// channel or the recipient when changing groups.
+struct Sender {
+  std::string sender, local;
   brpc::Channel channel;
-  brpc::ChannelOptions client;
-  client.protocol = "baidu_std";
-  client.max_retry = 0;
-  client.timeout_ms = 5000;
-  Require(channel.Init(runtime->Address().c_str(), &client) == 0, "connect the common leader");
 
-  // The same stock request can target either replica. Never change the
-  // channel or the recipient when changing groups.
-  const auto append = [&](const File& file, int64_t index, const std::string& bytes) {
+  explicit Sender(const std::shared_ptr<compat::LiveRuntime>& runtime)
+      : sender(runtime->Address() + ":8"), local(runtime->Address() + ":7") {
+    brpc::ChannelOptions client;
+    client.protocol = "baidu_std";
+    client.max_retry = 0;
+    client.timeout_ms = 5000;
+    Require(channel.Init(runtime->Address().c_str(), &client) == 0, "connect the common leader");
+  }
+
+  std::error_code operator()(const File& file, int64_t index, const std::string& bytes) {
     braft::AppendEntriesRequest request;
     request.set_group_id(file.group);
     request.set_server_id(sender);
@@ -182,7 +210,15 @@ void Run(bool background) {
     }
 
     return ec;
-  };
+  }
+};
+
+void StallSnapshot(bool background) {
+  TempDirectory root;
+  auto runtime = Listen(background ? 1 : 2, background ? 2 : 0);
+  Sender append(runtime);
+  const auto& sender = append.sender;
+  const auto& local = append.local;
 
   std::promise<void> entered;
   auto paused = entered.get_future();
@@ -273,11 +309,104 @@ void Run(bool background) {
           "restore the south office once and replay its own suffix");
 }
 
+// The two voters share a replica worker. A disk pause in the north
+// office must hold its own reply and queue while the south office writes.
+void StallAppend(bool fail_sync) {
+  TempDirectory root;
+  auto runtime = Listen(1, 2);
+  Sender append(runtime);
+  File north{.group = "north"}, south{.group = "south"};
+  quorumkit::raft::test::Disk disk;
+  disk.fail_suffix_sync = fail_sync;
+
+  std::error_code status;
+  bool resumed = false;
+  std::promise<std::thread::id> entered;
+  auto paused = entered.get_future();
+  std::promise<void> release;
+  disk.before_replace = [&entered, &resumed, gate = release.get_future().share()] {
+    if (resumed) {
+      return;
+    }
+
+    entered.set_value(std::this_thread::get_id());
+    resumed = gate.wait_for(kWait) == std::future_status::ready;
+  };
+
+  auto a = north.Open(runtime, root.Path(), append.sender, append.local, &disk);
+  auto b = south.Open(runtime, root.Path(), append.sender, append.local);
+  auto reply = std::async(std::launch::async, [&] { return append(north, 1, "Dave"); });
+  Require(paused.wait_for(kWait) == std::future_status::ready, "reach the follower save");
+
+  // The command occupies one queue slot until its driver can run.
+  // South's reply proves that the replica worker has seen the command.
+  const auto observe = [&](auto& driver, auto) {
+    compat::ReplicaView view;
+    status = driver.GetView(view);
+    north.events.push_back(status ? "failed" : "applied " + std::to_string(view.applied));
+  };
+  Require(a->Post(observe), "queue a command behind the disk write");
+  Check(append(south, 1, "Shirley"), "serve the other district on the shared worker");
+
+  // Two copies of the same RPC race for the last slot. One refusal
+  // tells us that the other write is queued ahead of the stop request.
+  std::counting_semaphore<2> refused(0);
+  const auto retry = [&] {
+    const auto ec = append(north, 2, "Steve");
+    if (ec == std::errc::no_buffer_space) {
+      refused.release();
+    }
+
+    return ec;
+  };
+  auto first = std::async(std::launch::async, retry);
+  auto second = std::async(std::launch::async, retry);
+  Require(refused.try_acquire_for(kWait), "charge the deferred command and RPC to the queue");
+
+  a->RequestStop([&] { north.events.push_back("stop"); });
+  Check(append(south, 2, "checked"), "keep serving through the shutdown");
+  Require(reply.wait_for(0s) == std::future_status::timeout, "no acknowledgment before the save");
+  release.set_value();
+  const auto result = reply.get();
+  const auto left = first.get();
+  const auto right = second.get();
+  const auto queued = left == std::errc::no_buffer_space ? right : left;
+  a.reset();
+  b.reset();
+
+  Require(resumed && paused.get() != south.owner, "resume the save on a storage thread");
+  Require(south.events == std::vector<std::string>{"1 Shirley", "2 checked"}, "keep both south office entries");
+  if (fail_sync) {
+    Require(result == std::errc::io_error && status == std::errc::io_error && queued == std::errc::io_error,
+            "report the failed save to the sender and both queued callers");
+    Require(north.events == std::vector<std::string>{"failed", "stop"}, "skip apply after the sync failure");
+  } else {
+    Check(result, "acknowledge the durable write");
+    Check(status, "read the view after application");
+    Check(queued, "finish the second write before stop");
+    Require(north.owner == south.owner, "apply on the shared replica worker");
+    Require(north.events == std::vector<std::string>{"1 Dave", "applied 1", "2 Steve", "stop"},
+            "drain each caller in order before stop");
+  }
+
+  // On a failed sync the first entry can survive. The next message
+  // commits that prefix and either repeats or writes the second entry.
+  disk.before_replace = {};
+  disk.fail_suffix_sync = false;
+  north.events.clear();
+  a = north.Open(runtime, root.Path(), append.sender, append.local, &disk);
+  Check(append(north, 2, "Steve"), "reopen and commit the saved prefix");
+  a.reset();
+  Require(north.events == std::vector<std::string>{"1 Dave", "2 Steve"}, "apply each saved entry once on restart");
+}
+
 }  // namespace
 
 void SharedGroups() {
-  Run(false);
-  Run(true);
+  StallSnapshot(false);
+  StallSnapshot(true);
+  StallAppend(false);
+  StallAppend(true);
 }
 
 }  // namespace stock_test

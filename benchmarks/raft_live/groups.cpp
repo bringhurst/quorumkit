@@ -315,9 +315,14 @@ struct Stores {
   }
 };
 
+struct Workers {
+  std::size_t replicas;
+  std::size_t appends;
+};
+
 // Build the directory before opening any listener. Every RPC worker
 // reads the same map until the last listener closes.
-Runtime Listen(std::map<std::string, District>& directory, std::size_t voter, std::size_t workers) {
+Runtime Listen(std::map<std::string, District>& directory, std::size_t voter, Workers workers) {
   const auto authorize = [&directory, voter](host::RpcMethod method, const host::RpcAddress& address) {
     auto group = directory.find(address.group);
     if (address.remote_ip != "127.0.0.1" || group == directory.end()) {
@@ -332,8 +337,11 @@ Runtime Listen(std::map<std::string, District>& directory, std::size_t voter, st
   };
 
   std::error_code ec;
-  auto runtime =
-      host::LiveRuntime::Start({.listen = "127.0.0.1:0", .authorize = authorize, .replica_workers = workers}, ec);
+  auto runtime = host::LiveRuntime::Start({.listen = "127.0.0.1:0",
+                                           .authorize = authorize,
+                                           .replica_workers = workers.replicas,
+                                           .append_workers = workers.appends},
+                                          ec);
   if (!runtime) {
     throw std::system_error(ec, "start brpc");
   }
@@ -341,7 +349,7 @@ Runtime Listen(std::map<std::string, District>& directory, std::size_t voter, st
   return runtime;
 }
 
-void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chrono::milliseconds interval,
+void Run(std::size_t count, Workers workers, std::string_view mode, std::chrono::milliseconds interval,
          std::string_view fault) {
   auto path = (std::filesystem::temp_directory_path() / "quorumkit-districts.XXXXXX").string();
   if (!mkdtemp(path.data())) {
@@ -435,8 +443,9 @@ void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chr
   replicas.clear();
   offices = {};
 
-  std::cout << "groups=" << count << " workers=" << workers << " mode=" << mode << " interval_ms=" << interval.count()
-            << " neighbor=" << (fault.empty() ? "none" : fault)
+  std::cout << "groups=" << count << " workers=" << workers.replicas << " mode=" << mode
+            << " interval_ms=" << interval.count() << " neighbor=" << (fault.empty() ? "none" : fault)
+            << " append_workers=" << workers.appends
             << " elapsed_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count()
             << " peak_kib=" << peak << " growth_kib_per_group=" << (peak - base) / open_groups << '\n';
   for (auto* group : groups) {
@@ -447,9 +456,15 @@ void Run(std::size_t count, std::size_t workers, std::string_view mode, std::chr
 }  // namespace
 
 int main(int argc, char** argv) try {
+  std::size_t appends = 0;
+  if (argc >= 3 && std::string_view(argv[argc - 2]) == "--append-workers") {
+    appends = Number(argv[argc - 1], kSlots);
+    argc -= 2;
+  }
+
   if (argc != 5 && argc != 6) {
     throw std::invalid_argument(
-        "pass group count, workers per office, total/each/hot, interval in ms and optional fault");
+        "usage: raft_groups groups workers total/each/hot interval_ms [fault] [--append-workers count]");
   }
 
   const std::string_view mode = argv[3];
@@ -463,7 +478,8 @@ int main(int argc, char** argv) try {
     throw std::invalid_argument("use one measured district and total mode with a neighbor");
   }
 
-  Run(count, Number(argv[2], kSlots), mode, std::chrono::milliseconds(Number(argv[4], 1000)), fault);
+  const Workers workers{.replicas = Number(argv[2], kSlots), .appends = appends};
+  Run(count, workers, mode, std::chrono::milliseconds(Number(argv[4], 1000)), fault);
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';

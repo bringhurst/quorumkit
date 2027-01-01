@@ -18,6 +18,25 @@ std::error_code Canceled() { return std::make_error_code(std::errc::operation_ca
 
 }  // namespace
 
+// Timers and I/O completions belong to the open replica that scheduled
+// them. A new replica can take its route and worker after Join.
+void LiveReplica::Impl::Schedule(Event event, TimeMs due) {
+  worker.Post(
+      [weak = weak_from_this(), event = std::move(event)]() mutable {
+        if (auto self = weak.lock()) {
+          // The disk has exclusive use of this replica's store. Leave
+          // each request charged to its queue until it actually starts.
+          if (self->appending) {
+            self->deferred.push_back(std::move(event));
+            return;
+          }
+
+          event(*self);
+        }
+      },
+      due);
+}
+
 bool LiveReplica::Impl::Enqueue(Event event, bool completion, std::size_t rpc_bytes) {
   std::scoped_lock lock(ingress);
 
@@ -28,16 +47,16 @@ bool LiveReplica::Impl::Enqueue(Event event, bool completion, std::size_t rpc_by
     return false;
   }
 
-  worker.Post([weak = weak_from_this(), event = std::move(event), rpc_bytes] {
-    if (auto self = weak.lock()) {
-      {
-        std::scoped_lock lock(self->ingress);
-        --self->queued;
-        self->queued_rpc_bytes -= rpc_bytes;
-      }
+  Schedule([event = std::move(event), rpc_bytes](Impl& self) {
+    {
+      std::scoped_lock lock(self.ingress);
+      --self.queued;
+      self.queued_rpc_bytes -= rpc_bytes;
+    }
 
-      event(*self);
-      self->AfterEvent();
+    event(self);
+    if (!self.appending) {
+      self.AfterEvent();
     }
   });
 
@@ -182,11 +201,7 @@ void LiveReplica::Impl::QueuePrune(uint64_t index) {
     SnapshotPrune pass;
     const auto error = PruneSnapshots(directory, static_cast<int64_t>(index), &pass);
     if (auto self = weak.lock()) {
-      self->worker.Post([weak, index, error, pass] {
-        if (auto state = weak.lock()) {
-          state->FinishPrune(index, error, pass);
-        }
-      });
+      self->Schedule([index, error, pass](Impl& state) { state.FinishPrune(index, error, pass); });
     }
   });
 }
@@ -215,12 +230,10 @@ void LiveReplica::Impl::FinishPrune(uint64_t index, std::error_code error, const
     // A reader can outlive the last capture. Retry on a quiet voter
     // without making a stuck reader or a disk error spin the worker.
     prune_retry = true;
-    worker.Post(
-        [weak = weak_from_this()] {
-          if (auto self = weak.lock()) {
-            self->prune_retry = false;
-            self->QueuePrune(self->prune_requested);
-          }
+    Schedule(
+        [](Impl& self) {
+          self.prune_retry = false;
+          self.QueuePrune(self.prune_requested);
         },
         detail::LiveNow() + 1000);
   }
@@ -282,11 +295,11 @@ void LiveReplica::Impl::AfterEvent() {
   }
 
   timer = due;
-  worker.Post(
-      [weak = weak_from_this(), due] {
-        if (const auto self = weak.lock(); self && !self->stop_pending && self->timer == due) {
-          self->timer.reset();
-          self->Tick(*due);
+  Schedule(
+      [due](Impl& self) {
+        if (!self.stop_pending && self.timer == due) {
+          self.timer.reset();
+          self.Tick(*due);
         }
       },
       *due);
@@ -329,19 +342,17 @@ void LiveReplica::Impl::RequestStop(std::function<void()> done) {
   }
 
   closing = true;
-  worker.Post([weak = weak_from_this()] {
-    if (auto self = weak.lock()) {
-      self->stop_pending = true;
-      self->route.reset();
-      self->download_reply = {};
-      self->download_stop.request_stop();
-      for (const auto& [_, id] : self->snapshot_sends) {
-        brpc::StartCancel(id);
-      }
-
-      self->FinishVoterChange(Canceled());
-      self->MaybeFinishStop();
+  Schedule([](Impl& self) {
+    self.stop_pending = true;
+    self.route.reset();
+    self.download_reply = {};
+    self.download_stop.request_stop();
+    for (const auto& [_, id] : self.snapshot_sends) {
+      brpc::StartCancel(id);
     }
+
+    self.FinishVoterChange(Canceled());
+    self.MaybeFinishStop();
   });
 }
 
@@ -392,12 +403,10 @@ std::unique_ptr<LiveReplica> LiveReplica::Open(std::shared_ptr<LiveRuntime> runt
 
   auto& shared = *runtime->impl_;
   const auto slot = shared.next.fetch_add(1, std::memory_order_relaxed);
-  auto& worker = *shared.replicas[slot % shared.replicas.size()];
-  auto& downloads = *shared.downloads[slot % shared.downloads.size()];
-  auto state = std::make_shared<Impl>(shared, worker, downloads, std::move(options), std::move(callbacks));
+  auto state = std::make_shared<Impl>(shared, slot, std::move(options), std::move(callbacks));
   auto result = std::make_shared<std::promise<std::error_code>>();
   auto opened = result->get_future();
-  worker.Post([state, result] { result->set_value(state->Open()); });
+  state->worker.Post([state, result] { result->set_value(state->Open()); });
   ec = opened.get();
   if (ec) {
     return {};

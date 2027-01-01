@@ -77,10 +77,8 @@ void LiveReplica::Impl::SaveSnapshot(TimeMs now, Completion done, CaptureTrigger
     image = {};
 
     if (auto self = weak.lock()) {
-      self->worker.Post([weak, write = std::move(write), error, done = std::move(done), trigger]() mutable {
-        if (auto state = weak.lock()) {
-          state->FinishSnapshot(std::move(write), error, std::move(done), trigger);
-        }
+      self->Schedule([write = std::move(write), error, done = std::move(done), trigger](Impl& state) mutable {
+        state.FinishSnapshot(std::move(write), error, std::move(done), trigger);
       });
     }
   });

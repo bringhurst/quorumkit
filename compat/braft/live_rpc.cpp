@@ -116,6 +116,11 @@ void LiveReplica::Impl::Receive(RpcMethod method, const RpcPacket& packet, RpcRe
     return;
   }
 
+  if (appends && method == RpcMethod::kAppendEntries) {
+    ReceiveAppend(packet, std::move(reply));
+    return;
+  }
+
   RpcPacket response;
   if (method != RpcMethod::kInstallSnapshot) {
     const auto ec = driver->Receive(detail::LiveNow(), method, packet, response);
@@ -178,11 +183,7 @@ void LiveReplica::Impl::Receive(RpcMethod method, const RpcPacket& packet, RpcRe
 
     slot.reset();
     if (auto self = weak.lock()) {
-      self->worker.Post([weak, result = std::move(result)]() mutable {
-        if (auto state = weak.lock()) {
-          state->FinishDownload(std::move(result));
-        }
-      });
+      self->Schedule([result = std::move(result)](Impl& state) mutable { state.FinishDownload(std::move(result)); });
     }
   });
 }
@@ -223,25 +224,23 @@ void LiveReplica::Impl::QueueReply(RequestToken token, std::error_code ec, RpcPa
 void LiveReplica::Impl::SendSnapshot(std::shared_ptr<brpc::Channel> channel, OutboundRequest request,
                                      std::shared_ptr<const void> slot) {
   const auto number = request.token.replication_id;
-  const auto id =
-      detail::StartRpc(*channel, RpcMethod::kInstallSnapshot, request.packet,
-                       [weak = weak_from_this(), channel, token = std::move(request.token), slot = std::move(slot)](
-                           auto ec, auto reply) mutable {
-                         slot.reset();
-                         token.snapshot_reader.reset();
-                         if (auto self = weak.lock()) {
-                           self->worker.Post([weak, token = std::move(token), ec, reply = std::move(reply)]() mutable {
-                             if (auto state = weak.lock()) {
-                               state->snapshot_sends.erase(token.replication_id);
-                               if (state->stop_pending) {
-                                 state->MaybeFinishStop();
-                               } else {
-                                 state->QueueReply(std::move(token), ec, std::move(reply));
-                               }
-                             }
-                           });
-                         }
-                       });
+  const auto id = detail::StartRpc(
+      *channel, RpcMethod::kInstallSnapshot, request.packet,
+      [weak = weak_from_this(), channel, token = std::move(request.token), slot = std::move(slot)](auto ec,
+                                                                                                   auto reply) mutable {
+        slot.reset();
+        token.snapshot_reader.reset();
+        if (auto self = weak.lock()) {
+          self->Schedule([token = std::move(token), ec, reply = std::move(reply)](Impl& state) mutable {
+            state.snapshot_sends.erase(token.replication_id);
+            if (state.stop_pending) {
+              state.MaybeFinishStop();
+            } else {
+              state.QueueReply(std::move(token), ec, std::move(reply));
+            }
+          });
+        }
+      });
   if (id) {
     snapshot_sends.emplace(number, *id);
   }

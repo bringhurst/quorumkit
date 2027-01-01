@@ -42,6 +42,11 @@ class LiveRuntime final {
     // Filter addresses for new Raft and file RPCs. The listener and its
     // replies are unchanged. With a family selected, use IP literals.
     OutboundFamily outbound_family = OutboundFamily::kAny;
+
+    // Zero saves incoming appends on the replica worker. A positive count
+    // assigns each replica a storage worker for those term and log writes.
+    // Custom stores must support calls on either thread, one at a time.
+    std::size_t append_workers = 0;
   };
 
   [[nodiscard]] static std::shared_ptr<LiveRuntime> Start(Options options, std::error_code& ec);
