@@ -4,11 +4,47 @@
 #include <algorithm>
 
 #include "../../instance.hpp"
+#include "driver_access.hpp"
 #include "endpoint.hpp"
 #include "profile.hpp"
 #include "quorumkit/raft/policy.h"
 
 namespace quorumkit::raft::peer {
+
+std::optional<Deferred> ReplayGrace::Check(TimeMs now, const CaptureRequest& request, const SnapshotPlan& plan,
+                                           bool active) {
+  const auto& log = plan.usage;
+  const auto base = log.snapshot.index;
+  if (!request.grace || !active || !base) return std::nullopt;
+
+  const auto oldest = log.changes ? log.changes->oldest_ms : std::nullopt;
+  const quorumkit_raft_snapshot_lag lag{.trigger = static_cast<uint8_t>(plan.action),
+                                        .active = active,
+                                        .first_ms = base == base_ ? first_ : now,
+                                        .now_ms = now,
+                                        .has_bytes = log.since_snapshot.bytes && log.waiting.bytes,
+                                        .applied_bytes = log.since_snapshot.bytes.value_or(0),
+                                        .waiting_bytes = log.waiting.bytes.value_or(0),
+                                        .oldest_ms = oldest.value_or(0),
+                                        .max_age_ms = oldest ? request.policy.max_age_ms.value_or(0) : 0};
+  TimeMs alarm;
+  if (!quorumkit_raft_snapshot_grace_until(&*request.grace, &lag, &alarm)) {
+    return Deferred{Deferred::Reason::kInvalid};
+  }
+  if (!alarm) return std::nullopt;
+
+  // A later request can shorten the original alarm. It can never buy
+  // more time for this base, even if a different voter needs the suffix.
+  if (base_ != base) {
+    base_ = base;
+    first_ = now;
+    until_ = alarm;
+  } else {
+    until_ = std::min(until_, alarm);
+  }
+  if (now >= until_) return std::nullopt;
+  return Deferred{Deferred::Reason::kReplay, until_};
+}
 
 void CaptureRetry::Full(uint64_t base, TimeMs now) noexcept {
   // Count consecutive failures above the same durable base. The cap on
@@ -82,6 +118,9 @@ CaptureAdmission Endpoint::ReserveCapture(const CapturePool& pool, TimeMs now, c
   if (Format().empty()) return Deferred{Reason::kInvalid};
   const auto cost = request.profile.Cost();
   if (!cost || request.minimum >= INT64_MAX) return Deferred{Reason::kInvalid};
+  if (request.grace && (!request.grace->max_delay_ms || !request.grace->max_log_bytes)) {
+    return Deferred{Reason::kInvalid};
+  }
   if (now >= request.deadline) return Deferred{Reason::kExpired};
 
   SnapshotPlan plan;
@@ -114,6 +153,15 @@ CaptureAdmission Endpoint::ReserveCapture(const CapturePool& pool, TimeMs now, c
     wanted_ = order.wanted;
     return *wait;
   }
+  // Check only due plans. A deferred capture owns no worker, rate or
+  // memory credit. New log entries must trigger another byte check.
+  if (request.grace) {
+    if (auto wait = grace_.Check(now, request, plan, detail::DriverAccess::ReplayingSnapshot(driver()))) {
+      if (wait->reason != Reason::kInvalid) wanted_ = order.wanted;
+      return *wait;
+    }
+  }
+
   if (!capture_owner_) capture_owner_ = NewInstance();
   auto admission = pool.Try(capture_owner_, now, request.deadline, *cost, request.free_bytes, request.pool_ms);
   if (const auto* wait = std::get_if<Deferred>(&admission)) {

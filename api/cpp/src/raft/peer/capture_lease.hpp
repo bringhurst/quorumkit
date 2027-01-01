@@ -25,6 +25,7 @@ struct CaptureRequest {
   TimeMs deadline;
   std::optional<uint64_t> free_bytes;
   std::optional<TimeMs> pool_ms{};  // Same instant on the shared rate clock.
+  std::optional<quorumkit_raft_snapshot_grace> grace{};
 };
 
 // One target per caller. The owner remembers only the greatest target
@@ -41,6 +42,18 @@ struct CaptureInterest {
   LogPosition base;  // Actual durable cut, including on a deferral.
   uint64_t target;   // Keep this minimum on the same open when checking again.
   uint64_t wanted;   // Greatest outstanding minimum. Zero means idle.
+};
+
+// Each published base gets one allowance, shared by all lagging peers.
+// Switching pools or renewing the space reading cannot renew the clock.
+class ReplayGrace {
+ public:
+  std::optional<Deferred> Check(TimeMs now, const CaptureRequest& request, const SnapshotPlan& plan, bool active);
+
+ private:
+  uint64_t base_ = 0;
+  TimeMs first_ = 0;
+  TimeMs until_ = 0;
 };
 
 // A stale volume reading can admit a stage that runs out of space.

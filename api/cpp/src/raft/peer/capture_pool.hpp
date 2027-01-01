@@ -47,7 +47,8 @@ struct Deferred {
     kRate,
     kClockLimit,
     kBehind,
-    kBackoff
+    kBackoff,
+    kReplay
   };
 
   Reason reason;

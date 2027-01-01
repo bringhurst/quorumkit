@@ -24,6 +24,10 @@ std::error_code DriverAccess::Published(const Driver& driver, SnapshotMetadata& 
   return {};
 }
 
+bool DriverAccess::ReplayingSnapshot(const Driver& driver) {
+  return driver.replica_->ReplayingSnapshot(driver.applied_);
+}
+
 bool DriverAccess::ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now) {
   Status status;
   return !driver.GetStatus(status) && driver.ExpectsReply(token, now, status);

@@ -43,6 +43,7 @@ void Endpoint::Restart(TimeMs now) {
   capture_owner_ = 0;
   wanted_ = 0;
   retry_ = {};
+  grace_ = {};
   job_.reset();
   capture_.reset();
 

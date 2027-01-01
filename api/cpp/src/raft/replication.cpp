@@ -803,6 +803,10 @@ std::error_code ReplicaState::CompleteAppend(std::string_view peer, uint64_t cal
     progress.probing = false;
     progress.matched = std::max(progress.matched, sent.last);
     progress.next = progress.matched + 1;
+
+    // A later fee starts ordinary replication. It cannot put this peer
+    // back into snapshot catch-up until the next offer.
+    if (progress.matched == status.last_log.index) progress.replay_base = 0;
     return AdvanceCommit(status);
   }
 

@@ -105,6 +105,7 @@ class Endpoint final {
   uint64_t capture_owner_ = 0;
   uint64_t wanted_ = 0;
   CaptureRetry retry_;
+  ReplayGrace grace_;
   std::weak_ptr<const CaptureLease::Job> job_;
   std::weak_ptr<CapturePool::Permit> capture_;
   std::optional<Candidate> candidate_;
