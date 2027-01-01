@@ -679,6 +679,11 @@ void ReplayGrace(const std::filesystem::path& path) {
   a.Tick(now);
   Exchange(a, b, now);
   assert(b.GetInstallations().activated == 1 && !a.CheckChange(add));
+  const auto sent = a.GetSnapshotTransfers();
+  assert(sent.encoded == 1 && sent.replies == 1 && !sent.outstanding);
+  assert(sent.latest.value().index == 2 && sent.peak_request_bytes == sent.request_bytes);
+  assert(!sent.retries && !sent.retry_bytes && !sent.paced && !sent.no_reply && !sent.saturated);
+  assert(!b.GetSnapshotTransfers().latest);
 
   const Pool pool({1, 1 << 20, 1 << 20, 4096});
   Pool::Request request{
@@ -841,6 +846,7 @@ void FailedSave(const std::filesystem::path& path) {
   assert(batch.records.at(0).result == Peer::SaveResult::kUnchanged);
   const auto saved = a.LatestSnapshotSave().value();
   assert(saved.cut.value().index == edit.index && saved.result == Peer::SaveResult::kUnchanged);
+  assert(!a.GetSnapshotTransfers().latest);
   Refuses<Peer::Stopped>([&] { (void)a.GetStatus(); });
   Refuses<Peer::Stopped>([&] { (void)a.TakeRequests(); });
 }

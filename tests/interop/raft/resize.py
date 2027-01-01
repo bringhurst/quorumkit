@@ -131,6 +131,17 @@ def check_image(
         assert seen.offers == 1 + seen.covered
         assert seen.image_bytes == seen.offers * (IMAGE_SIZE + 66)
 
+    sent = peer.snapshot_transfers
+    assert not sent.saturated and not sent.outstanding
+    assert sent.replies + sent.no_reply == sent.encoded
+    if transfer and not restored:
+        assert sent.latest == cut and sent.encoded == sent.retries + 1
+        assert sent.replies and sent.peak_request_bytes == IMAGE_SIZE + 97
+        assert sent.request_bytes == sent.encoded * (IMAGE_SIZE + 97)
+        assert sent.retry_bytes == sent.retries * (IMAGE_SIZE + 97)
+    else:
+        assert not sent.encoded and sent.latest is None
+
     batch = peer.take_snapshot_saves()
     assert batch.dropped == 0
     if restored:

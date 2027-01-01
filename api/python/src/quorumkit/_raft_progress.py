@@ -153,6 +153,43 @@ def installations(view: native.Installations) -> Installations:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotTransfers:
+    """Whole outbound snapshot packets on this open voter.
+
+    A retry repeats a cut on one replication row. A decoded reply may
+    be late or negative. Check the receiver for actual activation.
+    """
+
+    encoded: int
+    request_bytes: int
+    peak_request_bytes: int
+    retries: int
+    retry_bytes: int
+    outstanding: int
+    replies: int
+    no_reply: int
+    paced: int
+    saturated: bool
+    latest: LogPosition | None
+
+
+def transfers(row: native.SnapshotTransfers) -> SnapshotTransfers:
+    return SnapshotTransfers(
+        row.encoded,
+        row.request_bytes,
+        row.peak_request_bytes,
+        row.retries,
+        row.retry_bytes,
+        row.outstanding,
+        row.replies,
+        row.no_reply,
+        row.paced,
+        row.saturated,
+        _position(row.latest),
+    )
+
+
 class SnapshotAction(Enum):
     """Reason to wait or request a new local snapshot."""
 

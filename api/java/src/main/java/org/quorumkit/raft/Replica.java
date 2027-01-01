@@ -56,6 +56,13 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.diagnostics();
   }
 
+  /// Read the last sender report without entering the voter loop or consuming a ticket.
+  ///
+  /// @return snapshot packet counts on this open, available after shutdown
+  public SnapshotTransfers snapshotTransfers() {
+    return engine.reports.transfers;
+  }
+
   /// Copy the last checked snapshot offer and the host's activation counts. A retry may have
   /// reached a cut already covered by the local commit.
   ///

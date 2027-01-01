@@ -213,6 +213,26 @@ final class Resize {
       throw new AssertionError(seen);
     }
 
+    var sent = owner.snapshotTransfers();
+    if (sent.saturated()
+        || sent.outstanding() != 0
+        || sent.replies() + sent.noReply() != sent.encoded()) {
+      throw new AssertionError(sent);
+    }
+    if (transfer && !restored) {
+      long packet = IMAGE_SIZE + 97L;
+      if (!sent.latest().orElseThrow().equals(snapshot)
+          || sent.encoded() != sent.retries() + 1
+          || sent.replies() == 0
+          || sent.peakRequestBytes() != packet
+          || sent.requestBytes() != sent.encoded() * packet
+          || sent.retryBytes() != sent.retries() * packet) {
+        throw new AssertionError(sent);
+      }
+    } else if (sent.encoded() != 0 || sent.latest().isPresent()) {
+      throw new AssertionError(sent);
+    }
+
     var batch = owner.takeSnapshotSaves();
     if (batch.dropped() != 0
         || batch.records().size() != (restored ? 0 : 1)

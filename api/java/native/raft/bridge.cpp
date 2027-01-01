@@ -149,8 +149,31 @@ class Bridge final : public quorumkit::java::Handle {
     output.Long(changes.oldest_ms.value_or(0));
   }
 
+  // Only a new packet, a completed ticket or a pacing decision can
+  // change this view. Keep it off the other event frames.
+  void WriteTransfers(const peer::Transfers& before) {
+    const auto& sent = endpoint_->Offers();
+    if (before.encoded == sent.encoded && before.outstanding == sent.outstanding && before.paced == sent.paced &&
+        before.saturated == sent.saturated) {
+      return;
+    }
+    output.Byte(8);
+    output.Long(sent.encoded);
+    output.Long(sent.bytes);
+    output.Long(sent.peak);
+    output.Long(sent.retries);
+    output.Long(sent.retry_bytes);
+    output.Long(sent.outstanding);
+    output.Long(sent.replies);
+    output.Long(sent.no_reply);
+    output.Long(sent.paced);
+    output.Byte(sent.saturated);
+    output.Position(sent.latest);
+  }
+
   void Run(Op op, TimeMs now, Reader input) {
     output = {};
+    const auto before = endpoint_ ? endpoint_->Offers() : peer::Transfers{};
     uint64_t index = 0;
     std::string reply;
     std::error_code error;
@@ -249,7 +272,20 @@ class Bridge final : public quorumkit::java::Handle {
         return;
       }
     }
+    if (status && op == Op::Complete) {
+      // A completion can stop the driver after consuming the ticket.
+      WriteTransfers(before);
+      output.Byte(6);
+      output.Bytes(status.message());
+      return;
+    }
     CheckDriver(status);
+
+    // TakeRequests finishes encoding before we count the packet. The
+    // frame size check below includes the optional sender report.
+    const auto updates = endpoint_->TakeUpdates();
+    const auto requests = endpoint_->TakeRequests();
+    WriteTransfers(before);
 
     // Only the private file can fail for lack of space and still leave
     // a usable driver. Return the alarm from that same owner turn.
@@ -268,8 +304,6 @@ class Bridge final : public quorumkit::java::Handle {
 
     // Check the whole turn before copying any command or packet into
     // the Java reply. A per-field limit alone misses large fan-outs.
-    const auto updates = endpoint_->TakeUpdates();
-    const auto requests = endpoint_->TakeRequests();
     const auto size = ReplyBytes(output.data.size(), updates, requests);
     output.data.reserve(size);
     for (const auto& update : updates) {

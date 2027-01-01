@@ -150,6 +150,20 @@ static void CheckImage(const struct Registry* registry, uint64_t term, bool rest
     assert(seen.offers == 1 + seen.covered && seen.image_bytes == seen.offers * (kImageSize + 66));
   }
 
+  // Only the original writer sends to B. Add 31 bytes for the method,
+  // three counted names and term to the 66 bytes of image framing.
+  quorumkit_raft_snapshot_transfers sent;
+  assert(quorumkit_raft_peer_snapshot_transfers(registry->peer, &sent) == QUORUMKIT_RAFT_PEER_OK);
+  assert(!sent.saturated && !sent.outstanding && sent.replies + sent.no_reply == sent.encoded);
+  if (registry->transfer && !restored) {
+    assert(sent.encoded == sent.retries + 1 && sent.replies && sent.latest.term == term && sent.latest.index == cut);
+    assert(sent.peak_request_bytes == kImageSize + 97);
+    assert(sent.request_bytes == sent.encoded * (kImageSize + 97));
+    assert(sent.retry_bytes == sent.retries * (kImageSize + 97));
+  } else {
+    assert(!sent.encoded && !sent.latest.index);
+  }
+
   // Only the writer captured this image. records.py also checks the
   // bytes on disk, including the four-byte file frame omitted here.
   quorumkit_raft_snapshot_saves batch;

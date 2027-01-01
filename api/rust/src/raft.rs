@@ -35,8 +35,8 @@ pub use peer::{
     Request, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, SnapshotAction,
     SnapshotAdmission, SnapshotCheck, SnapshotGrace, SnapshotInterest, SnapshotLimits,
     SnapshotPlace, SnapshotPlan, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest,
-    SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotWait, StateMachine, Status,
-    SuffixDecision, Ticket, VoterChange, Write, WriteOutcome, restore_seed,
+    SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotTransfers, SnapshotWait,
+    StateMachine, Status, SuffixDecision, Ticket, VoterChange, Write, WriteOutcome, restore_seed,
 };
 use std::fmt;
 use std::ops::RangeInclusive;

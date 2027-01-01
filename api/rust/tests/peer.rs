@@ -901,6 +901,15 @@ fn covered_retry_does_not_activate_twice() -> Result<(), PeerError> {
     let calls = a.take_requests()?;
     assert_eq!(calls.len(), 1);
     let offer = &calls[0];
+    let sent = a.snapshot_transfers()?;
+    assert_eq!(
+        (sent.encoded, sent.outstanding, sent.latest),
+        (1, 1, Some(cut))
+    );
+    assert_eq!(sent.request_bytes, offer.data.len() as u64);
+    assert_eq!(sent.peak_request_bytes, sent.request_bytes);
+    assert!(!sent.saturated && sent.paced == 0);
+
     // Lose the first reply. The same request still names the original cut.
     let _lost = b.receive(now, "a", &offer.data)?;
     let first = b.installations()?;
@@ -920,6 +929,14 @@ fn covered_retry_does_not_activate_twice() -> Result<(), PeerError> {
     assert_eq!((retry.offers, retry.covered, retry.validated), (2, 1, 1));
     assert_eq!((retry.published, retry.ready, retry.activated), (1, 1, 1));
     assert_eq!(retry.image_bytes, 2 * first.image_bytes);
+    // The host delivered one packet twice. The sender encoded it once.
+    let finished = a.snapshot_transfers()?;
+    assert_eq!(
+        (finished.replies, finished.no_reply, finished.outstanding),
+        (1, 0, 0)
+    );
+    assert_eq!((finished.retries, finished.retry_bytes), (0, 0));
+    assert_eq!(sent.outstanding, 1);
     drop(b);
 
     let back = registry.reopen("b", now)?;

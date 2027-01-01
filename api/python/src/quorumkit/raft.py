@@ -54,6 +54,7 @@ from quorumkit._raft_progress import (
     SnapshotAction,
     SnapshotSave,
     SnapshotSaves,
+    SnapshotTransfers,
     SuffixDecision,
 )
 from quorumkit._seed import (
@@ -140,6 +141,7 @@ __all__ = [
     "SnapshotSkip",
     "SnapshotSkipped",
     "SnapshotTicket",
+    "SnapshotTransfers",
     "SnapshotWait",
     "StaleMembershipError",
     "Status",

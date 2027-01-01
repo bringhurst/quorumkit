@@ -11,6 +11,7 @@ mod membership;
 mod policy;
 mod saves;
 mod seed;
+mod transfers;
 mod write;
 
 pub use backup::{Backup, BackupError, BackupOptions};
@@ -26,6 +27,7 @@ pub use policy::{LogSize, LogUsage, SnapshotAction, SnapshotCheck, SnapshotPlan,
 pub(super) use saves::Batch;
 pub use saves::{SaveResult, SnapshotSave, SnapshotSaves};
 pub use seed::{SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, restore_seed};
+pub use transfers::SnapshotTransfers;
 
 use super::{CommitPosition, Entry, LogPosition, PeerError, QuorumRead, Request, Ticket};
 use crate::bytes::Bytes;
