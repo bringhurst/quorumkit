@@ -479,11 +479,27 @@ typedef struct {
   bool shared_ticks;       // Only for voters on one virtual millisecond clock.
 } quorumkit_raft_transfer_limits;
 
-// Only OK sets out. Close the handle after the last attach. Attached
+// Only OK sets out. Close after the last attach and reading. Attached
 // voters keep the pool alive and start without a pool on the next open.
 quorumkit_raft_peer_result quorumkit_raft_transfer_pool_open(const quorumkit_raft_transfer_limits* limits,
                                                              quorumkit_raft_transfer_pool** out);
 void quorumkit_raft_transfer_pool_close(quorumkit_raft_transfer_pool* pool);
+
+// One pool since creation. Count charged payload bytes, including the
+// configured copies. The two peaks can occur at different times.
+typedef struct {
+  uint64_t jobs;
+  uint64_t bytes;
+  uint64_t peak_jobs;
+  uint64_t peak_bytes;
+  uint64_t waiting;  // Voters with a place in line for the next check.
+} quorumkit_raft_transfer_usage;
+
+// Read from any thread before closing the handle. The reader never
+// competes for a transfer slot. EMPTY means no coherent sample was
+// available during a change or after counter exhaustion. Only OK sets out.
+quorumkit_raft_peer_result quorumkit_raft_transfer_pool_read(const quorumkit_raft_transfer_pool* pool,
+                                                             quorumkit_raft_transfer_usage* out);
 
 // Attach once after draining and before the first offer. Retry on the
 // ordinary heartbeat when no slot fits. Up to 4096 senders can wait in

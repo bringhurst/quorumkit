@@ -28,6 +28,7 @@ namespace quorumkit::raft {
 class TransferPool final {
  public:
   using Limits = quorumkit_raft_transfer_limits;
+  using Usage = quorumkit_raft_transfer_usage;
 
   explicit TransferPool(Limits limits) {
     quorumkit_raft_transfer_pool* pool = nullptr;
@@ -35,6 +36,16 @@ class TransferPool final {
     if (result == QUORUMKIT_RAFT_PEER_BUSY) throw std::bad_alloc();
     if (result != QUORUMKIT_RAFT_PEER_OK) throw std::invalid_argument("Invalid transfer pool limits");
     pool_.reset(pool);
+  }
+
+  // A sample can be missing during a concurrent change. Leave the
+  // next check to the reporter. The peaks start at pool creation.
+  [[nodiscard]] std::optional<Usage> Read() const {
+    Usage usage;
+    const auto result = quorumkit_raft_transfer_pool_read(pool_.get(), &usage);
+    if (result == QUORUMKIT_RAFT_PEER_EMPTY) return std::nullopt;
+    if (result != QUORUMKIT_RAFT_PEER_OK) throw std::logic_error("Missing transfer pool");
+    return usage;
   }
 
  private:

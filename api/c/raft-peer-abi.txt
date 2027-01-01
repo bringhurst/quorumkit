@@ -55,5 +55,6 @@ quorumkit_raft_seed_reopen
 quorumkit_raft_transfer_hold_close
 quorumkit_raft_transfer_pool_close
 quorumkit_raft_transfer_pool_open
+quorumkit_raft_transfer_pool_read
 quorumkit_raft_write_cancel
 quorumkit_raft_write_close

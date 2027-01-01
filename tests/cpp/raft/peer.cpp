@@ -693,8 +693,15 @@ void LastPacket(const std::filesystem::path& path) {
   prepare(other, "south");
   other.Tick(2100);
   assert(other.TakeRequests().empty() && !other.GetSnapshotTransfers().encoded);
+  const auto busy = pool.Read().value();
+  assert(busy.jobs == 1 && busy.waiting == 1 && busy.peak_jobs == 1);
+  // The five-byte district name and two single-byte peers add 28
+  // route bytes. Charge the image and all three packet copies once.
+  assert(busy.bytes == 4 * copy.front().data.size() - 28 && busy.peak_bytes == busy.bytes);
   std::thread sender([calls = std::move(copy)] { assert(!calls.front().data.empty()); });
   sender.join();
+  const auto next = pool.Read().value();
+  assert(!next.jobs && !next.bytes && next.waiting == 1 && next.peak_bytes == busy.peak_bytes);
   other.Tick(2200);
   assert(other.GetSnapshotTransfers().encoded == 1);
 
@@ -705,6 +712,8 @@ void LastPacket(const std::filesystem::path& path) {
   assert(std::filesystem::create_directory(image));
   Refuses<Peer::Stopped>([&] { other.Snapshot("Shirley", 2200); });
   Refuses<Peer::Stopped>([&] { (void)other.TakeRequests(); });
+  const auto idle = pool.Read().value();
+  assert(!idle.jobs && !idle.bytes && !idle.waiting && idle.peak_bytes == busy.bytes);
 
   auto east = Peer::Create({"east", "a", path / "east/a", ignore, Sign(ignore), "sign/1"}, {"a"}, 0);
   prepare(east, "east");
