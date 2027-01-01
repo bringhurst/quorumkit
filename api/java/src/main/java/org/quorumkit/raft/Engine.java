@@ -138,7 +138,7 @@ final class Engine<S, C, R> {
     @Var S state = view.state();
     var response = turn.response();
     var events = response.events;
-    for (int kind = events.tag(); kind != 0; kind = events.tag()) {
+    for (int kind = events.update(); kind != 0; kind = events.update()) {
       var position = new CommitPosition(config.group, events.number(), events.number());
       if (kind == 2) {
         // The owner decoded this image before the driver changed the log.
@@ -147,7 +147,9 @@ final class Engine<S, C, R> {
         state = candidate.state();
       } else {
         diagnostics = diagnostics.applying(response.log, Optional.empty());
-        var next = machine.apply(state, machine.commands().decode(events.bytes()));
+        var next =
+            machine.apply(
+                state, machine.commands().decode(events.bytes(NativeDriver.MAX_COMMAND_BYTES)));
         state = next.state();
         applied.put(position.index(), new Applied<>(position, next.result()));
       }
@@ -158,7 +160,7 @@ final class Engine<S, C, R> {
     }
 
     view = new View<>(state, response.status);
-    for (int left = events.count(); left > 0; left--) {
+    for (int left = events.requests(); left > 0; left--) {
       long id = events.number();
       var kind = events.kind();
       var peer = events.text();
@@ -172,6 +174,7 @@ final class Engine<S, C, R> {
       new Exchange(id, peer, deadline).send(packet);
     }
 
+    events.end();
     diagnostics = diagnostics.drained(response.log);
     cancelTick.run();
     cancelTick =

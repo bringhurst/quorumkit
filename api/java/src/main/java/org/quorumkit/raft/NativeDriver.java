@@ -20,6 +20,8 @@ import org.quorumkit.machine.Codec;
 final class NativeDriver implements AutoCloseable {
   // Match the native peer's one-packet snapshot profile.
   static final int MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
+  static final int MAX_COMMAND_BYTES = 64 * 1024 * 1024;
+  static final int MAX_PACKET_BYTES = 68 * 1024 * 1024;
 
   // Match RequestKind in quorumkit/raft/driver.hpp.
   enum RequestKind {
@@ -86,7 +88,7 @@ final class NativeDriver implements AutoCloseable {
     var buffer = handle.call(op.code, now, request.toByteArray());
     if (op == Op.SNAPSHOT) {
       var input = new Cursor(buffer);
-      boolean stopped = input.tag() != 0;
+      boolean stopped = input.flag();
       saves.accept(input.save());
       if (stopped) {
         throw new IllegalStateException(input.text());
@@ -100,9 +102,9 @@ final class NativeDriver implements AutoCloseable {
     var input = new Cursor(buffer.position(1));
     long ticket = input.number();
     var cut = new Diagnostics.Position(input.number(), input.number());
-    boolean install = input.tag() != 0;
+    boolean install = input.flag();
     progress.accept(new Diagnostics.Image(cut, install, Diagnostics.Step.CHECK));
-    var state = reader.orElseThrow().decode(input.bytes());
+    var state = reader.orElseThrow().decode(input.snapshot());
 
     // PREPARED consumes the ticket and can publish before failing. Leave the previous
     // driver view available until the complete reply has been copied.
@@ -168,6 +170,9 @@ final class NativeDriver implements AutoCloseable {
     private Response(ByteBuffer input) {
       events = new Cursor(input);
       code = events.tag();
+      if (code < 0 || code > STALE_MEMBERSHIP) {
+        throw new IllegalStateException("Unknown Raft event result");
+      }
       error = events.text();
       id = events.number();
       reply = events.bytes();
@@ -187,14 +192,17 @@ final class NativeDriver implements AutoCloseable {
 
     Membership membership() {
       var input = new Cursor(ByteBuffer.wrap(reply));
-      return new Membership(
-          input.text(),
-          input.number(),
-          input.number(),
-          input.number(),
-          input.peers(),
-          input.peers(),
-          Optional.of(input.peers()).filter(peers -> !peers.isEmpty()));
+      var result =
+          new Membership(
+              input.text(),
+              input.number(),
+              input.number(),
+              input.number(),
+              input.peers(),
+              input.peers(),
+              Optional.of(input.peers()).filter(peers -> !peers.isEmpty()));
+      input.end();
+      return result;
     }
   }
 
@@ -223,9 +231,9 @@ final class NativeDriver implements AutoCloseable {
           number(),
           number(),
           number(),
-          tag() != 0,
-          tag() != 0,
-          tag() != 0,
+          flag(),
+          flag(),
+          flag(),
           peers(),
           peers());
     }
@@ -268,20 +276,77 @@ final class NativeDriver implements AutoCloseable {
       };
     }
 
+    private void require(int size) {
+      if (size > input.remaining()) {
+        throw new IllegalStateException(
+            "Truncated Raft field: " + size + " bytes, available " + input.remaining());
+      }
+    }
+
     int tag() {
+      require(1);
       return input.get();
     }
 
-    int count() {
-      return input.getInt();
+    boolean flag() {
+      return switch (tag()) {
+        case 0 -> false;
+        case 1 -> true;
+        default -> throw new IllegalStateException("Invalid Raft flag");
+      };
+    }
+
+    int update() {
+      int kind = tag();
+      if (kind < 0 || kind > 2) {
+        throw new IllegalStateException("Unknown Raft update");
+      }
+      return kind;
+    }
+
+    private int count(int limit) {
+      require(Integer.BYTES);
+      int size = input.getInt();
+      if (size < 0 || size > limit) {
+        throw new IllegalStateException("Raft field count: " + size + ", limit " + limit);
+      }
+      return size;
+    }
+
+    int requests() {
+      // Each request has a ticket, a kind and two four-byte lengths. Divide before
+      // comparing so a corrupt count cannot wrap the minimum size of the batch.
+      return count(Math.max(0, input.remaining() - Integer.BYTES) / 17);
+    }
+
+    void end() {
+      if (input.hasRemaining()) {
+        throw new IllegalStateException("Trailing bytes in Raft reply");
+      }
     }
 
     long number() {
+      require(Long.BYTES);
       return input.getLong();
     }
 
+    byte[] snapshot() {
+      // A restore or seed check owns the rest of this reply. Reject
+      // trailing bytes before passing the image to application code.
+      var value = bytes(MAX_SNAPSHOT_BYTES);
+      end();
+      return value;
+    }
+
     byte[] bytes() {
-      byte[] value = new byte[count()];
+      return bytes(MAX_PACKET_BYTES);
+    }
+
+    byte[] bytes(int limit) {
+      int size = count(limit);
+      // Check both the profile and this particular frame before allocating.
+      require(size);
+      byte[] value = new byte[size];
       input.get(value);
       return value;
     }
@@ -292,8 +357,8 @@ final class NativeDriver implements AutoCloseable {
 
     private List<String> peers() {
       List<String> peers = new ArrayList<>();
-      for (int left = count(); left > 0; left--) {
-        peers.add(text());
+      for (int left = count(512); left > 0; left--) {
+        peers.add(Raft.id(new String(bytes(256), UTF_8)));
       }
 
       return List.copyOf(peers);
