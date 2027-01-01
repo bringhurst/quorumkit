@@ -38,7 +38,8 @@ enum class Op : int {
   CheckApplied,
   Prepared,
   PlanSnapshot,
-  PublishCapture
+  PublishCapture,
+  RequestCapture
 };
 
 class Bridge final : public quorumkit::java::Handle {
@@ -158,6 +159,16 @@ class Bridge final : public quorumkit::java::Handle {
       throw std::logic_error("Driver closed");
     } else if (op == Op::PlanSnapshot) {
       Plan(now, input);
+      return;
+    } else if (op == Op::RequestCapture) {
+      const auto minimum = input.Number();
+      input.End();
+      peer::CaptureInterest order;
+      CheckDriver(endpoint_->RequestCapture(now, minimum, order));
+      output.Byte(static_cast<uint8_t>(order.place));
+      output.Position(order.base);
+      output.Long(order.target);
+      output.Long(order.wanted);
       return;
     } else if (op == Op::Prepared) {
       const auto ticket = input.Number();

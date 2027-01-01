@@ -52,7 +52,8 @@ final class NativeDriver implements AutoCloseable {
     CHECK_APPLIED(13),
     PREPARED(14),
     PLAN_SNAPSHOT(15),
-    PUBLISH_CAPTURE(16);
+    PUBLISH_CAPTURE(16),
+    REQUEST_CAPTURE(17);
 
     final int code;
 
@@ -104,6 +105,39 @@ final class NativeDriver implements AutoCloseable {
     var request = policy(policy, check);
     var input = new Cursor(handle.call(Op.PLAN_SNAPSHOT.code, now, request.toByteArray()));
     return input.snapshotPlan();
+  }
+
+  SnapshotInterest requestCapture(
+      long now, long minimum, String group, SnapshotInterest.Scope scope) {
+    var request = new Request().number(minimum);
+    var input = new Cursor(handle.call(Op.REQUEST_CAPTURE.code, now, request.toByteArray()));
+    var place =
+        switch (input.tag()) {
+          case 1 -> SnapshotInterest.Place.BEHIND;
+          case 2 -> SnapshotInterest.Place.COVERED;
+          case 3 -> SnapshotInterest.Place.JOIN;
+          case 4 -> SnapshotInterest.Place.DEFER;
+          case 5 -> SnapshotInterest.Place.READY;
+          default -> throw new IllegalStateException("Unknown snapshot request result");
+        };
+    long term = input.number();
+    long index = input.number();
+    long target = input.number();
+    long wanted = input.number();
+    input.end();
+
+    // Keep the original target even when the owner needs a newer cut
+    // for another caller. The wait itself owns no lease on the voter.
+    Optional<SnapshotInterest.Wait> pending =
+        switch (place) {
+          case BEHIND, COVERED -> Optional.empty();
+          case JOIN, DEFER, READY -> Optional.of(new SnapshotInterest.Wait(scope, target));
+        };
+    return new SnapshotInterest(
+        place,
+        index == 0 ? Optional.empty() : Optional.of(new CommitPosition(group, term, index)),
+        wanted == 0 ? OptionalLong.empty() : OptionalLong.of(wanted),
+        pending);
   }
 
   SnapshotSlots.Offer reserveCapture(
