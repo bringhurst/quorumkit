@@ -15,6 +15,7 @@ endif()
 
 add_executable(quorumkit_benchmarks
   abd.cpp
+  history.cpp
   native.cpp
   paxos.cpp
   paxos_drawing.cpp
@@ -32,6 +33,6 @@ endif()
 target_include_directories(quorumkit_benchmarks PRIVATE ../api/cpp/src/paxos)
 target_link_libraries(quorumkit_benchmarks PRIVATE
   QuorumKit::Abd QuorumKit::PaxosC QuorumKit::Paxos QuorumKit::FastPaxos
-  QuorumKit::RaftCore QuorumKit::Raft QuorumKit::Sharding
+  QuorumKit::RaftCore QuorumKit::Raft QuorumKit::Sharding QuorumKit::History
   quorumkit_test_support benchmark::benchmark_main
 )

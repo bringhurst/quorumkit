@@ -25,6 +25,37 @@ Each row gives time per operation. The number in its name is the input
 size. Add `--benchmark_filter=ContactArray` to isolate the cost of “no.”
 Subtract the empty call for an estimate of the array conversion cost.
 
+## How much evidence do two readers need?
+
+Alice and Bob compare [two readings](../website/docs/storage/readings.md)
+of log 7. Each reader has 4,096 receipts of 64 bytes each. Alice's
+reading starts at offset 2,048. Bob's starts at 3,072. Each brings a
+trusted copy of the earlier records. Change the last byte of Bob's
+receipt at 2,048. Which copy shows the difference?
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter=CompactedLog --benchmark_repetitions=5 \
+  --benchmark_enable_random_interleaving
+```
+
+The first number gives the records per reader. The second selects
+`0` for agreement, `1` for the changed byte and `2` for that same
+change with Bob's earlier records missing. Each timed call builds the
+C descriptors, runs the checker and checks the result. The records
+are already in memory. The counters count payload bytes per call.
+
+| Case | `prior_bytes` | `suffix_bytes` | `missing_records` | Result |
+| --- | ---: | ---: | ---: | --- |
+| `4096/0` | 327,680 | 196,608 | 0 | Agree through offset 4,095 |
+| `4096/1` | 327,680 | 196,608 | 0 | Conflict at 2,048 |
+| `4096/2` | 131,072 | 196,608 | 3,072 | Ask Bob for `[0, 3072)` |
+
+The conflicting record sits in Alice's suffix and Bob's trusted
+prefix. Without Bob's prefix the checker stops before copying the
+records into Lean. Agreement tells you how far the readings match.
+Freshness needs its own evidence.
+
 ## How far can the front desk commit?
 
 Now give the same peer the leadership. It has decisions to make about

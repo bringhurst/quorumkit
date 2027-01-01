@@ -27,6 +27,10 @@ so compare times across rows using the numbers.
 
 - **ContactArray** measures the trip from C to Lean and back. Subtract
   the empty call to estimate what it costs to pass the contacts.
+- **CompactedLog** compares two [readings of the same log](./storage/readings.md).
+  The first number counts records per reader. The second selects agreement
+  (0), a conflict (1) or a missing prefix (2). [Count the bytes](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#how-much-evidence-do-two-readers-need)
+  each reader brings.
 - **CommitSuffix** gives three voters a whole suffix, half of it, and
   none of it. How long does the leader take to [find the halfway mark](./raft/commit.md)?
 - **FollowerCatchUp** gives one voter an empty log and the leader a pile

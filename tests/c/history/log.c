@@ -50,6 +50,39 @@ static void Boundaries(void) {
   assert(quorumkit_check_log(&empty, &b, &offset) == QUORUMKIT_LOG_AGREE && offset == 0);
 }
 
+// Alice and Bob each bring a trusted prefix and a later reading. Move
+// both cuts across an empty record and the end of the shorter reading.
+static void Cuts(void) {
+  const uint8_t fees[] = {7, 2, 1};
+  const uint8_t other[] = {7, 2, 9};
+  const quorumkit_log_record north[] = {{fees, 1}, {NULL, 0}, {fees + 1, 1}, {fees + 2, 1}};
+  const quorumkit_log_record south[] = {{other, 1}, {NULL, 0}, {other + 1, 1}, {other + 2, 1}};
+
+  for (size_t left = 0; left <= 4; ++left) {
+    for (size_t right = 0; right <= 3; ++right) {
+      quorumkit_log_reading a = {7, 10, left, {north, left}, {north + left, 4 - left}};
+      quorumkit_log_reading b = {7, 20, right, {south, right}, {south + right, 3 - right}};
+      uint64_t offset = UINT64_MAX;
+      assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_AGREE && offset == 3);
+
+      ++b.records.count;
+      assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_CONFLICT && offset == 3);
+
+      // A short prior leaves the whole question open, even when both
+      // suffixes show the disagreement. Ask the left reader first.
+      if (right) --b.prior.count;
+      if (left) {
+        --a.prior.count;
+        assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_NEED_LEFT && offset == left);
+        ++a.prior.count;
+      }
+      if (right) {
+        assert(quorumkit_check_log(&a, &b, &offset) == QUORUMKIT_LOG_NEED_RIGHT && offset == right);
+      }
+    }
+  }
+}
+
 static void Invalid(void) {
   const quorumkit_log_reading a = {.log = 7};
   quorumkit_log_reading b = {.log = 8};
@@ -100,5 +133,6 @@ int main(void) {
   Recording();
   Prefix();
   Boundaries();
+  Cuts();
   Invalid();
 }
