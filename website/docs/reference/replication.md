@@ -199,6 +199,13 @@ Deliver A's packet to D just after C's probe. D has seen the new term
 and refuses A's offer. D loads only C's image. B loads 9 after its
 earlier 7. The final list has all four voters.
 
+Now add B alone. Keep its successful install reply from 113 ms until
+just before the learner deadline at 122 ms. `HeldReply` delivers the
+same reply twice at 121, 122 and 123 ms in separate runs. Only 121
+starts the joint change. At 122 A expires the reservation first. Even
+121 fails to start the change if A cancels or restarts at 114 ms.
+B still has 7 in every run.
+
 [turn]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/ferry_turn.cpp
 
 ### When does the change finish?

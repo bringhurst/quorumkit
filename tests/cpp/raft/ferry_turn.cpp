@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "endpoint.hpp"
 
@@ -66,8 +67,8 @@ struct Desk {
 
 class Offices {
  public:
-  explicit Offices(const fs::path& root)
-      : a{{{"fees", "a", {{"a", "c"}, {}}}, Timing(), root / "a", true, "fees/1", 0}},
+  explicit Offices(const fs::path& root, DriverOptions timing = Timing())
+      : a{{{"fees", "a", {{"a", "c"}, {}}}, timing, root / "a", true, "fees/1", 0}},
         b{{{"fees", "b", {}}, Timing(), root / "b", true, "fees/1", 0}},
         c{{{"fees", "c", {{"a", "c"}, {}}}, Timing(), root / "c", true, "fees/1", 0}},
         d{{{"fees", "d", {}}, Timing(), root / "d", true, "fees/1", 0}} {}
@@ -98,13 +99,13 @@ class Offices {
     assert(!from.voter.driver().CheckApplied("fees", position));
   }
 
-  void AddLearners(Desk& from, TimeMs now) {
+  void AddLearners(Desk& from, TimeMs now, std::vector<std::string> target = {"a", "b", "c", "d"}) {
     MembershipRead read;
     MembershipView current;
     assert(!from.voter.driver().BeginMembershipRead(now, from.View().term, read));
     Send(from, now);
     assert(!from.voter.driver().CheckMembershipRead(read, current));
-    assert(!from.voter.driver().ChangeVoters(now, current, {"a", "b", "c", "d"}));
+    assert(!from.voter.driver().ChangeVoters(now, current, std::move(target)));
     Send(from, now);
   }
 
@@ -113,6 +114,53 @@ class Offices {
  private:
   const std::map<std::string, Desk*> routes{{"a", &a}, {"b", &b}, {"c", &c}, {"d", &d}};
 };
+
+enum class Stop { kNone, kCancel, kRestart };
+
+// The install finished on B at 113 ms. Which replies can still start
+// the joint change at A? The learner reservation expires at 122 ms.
+void HeldReply(const fs::path& root, TimeMs arrival, Stop stop) {
+  auto timing = Timing();
+  timing.voter_catchup_timeout_ms = 20;
+  Offices offices(root, timing);
+  auto& a = offices.a;
+  auto& b = offices.b;
+  assert(!a.voter.driver().Tick(100));
+  offices.Send(a, 100);
+  offices.Charge(a, 101, "7");
+  assert(!a.voter.SaveSnapshot(101, "7"));
+  offices.AddLearners(a, 102, {"a", "b", "c"});
+
+  Call offer{};
+  assert(!a.voter.driver().Tick(112));
+  offices.Send(a, 112, &offer);
+  assert(offer.peer == "b");
+  const auto saved = b.Receive(113, "a", offer);
+  assert(!saved.empty() && b.total == 7 && b.voter.Installs().ready == 1);
+  assert(a.View().changing_voters && a.View().last_log.index == 2);
+
+  if (stop == Stop::kCancel) {
+    assert(!a.voter.driver().CancelVoterCatchup(114, a.View().term));
+  } else if (stop == Stop::kRestart) {
+    a.total = 0;
+    a.voter.Restart(114);
+    const auto* image = a.voter.Pending();
+    assert(image && image->State() == "7");
+    assert(a.voter.Prepared(114, image->ticket).empty());
+    a.Apply(7);
+  }
+
+  // Expiration runs before reply admission. A duplicate can neither
+  // write the joint entry twice nor reopen an expired reservation.
+  const bool live = stop == Stop::kNone && arrival < 122;
+  for (int copy = 0; copy < 2; ++copy) {
+    assert(!a.voter.Complete(arrival, "b", offer.id, saved));
+    const auto view = a.View();
+    assert(view.changing_voters == live && view.last_log.index == (live ? 3u : 2u));
+    assert(view.voters.peers.size() == (live ? 3u : 2u));
+    assert(view.voters.old_peers.empty() == !live && a.total == 7);
+  }
+}
 
 void ChangeLeader(const fs::path& root) {
   Offices offices(root);
@@ -185,6 +233,13 @@ void ChangeLeader(const fs::path& root) {
 int main() {
   char root[] = "/tmp/qk-turn.XXXXXX";
   assert(mkdtemp(root));
-  quorumkit::raft::peer::ChangeLeader(root);
+  using namespace quorumkit::raft::peer;
+  const std::filesystem::path path(root);
+  ChangeLeader(path / "election");
+  for (auto arrival : {121, 122, 123}) {
+    HeldReply(path / std::to_string(arrival), arrival, Stop::kNone);
+  }
+  HeldReply(path / "cancel", 121, Stop::kCancel);
+  HeldReply(path / "restart", 121, Stop::kRestart);
   std::filesystem::remove_all(root);
 }
