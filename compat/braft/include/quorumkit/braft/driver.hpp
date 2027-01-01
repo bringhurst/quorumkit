@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <system_error>
 #include <vector>
 
@@ -100,6 +101,7 @@ class Driver final {
  public:
   using Apply = std::function<std::error_code(uint64_t index, const StoredLogRecord& record)>;
   using Appended = std::function<void(raft::LogPosition)>;
+  using Proposal = raft::Driver::Proposal;
 
   struct StartupCallbacks {
     std::function<std::error_code()> prepare;
@@ -144,6 +146,13 @@ class Driver final {
   // A matching term fences proposals across elections.
   [[nodiscard]] std::error_code Submit(TimeMs now, uint64_t expected_term, std::string_view payload,
                                        raft::LogPosition& position, const Appended& appended = {});
+
+  // Share a local save across queued writes. As in raft::Driver::SubmitBatch,
+  // register each position after all segments sync and before the first Apply.
+  // A failed save can leave a prefix on disk and requires reopening the log.
+  [[nodiscard]] std::error_code SubmitBatch(TimeMs now, std::span<const Proposal> proposals, raft::LogPosition& last,
+                                            const Appended& appended = {});
+
   // The catch-up timeout cancels a change only before the joint record.
   // Check the view to learn whether the target configuration committed.
   [[nodiscard]] std::error_code AppendReadBarrier(TimeMs now, uint64_t expected_term, raft::ReadBarrier& barrier);

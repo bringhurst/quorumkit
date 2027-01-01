@@ -462,7 +462,7 @@ std::error_code ReplicaState::AppendConfiguration(Status& leader, std::span<cons
     return CorruptLog();
   }
 
-  if (auto ec = WriteLocal(leader.last_log.index, entry)) {
+  if (auto ec = WriteLocal(leader.last_log.index, {&entry, 1})) {
     return ec;
   }
 
@@ -473,6 +473,11 @@ std::error_code ReplicaState::AppendConfiguration(Status& leader, std::span<cons
 }
 
 std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view payload, LogPosition& position) {
+  LogEntryView entry{.term = 0, .kind = kind, .data = payload};
+  return AppendLocal({&entry, 1}, position);
+}
+
+std::error_code ReplicaState::AppendLocal(std::span<LogEntryView> entries, LogPosition& last) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -482,7 +487,14 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
     return NotLeader();
   }
 
-  if (kind != EntryKind::kData && !payload.empty()) {
+  if (entries.empty()) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  // Only application writes share a save. The opening barrier, read
+  // barriers and membership changes each need their own log entry.
+  const auto kind = entries.front().kind;
+  if (kind != EntryKind::kData && (entries.size() != 1 || !entries.front().data.empty())) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
@@ -494,7 +506,6 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
-  LogEntryView entry{.term = status.hard_state.term, .kind = kind, .data = payload};
   if (kind == EntryKind::kConfiguration) {
     // The first barrier records the voters that elected us. All changes
     // to those voters go through AppendConfiguration.
@@ -502,42 +513,64 @@ std::error_code ReplicaState::AppendLocal(EntryKind kind, std::string_view paylo
       return std::make_error_code(std::errc::invalid_argument);
     }
 
-    entry.voters = voters_.peers;
+    entries.front().voters = voters_.peers;
   }
 
-  if (auto ec = storage_->Validate(entry)) {
-    return ec;
+  // Refuse the entire batch before assigning the first index if even
+  // the last entry would fail the store's size or format checks.
+  for (auto& entry : entries) {
+    if (entry.kind != kind) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+
+    entry.term = status.hard_state.term;
+    if (auto ec = storage_->Validate(entry)) {
+      return ec;
+    }
   }
 
-  const auto next = replica_.AppendLocal(kMaxIndex);
-  if (!next) {
+  const auto previous = status.last_log.index;
+  if (entries.size() > kMaxIndex - previous) {
     return std::make_error_code(std::errc::value_too_large);
   }
 
-  if (auto ec = WriteLocal(status.last_log.index, entry)) {
+  // No other event can change the term or role while Lean assigns
+  // consecutive positions. A failed save can leave a prefix on disk.
+  // Stop the replica so only recovery can use those entries.
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const auto next = replica_.AppendLocal(kMaxIndex);
+    if (!next) {
+      failed_ = true;
+      return CorruptLog();
+    }
+
+    status.last_log = *next;
+  }
+
+  if (auto ec = WriteLocal(previous, entries)) {
     return ec;
   }
 
   if (kind == EntryKind::kConfiguration) {
-    configuration_index_ = next->index;
+    configuration_index_ = status.last_log.index;
   }
 
-  status.last_log = *next;
   if (auto ec = AdvanceCommit(status)) {
     return ec;
   }
 
-  position = *next;
+  last = status.last_log;
   return {};
 }
 
-std::error_code ReplicaState::WriteLocal(uint64_t previous, LogEntryView entry) {
+std::error_code ReplicaState::WriteLocal(uint64_t previous, std::span<const LogEntryView> entries) {
   failed_ = true;
-  if (auto ec = storage_->ReplaceSuffix(previous, std::span{&entry, 1})) {
+  if (auto ec = storage_->ReplaceSuffix(previous, entries)) {
     return ec;
   }
 
-  terms_.push_back(entry.term);
+  // Every entry was assigned in the same leader term.
+  terms_.insert(terms_.end(), entries.size(), entries.front().term);
   failed_ = false;
   return {};
 }

@@ -337,6 +337,11 @@ std::error_code Driver::Submit(TimeMs now, uint64_t expected_term, std::string_v
   return driver_->Submit(now, expected_term, payload, position, appended);
 }
 
+std::error_code Driver::SubmitBatch(TimeMs now, std::span<const Proposal> proposals, raft::LogPosition& last,
+                                    const Appended& appended) {
+  return driver_->SubmitBatch(now, proposals, last, appended);
+}
+
 std::error_code Driver::AppendReadBarrier(TimeMs now, uint64_t expected_term, raft::ReadBarrier& barrier) {
   return driver_->AppendReadBarrier(now, expected_term, barrier);
 }

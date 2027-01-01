@@ -18,6 +18,12 @@ static int matches(int fd, const char* path) {
 
 static int fail_sync(int fd) {
   if (matches(fd, getenv("QUORUMKIT_FAIL_DIRECTORY_SYNC"))) {
+    // The batch child renamed a full segment. Stop before the directory
+    // sync so the parent can inspect the log without an orderly shutdown.
+    if (getenv("QUORUMKIT_EXIT_BEFORE_DIRECTORY_SYNC")) {
+      _exit(0);
+    }
+
     const char* cut = getenv("QUORUMKIT_PREFIX_SYNC");
     if (cut) {
       static unsigned number;

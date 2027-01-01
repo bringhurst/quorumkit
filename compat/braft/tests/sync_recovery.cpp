@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -85,6 +86,87 @@ void SyncLogBeforeReopen() {
   assert(log && !ec && log->LastIndex() == 1);
 
   log.reset();
+  std::filesystem::remove_all(directory);
+}
+
+compat::FollowerOptions Registry(const std::filesystem::path& directory) {
+  // Each header takes 24 bytes. The opening no-op and Dave fill the
+  // first segment. The voter must rotate before it can write Steve.
+  const std::string local = "127.0.0.1:5000:0";
+  return {.data_directory = directory,
+          .group_id = "registry",
+          .local_peer = local,
+          .snapshot_voters = {{local}, {}},
+          .log_options = {.max_entry_bytes = 5, .segment_bytes = 52}};
+}
+
+void WriteAcrossSegments(const std::filesystem::path& directory, std::string_view cut) {
+  using Proposal = compat::Driver::Proposal;
+  std::error_code ec;
+  const auto apply = [](uint64_t, const compat::StoredLogRecord& record) {
+    // Every cut happens before the first data entry can reach the application.
+    assert(record.type == compat::EntryType::kNoOp);
+    return std::error_code{};
+  };
+  auto driver = compat::Driver::Open(Registry(directory), {.election_jitter_ms = 0}, 0, apply, ec);
+  assert(driver && !ec && !driver->Tick(1000));
+  compat::ReplicaView view;
+  assert(!driver->GetView(view) && view.leader_ready && view.applied == 1);
+  const auto term = view.status.hard_state.term;
+  quorumkit::raft::LogPosition last{};
+
+  // The store has a tighter limit than the transport. Check the last
+  // payload before assigning an index to the first one.
+  const std::array invalid{Proposal{term, "Dave"}, Proposal{term, "Shirley"}};
+  assert(driver->SubmitBatch(1001, invalid, last) == std::errc::message_size);
+  assert(last.index == 0 && !driver->GetView(view) && view.status.last_log.index == 1);
+
+  if (cut != "after") {
+    assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", (directory / "log").c_str(), 1) == 0);
+    if (cut == "before") {
+      assert(setenv("QUORUMKIT_EXIT_BEFORE_DIRECTORY_SYNC", "1", 1) == 0);
+    }
+  }
+
+  const std::array changes{Proposal{term, "Dave"}, Proposal{term, "Steve"}, Proposal{term, "filed"}};
+  const auto appended = [&](quorumkit::raft::LogPosition first) {
+    // Kill the voter at its first notification. The last record must be
+    // durable even though its host callback has yet to run.
+    assert(cut == "after" && first.term == term && first.index == 2 && last.index == 4);
+    _exit(0);
+  };
+  assert(driver->SubmitBatch(1002, changes, last, appended) == std::errc::io_error);
+  assert(cut == "error" && last.index == 0 && driver->AppliedIndex() == 1);
+  assert(driver->Tick(1003) == std::errc::io_error && driver->TakeRequests().empty());
+}
+
+void RecoverQueuedWrites(const char* binary, std::string_view cut) {
+  const auto directory = TempDirectory();
+  for (const auto* name : {"log", "raft_meta", "snapshot"}) {
+    std::filesystem::create_directory(directory / name);
+  }
+
+  compat::test::RunChild(binary, {"batch", directory.string(), std::string(cut)});
+
+  // The old term's entries only reach the application when the new
+  // leader commits its opening barrier. Replay each surviving byte once.
+  std::vector<std::string> applied;
+  const auto apply = [&](uint64_t index, const compat::StoredLogRecord& record) {
+    if (record.type == compat::EntryType::kData) {
+      assert(index == applied.size() + 2);
+      applied.push_back(record.payload);
+    }
+
+    return std::error_code{};
+  };
+
+  std::error_code ec;
+  auto driver = compat::Driver::Open(Registry(directory), {.election_jitter_ms = 0}, 0, apply, ec);
+  assert(driver && !ec && applied.empty() && !driver->Tick(1000));
+  const auto expected =
+      cut == "after" ? std::vector<std::string>{"Dave", "Steve", "filed"} : std::vector<std::string>{"Dave"};
+  assert(applied == expected && driver->AppliedIndex() == expected.size() + 2);
+  driver.reset();
   std::filesystem::remove_all(directory);
 }
 
@@ -997,6 +1079,10 @@ void SyncSharedVoteBeforeReopen() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc == 4 && std::string_view(argv[1]) == "batch") {
+    WriteAcrossSegments(argv[2], argv[3]);
+    return 0;
+  }
   if (argc == 5 && std::string(argv[1]) == "prefix") {
     StopDuringCut(argv[2], argv[3], std::string(argv[4]) == "after");
     return 1;
@@ -1010,6 +1096,10 @@ int main(int argc, char** argv) {
 
   ReleaseDirectoryLock();
   SyncLogBeforeReopen();
+  for (const auto* cut : {"before", "error", "after"}) {
+    RecoverQueuedWrites(argv[0], cut);
+  }
+
   CheckAppendLimits();
   RecoverAfterInterruptedSegmentCut();
   for (unsigned survivors = 0; survivors < 8; ++survivors) {

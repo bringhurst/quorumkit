@@ -276,7 +276,8 @@ foreach(name vote append commit election snapshot threads)
   add_test(NAME ${name}_cpp COMMAND ${name}_cpp)
 endforeach()
 
-foreach(name recovery driver driver_crash driver_guard driver_reads driver_replication driver_snapshot driver_storage)
+foreach(name recovery driver driver_batch driver_crash driver_guard driver_reads
+             driver_replication driver_snapshot driver_storage)
   list(APPEND driver_tests ${name}_cpp)
   add_executable(${name}_cpp cpp/raft/${name}_smoke.cpp)
   target_link_libraries(${name}_cpp PRIVATE QuorumKit::Raft quorumkit_test_support)
