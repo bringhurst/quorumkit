@@ -272,7 +272,8 @@ final class Resize {
             : machine.snapshotsWith("names/1", Codec.utf8());
 
     if (!local.equals("a") && !reopen) {
-      try (var learner = group.joinAsLearner().open(edits)) {
+      try (var stages = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500));
+          var learner = group.snapshotInstalls(stages).joinAsLearner().open(edits)) {
         learner.awaitAppliedAfter(transfer ? 5 : 10, WAIT);
         if (transfer) {
           if (restores.get() != 1 || learner.installations().activated() != 1) {

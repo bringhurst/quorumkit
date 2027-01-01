@@ -304,6 +304,16 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
         Peer::join_as_learner("registry", local, log, edits, now)?
     };
 
+    if !leader && !reopen {
+        peer.share_snapshot_installs(&TransferPool::new(TransferLimits {
+            jobs: 1,
+            memory_bytes: 476 << 20,
+            packet_copies: 6,
+            turn: Duration::from_millis(500),
+            shared_origin: None,
+        })?)?;
+    }
+
     peer.connect(keys, Duration::from_millis(if PADDED { 9000 } else { 500 }))?;
     if reopen {
         let [group, term, index, ..] = last else {
