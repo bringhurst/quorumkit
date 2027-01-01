@@ -36,8 +36,8 @@ void RejectLimits() {
   invalid({4097, 1, 1, 0});
   invalid({1, 0, 1, 0});
   invalid({1, 1, UINT64_MAX, 1});
-  invalid({1, 1, 1, 0, CaptureLimits::Rate{0, 1}});
-  invalid({1, 1, 1, 0, CaptureLimits::Rate{1, UINT64_MAX}});
+  invalid({1, 1, 1, 0, ByteRate{0, 1}});
+  invalid({1, 1, 1, 0, ByteRate{1, UINT64_MAX}});
 }
 
 void ChargeEveryHolder() {
@@ -96,7 +96,7 @@ void Overflow() {
 }
 
 void Pace() {
-  const CapturePool pool({1, 10, 10, 1, CaptureLimits::Rate{3, 3}});
+  const CapturePool pool({1, 10, 10, 1, ByteRate{3, 3}});
   const CaptureCost full{1, 3, 0};
   const CaptureCost one{1, 1, 0};
   Refused(pool.Try(1, 0, 2000, {1, 4, 0}, 20), Reason::kInvalid);

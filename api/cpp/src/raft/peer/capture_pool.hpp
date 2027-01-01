@@ -12,89 +12,22 @@
 #include <utility>
 #include <variant>
 
+#include "byte_rate.hpp"
+
 namespace quorumkit::raft::peer {
 
 struct CaptureLimits {
-  struct Rate {
-    uint64_t bytes_per_second;
-    uint64_t burst_bytes;
-  };
-
   std::size_t jobs;
   uint64_t memory_bytes;
   uint64_t staging_bytes;
   uint64_t reserve_bytes;  // Leave this much for required writes.
-  std::optional<Rate> rate{};
+  std::optional<ByteRate> rate{};
 };
 
 struct CaptureCost {
   uint64_t memory_bytes;   // Include the frozen state, encoded record and scratch space.
   uint64_t staging_bytes;  // Include file framing and allocation rounding.
   uint64_t growth_bytes;   // Other expected log and metadata growth during this job.
-};
-
-struct Deferred {
-  enum class Reason {
-    kInvalid,
-    kExpired,
-    kContended,
-    kRunning,
-    kFull,
-    kMemory,
-    kStaging,
-    kUnknownSpace,
-    kReserve,
-    kRate,
-    kClockLimit,
-    kBehind,
-    kBackoff,
-    kReplay
-  };
-
-  Reason reason;
-  std::optional<uint64_t> retry_ms{};
-};
-
-// One clock per pool. Debits are in thousandths of a byte so repeated
-// one-millisecond checks cannot lose a fraction of a byte each time.
-class CaptureRate {
- public:
-  explicit CaptureRate(CaptureLimits::Rate rate) : rate_(rate) {
-    if (!rate.bytes_per_second || !rate.burst_bytes || rate.burst_bytes > UINT64_MAX / 1000) {
-      throw std::invalid_argument("Invalid capture rate or burst");
-    }
-    credit_ = rate.burst_bytes * 1000;
-  }
-
-  std::optional<Deferred> Spend(uint64_t now, uint64_t bytes) noexcept {
-    using Reason = Deferred::Reason;
-    if (now < previous_ || bytes > rate_.burst_bytes) return Deferred{Reason::kInvalid};
-
-    // Compare with the time to fill before multiplying an arbitrary
-    // clock jump by a rate. A full bucket discards excess credit.
-    const auto full = rate_.burst_bytes * 1000;
-    const auto elapsed = now - previous_;
-    previous_ = now;
-    credit_ = elapsed >= Ticks(full - credit_) ? full : credit_ + elapsed * rate_.bytes_per_second;
-
-    const auto cost = bytes * 1000;
-    if (cost > credit_) {
-      const auto delay = Ticks(cost - credit_);
-      if (delay > UINT64_MAX - now) return Deferred{Reason::kClockLimit};
-      return Deferred{Reason::kRate, now + delay};
-    }
-    credit_ -= cost;
-    return std::nullopt;
-  }
-
- private:
-  uint64_t Ticks(uint64_t debt) const noexcept {
-    return debt / rate_.bytes_per_second + (debt % rate_.bytes_per_second != 0);
-  }
-
-  CaptureLimits::Rate rate_;
-  uint64_t previous_ = 0;
-  uint64_t credit_ = 0;
 };
 
 class CapturePool {
@@ -114,7 +47,7 @@ class CapturePool {
     }
 
     CaptureLimits limits;
-    std::optional<CaptureRate> rate;
+    std::optional<ByteBucket> rate;
     std::unique_ptr<Slot[]> slots;
     std::atomic_flag selecting{};
   };
