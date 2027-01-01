@@ -39,8 +39,8 @@ final class NativeTimeline implements AutoCloseable {
   private static final MethodHandle CUT = bind("cut", ADDRESS, JAVA_LONG, ADDRESS, ADDRESS);
   private static final MethodHandle HEAL = bind("heal", ADDRESS, JAVA_LONG);
   private static final MethodHandle SCHEDULE = bind("schedule", ADDRESS, JAVA_LONG, ADDRESS);
-  private static final MethodHandle SEND =
-      bind("send", ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS);
+  private static final MethodHandle TRANSMIT =
+      bind("transmit", ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS);
   private static final MethodHandle CANCEL = bind("cancel", ADDRESS, JAVA_LONG);
   private static final MethodHandle NEXT = bind("next", ADDRESS, JAVA_LONG, ADDRESS);
   private static final MethodHandle IN_FLIGHT = bind("in_flight", ADDRESS, JAVA_LONG, ADDRESS);
@@ -186,13 +186,16 @@ final class NativeTimeline implements AutoCloseable {
   }
 
   // Ticket zero means the link was already down. No callback will arrive for this send.
-  long send(long group, String from, String to) {
+  long transmit(long group, String from, String to, long millis) {
+    if (millis < 0) {
+      throw new IllegalArgumentException("Negative transmission time");
+    }
     int status;
     try (var arena = Arena.ofConfined()) {
       status =
           (int)
-              SEND.invokeExact(
-                  handle, group, arena.allocateFrom(from), arena.allocateFrom(to), output);
+              TRANSMIT.invokeExact(
+                  handle, group, arena.allocateFrom(from), arena.allocateFrom(to), millis, output);
     } catch (Throwable failure) {
       throw new IllegalStateException(failure);
     }

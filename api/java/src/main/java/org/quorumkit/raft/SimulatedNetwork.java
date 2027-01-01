@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.NullMarked;
@@ -31,6 +32,23 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class SimulatedNetwork {
   private record Route(String group, String peer) {}
+
+  // Charge the complete encoded request on one directed link. Only
+  // Engine's snapshot path consults this rule. Replies use the reverse link.
+  record SnapshotLink(String from, String to, int minimumBytes, int bytesPerSecond) {
+    SnapshotLink {
+      if (minimumBytes < 0 || bytesPerSecond <= 0) {
+        throw new IllegalArgumentException("Invalid snapshot link");
+      }
+    }
+
+    long millis(String sender, String target, int bytes) {
+      if (!from.equals(sender) || !to.equals(target) || bytes < minimumBytes) {
+        return 0;
+      }
+      return Math.ceilDiv(1000L * bytes, bytesPerSecond);
+    }
+  }
 
   final Timeline clock = new Timeline();
   private final Map<Route, Transport.Receiver> routes = new HashMap<>();
@@ -72,6 +90,7 @@ public final class SimulatedNetwork {
     private final long id;
     private final List<String> events = new ArrayList<>();
     private final Map<Object, Offer> offers = new HashMap<>();
+    private Optional<SnapshotLink> limit = Optional.empty();
     private boolean closed;
 
     private Channel(String name, long seed) {
@@ -126,7 +145,7 @@ public final class SimulatedNetwork {
         return;
       }
 
-      clock.send(id, from, to, dropped -> dispatch(from, to, dropped, delivery));
+      clock.send(id, from, to, 0, dropped -> dispatch(from, to, dropped, delivery));
     }
 
     private void dispatch(String from, String to, boolean dropped, Runnable delivery) {
@@ -147,16 +166,24 @@ public final class SimulatedNetwork {
     // virtual wire. The Raft ticket still has to wait for its own alarm.
     private record Offer(Runnable delivery, Runnable release) {}
 
+    void limitSnapshots(SnapshotLink link) {
+      limit = Optional.of(link);
+    }
+
     CompletionStage<byte[]> offer(String from, String to, byte[] request, Runnable release) {
       if (closed) {
         throw new IllegalStateException("Channel closed");
       }
       var reply = new CompletableFuture<byte[]>();
+      long millis = limit.map(link -> link.millis(from, to, request.length)).orElse(0L);
+      if (millis > 0) {
+        record("offer " + from + " " + to + " bytes " + request.length + " ms " + millis);
+      }
       var key = new Object();
       try {
         // A cut can return the packet inside send. Register it first.
         offers.put(key, new Offer(() -> receive(from, to, request, reply), release));
-        clock.send(id, from, to, dropped -> finishOffer(key, from, to, dropped));
+        clock.send(id, from, to, millis, dropped -> finishOffer(key, from, to, dropped));
       } catch (RuntimeException | Error failure) {
         // The sender handles a refused send. Drop our copy before the
         // sender gives its transfer slot to another voter.

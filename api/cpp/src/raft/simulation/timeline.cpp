@@ -2,6 +2,7 @@
 // Give each group its own routes. Order all timers and packets together.
 #include "quorumkit/raft/timeline.h"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
@@ -24,6 +25,7 @@ struct Channel {
   quorumkit::raft::simulation::Delays delays;
   std::set<std::string> isolated;
   std::set<Link> cuts;
+  std::map<Link, uint64_t> busy_until{};
 
   bool Blocked(const Link& link) const {
     return isolated.contains(link.first) || isolated.contains(link.second) || cuts.contains(link);
@@ -177,8 +179,8 @@ Status quorumkit_raft_timeline_schedule(quorumkit_raft_timeline* clock, uint64_t
   });
 }
 
-Status quorumkit_raft_timeline_send(quorumkit_raft_timeline* clock, uint64_t group, const char* from, const char* to,
-                                    uint64_t* ticket) {
+Status quorumkit_raft_timeline_transmit(quorumkit_raft_timeline* clock, uint64_t group, const char* from,
+                                        const char* to, uint64_t transmission_ms, uint64_t* ticket) {
   return WithGroup(clock, group, [&](Channel& channel) {
     if (!Valid(from) || !Valid(to) || !ticket) return QUORUMKIT_RAFT_SIM_INVALID;
 
@@ -187,9 +189,21 @@ Status quorumkit_raft_timeline_send(quorumkit_raft_timeline* clock, uint64_t gro
     Flight packet{group, {from, to}};
     if (channel.Blocked(packet.link)) return QUORUMKIT_RAFT_SIM_EMPTY;
     const auto now = clock->events.Now();
-    if (now > UINT64_MAX - 14) return QUORUMKIT_RAFT_SIM_INVALID;
+    const auto last = channel.busy_until.find(packet.link);
+    const auto start = last == channel.busy_until.end() ? now : std::max(now, last->second);
+    if (start > UINT64_MAX - 14 || transmission_ms > UINT64_MAX - 14 - start) {
+      return QUORUMKIT_RAFT_SIM_INVALID;
+    }
 
-    return clock->Enqueue(now + channel.delays.Next(), std::move(packet), ticket);
+    // The next packet can start as soon as this one leaves the wire.
+    // Propagation can reorder arrivals. A canceled send still spent its
+    // link time. Zero-cost schedules allocate no link state.
+    const auto finish = start + transmission_ms;
+    if (transmission_ms) {
+      std::erase_if(channel.busy_until, [now](const auto& item) { return item.second <= now; });
+      channel.busy_until.insert_or_assign(packet.link, finish);
+    }
+    return clock->Enqueue(finish + channel.delays.Next(), std::move(packet), ticket);
   });
 }
 

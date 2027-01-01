@@ -60,8 +60,8 @@ final class Timeline implements EventLoop {
     };
   }
 
-  void send(long group, String from, String to, Consumer<Boolean> delivery) {
-    long ticket = host().send(group, from, to);
+  void send(long group, String from, String to, long millis, Consumer<Boolean> delivery) {
+    long ticket = host().transmit(group, from, to, millis);
     if (ticket == 0) {
       delivery.accept(true);
     } else {

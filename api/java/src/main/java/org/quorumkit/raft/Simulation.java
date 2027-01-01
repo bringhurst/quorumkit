@@ -59,6 +59,13 @@ public final class Simulation<S, C, R> implements AutoCloseable {
     elections = new SplittableRandom(plan.seed);
   }
 
+  // Private schedule control. Changing the rate leaves packets already
+  // in flight on their original deadline and in their original order.
+  void limitSnapshots(SimulatedNetwork.SnapshotLink link) {
+    checkOpen();
+    channel.limitSnapshots(link);
+  }
+
   /// Choose the group name, initial voters and replay seed.
   ///
   /// @param groupId name for the simulated group, following the rules in [Raft#group]

@@ -182,8 +182,7 @@ final class Engine<S, C, R> {
           kind == RequestKind.SNAPSHOT
               ? Math.addExact(started, config.installMillis)
               : Math.addExact(loop.now(), 300);
-      new Exchange(id, peer, deadline)
-          .send(packet, sharedTransfers && kind == RequestKind.SNAPSHOT);
+      new Exchange(id, peer, deadline).send(packet, kind);
     }
 
     events.end();
@@ -281,7 +280,7 @@ final class Engine<S, C, R> {
       this.deadline = deadline;
     }
 
-    void send(byte[] request, boolean pooled) {
+    void send(byte[] request, RequestKind kind) {
       cancel = loop.schedule(deadline, () -> complete(new byte[0]));
       if (loop.now() >= deadline) {
         return;
@@ -289,11 +288,12 @@ final class Engine<S, C, R> {
 
       // The exchange alarm settles the Raft ticket. Only the transport
       // knows when it has finished with the packet, even after close.
-      Runnable release = pooled ? driver.holdTransfer(id) : () -> {};
+      boolean image = kind == RequestKind.SNAPSHOT;
+      Runnable release = sharedTransfers && image ? driver.holdTransfer(id) : () -> {};
       try {
         var link = config.transport.orElseThrow();
         var sent =
-            pooled && link instanceof SimulatedNetwork.Channel channel
+            image && link instanceof SimulatedNetwork.Channel channel
                 ? channel.offer(config.peer, peer, request, release)
                 : link.send(config.group, config.peer, peer, request);
 
