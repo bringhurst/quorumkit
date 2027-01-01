@@ -39,7 +39,8 @@ enum class Op : int {
   Prepared,
   PlanSnapshot,
   PublishCapture,
-  RequestCapture
+  RequestCapture,
+  PaceSnapshotTransfers
 };
 
 class Bridge final : public quorumkit::java::Handle {
@@ -158,6 +159,16 @@ class Bridge final : public quorumkit::java::Handle {
       Open(now, input);
     } else if (!endpoint_) {
       throw std::logic_error("Driver closed");
+    } else if (op == Op::PaceSnapshotTransfers) {
+      const peer::ByteRate rate{input.Number(), input.Number()};
+      input.End();
+      try {
+        endpoint_->PaceTransfers(rate);
+        output.Byte(1);
+      } catch (const std::invalid_argument&) {
+        output.Byte(0);
+      }
+      return;
     } else if (op == Op::PlanSnapshot) {
       Plan(now, input);
       return;

@@ -610,6 +610,28 @@ final class Engine<S, C, R> {
     }
   }
 
+  void paceSnapshotTransfers(SnapshotPool.Rate rate) throws InterruptedException {
+    ask(
+        config.timeout,
+        pending -> {
+          if (machine.snapshots().isEmpty()) {
+            throw new IllegalStateException("Configure a snapshot codec");
+          }
+          long now = loop.now();
+          pending.admit(now);
+          try {
+            if (!driver.paceSnapshotTransfers(now, rate)) {
+              pending.admitted = false;
+              throw new IllegalArgumentException("Invalid or repeated snapshot transfer rate");
+            }
+          } catch (IllegalStateException failure) {
+            stop(failure);
+            throw failure;
+          }
+          return () -> Optional.of(true);
+        });
+  }
+
   SnapshotPlan planSnapshot(SnapshotPolicy policy, SnapshotPolicy.Check check)
       throws InterruptedException {
     return ask(

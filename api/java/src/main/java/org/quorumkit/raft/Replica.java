@@ -139,6 +139,19 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return new Leadership<>(engine, engine.awaitLeader(timeout));
   }
 
+  /// Set the outgoing snapshot rate once on this open replica. Each request, including a retry,
+  /// spends its entire packet size before the owner reads the image. All destinations share the
+  /// burst. A new open starts with pacing off.
+  ///
+  /// @param rate bytes per second and a burst large enough for any snapshot packet (68 MiB works)
+  /// @throws IllegalArgumentException if the burst is too small or a rate is already set
+  /// @throws IllegalStateException if closed or the state machine has no snapshot codec
+  /// @throws OutcomeUnknownException if the owner may have set the rate before a timeout
+  /// @throws InterruptedException if interrupted while waiting for the owner
+  public void paceSnapshotTransfers(SnapshotPool.Rate rate) throws InterruptedException {
+    engine.paceSnapshotTransfers(rate);
+  }
+
   /// Ask the owner to check the applied prefix between events. The result starts no writer or
   /// timer. Another event can advance the log before [#saveSnapshot()] takes its own cut.
   ///

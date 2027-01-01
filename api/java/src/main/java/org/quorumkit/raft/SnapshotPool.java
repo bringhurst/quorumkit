@@ -14,10 +14,11 @@ import org.quorumkit.internal.SnapshotSlots;
 /// job keeps its credit after the pool closes. Account for other processes separately.
 @NullMarked
 public final class SnapshotPool implements AutoCloseable {
-  /// Local staging rate. Cancellation gives no refund.
+  /// Rate for a staging pool or one replica's outgoing snapshots. Each has its own credit.
+  /// Cancellation gives no refund.
   ///
   /// @param bytesPerSecond refill rate
-  /// @param burstBytes maximum credit, enough for a whole stage
+  /// @param burstBytes maximum credit, enough for a whole stage or the largest legal packet
   public record Rate(long bytesPerSecond, long burstBytes) {
     /// Check the rate and the native counter in thousandths of a byte.
     public Rate {
