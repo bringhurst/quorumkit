@@ -66,6 +66,13 @@ final class Engine<S, C, R> {
       var request = new Request();
       boolean simulated = config.directory.isEmpty() && config.transport.isPresent();
       if (restart.isEmpty()) {
+        if (config.installs.isPresent()) {
+          if (machine.snapshots().isEmpty()) {
+            throw new IllegalArgumentException("Configure a snapshot codec for receiving images");
+          }
+          config.installs.orElseThrow().attach(driver, loop, /* incoming= */ true);
+        }
+
         request
             .text(config.group)
             .text(config.peer)
@@ -630,7 +637,7 @@ final class Engine<S, C, R> {
           }
           pending.admit(loop.now());
           try {
-            pool.attach(driver, loop);
+            pool.attach(driver, loop, /* incoming= */ false);
             sharedTransfers = true;
           } catch (IllegalArgumentException | RejectedException refused) {
             pending.admitted = false;

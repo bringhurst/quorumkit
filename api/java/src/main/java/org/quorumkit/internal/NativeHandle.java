@@ -109,10 +109,11 @@ public final class NativeHandle implements AutoCloseable {
 
   /// Attach this voter to a shared packet pool.
   ///
-  /// @param slots outgoing snapshot reservations
-  public void shareTransfers(TransferSlots slots) {
+  /// @param slots snapshot reservations for one direction
+  /// @param incoming true for incoming stages, false for outgoing packets
+  public void shareTransfers(TransferSlots slots, boolean incoming) {
     checkOwner();
-    slots.attach(handle);
+    slots.attach(handle, incoming);
   }
 
   /// Take the hold on this turn's snapshot. The transport owns it until completion.

@@ -7,8 +7,9 @@ import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.TransferSlots;
 
 /// Can the south district send its book while the north district waits for the ferry? Share one
-/// outgoing packet allowance across replicas. The first attachment selects the clock. Use live
-/// replicas or one simulation timeline per pool.
+/// packet allowance across replicas. The first attachment selects the direction and clock. Give
+/// incoming stages and outgoing packets separate pools. Use live replicas or one simulation
+/// timeline per pool.
 @NullMarked
 public final class TransferPool implements AutoCloseable {
   private final int jobs;
@@ -44,7 +45,7 @@ public final class TransferPool implements AutoCloseable {
     turnMillis = (int) millis;
   }
 
-  void attach(NativeDriver driver, EventLoop loop) {
+  void attach(NativeDriver driver, EventLoop loop, boolean incoming) {
     if (!lease.tryLock()) {
       throw new RejectedException("Transfer pool busy");
     }
@@ -59,7 +60,7 @@ public final class TransferPool implements AutoCloseable {
                 new TransferSlots(jobs, memory, copies, turnMillis, loop instanceof Timeline));
         domain = Optional.of(clock);
       }
-      driver.shareTransfers(slots.orElseThrow());
+      driver.shareTransfers(slots.orElseThrow(), incoming);
     } finally {
       lease.unlock();
     }

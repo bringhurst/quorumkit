@@ -502,14 +502,54 @@ class SnapshotDelayTest {
   }
 
   @Test
+  void rejectTheSenderPoolBeforeCreatingTheReceiver(@TempDir Path data)
+      throws InterruptedException {
+    var link = new Link(Runnable::run);
+    var group = Raft.group("fees");
+    try (var pool = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500));
+        var a =
+            group
+                .localPeer("a")
+                .directory(data.resolve("a"))
+                .transport(link)
+                .bootstrap("a")
+                .open(link.book())) {
+      a.shareSnapshotTransfers(pool);
+      var path = data.resolve("b");
+      var bad =
+          group
+              .snapshotInstalls(pool)
+              .localPeer("b")
+              .transport(link)
+              .directory(path)
+              .snapshotTimeout(WAIT)
+              .requestTimeout(WAIT)
+              .joinAsLearner();
+      var error =
+          assertThrows(
+              CompletionException.class,
+              () -> {
+                try (var opened = bad.open(link.book())) {
+                  throw new AssertionError(opened.localPeer());
+                }
+              });
+      assertInstanceOf(IllegalArgumentException.class, error.getCause());
+      assertTrue(Files.notExists(path));
+      assertTrue(!link.routes.containsKey("b"));
+    }
+  }
+
+  @Test
   void restartTheLearnerAfterASlowInstall(@TempDir Path data) throws InterruptedException {
     var link = new Link(CompletableFuture.delayedExecutor(350, TimeUnit.MILLISECONDS)::execute);
     var group = Raft.group("fees").transport(link);
     var north = group.localPeer("a").directory(data.resolve("a"));
-    var south = group.localPeer("b").directory(data.resolve("b"));
-    try (var a = north.bootstrap("a").open(link.book())) {
+    try (var incoming = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500));
+        var a = north.bootstrap("a").open(link.book())) {
+      var south = group.snapshotInstalls(incoming).localPeer("b").directory(data.resolve("b"));
       CommitPosition added;
       try (var b = south.joinAsLearner().open(link.book())) {
+        assertThrows(IllegalArgumentException.class, () -> b.shareSnapshotTransfers(incoming));
         added = promote(a, b, link);
         assertEquals(1, link.offers.get());
       }

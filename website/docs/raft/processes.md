@@ -410,7 +410,10 @@ Attach after recovery and before taking requests from the network.
 Call `quorumkit_raft_peer_share_snapshot_installs(peer, pool)` in C
 or `peer.ShareSnapshotInstalls(pool)` in C++. In Python call
 `peer.share_snapshot_installs(pool)`. Rust takes a shared reference
-in `peer.share_snapshot_installs(&pool)?`.
+in `peer.share_snapshot_installs(&pool)?`. In Java configure
+`group.snapshotInstalls(pool)` before `open`. The owner checks the
+pool before creating a directory or binding the listener. Keep the
+pool open through each call to `open`.
 
 Each new installation reserves the checked image size and the configured
 packet copies before making a private copy. The slot covers preparation,

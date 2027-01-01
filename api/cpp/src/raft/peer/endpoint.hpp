@@ -73,7 +73,7 @@ struct ImageWriteError final : std::runtime_error {
 class Endpoint final {
  public:
   Endpoint(ReplicaConfig config, DriverOptions options, const std::string& path, bool create, std::string format,
-           TimeMs now);
+           TimeMs now, std::optional<OfferLane> receiver = {});
   Endpoint(const Endpoint&) = delete;
   Endpoint& operator=(const Endpoint&) = delete;
 

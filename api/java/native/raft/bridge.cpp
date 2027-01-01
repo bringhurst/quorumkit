@@ -1,5 +1,6 @@
 #include <map>
 #include <new>
+#include <utility>
 #include <variant>
 
 #include "capture.hpp"
@@ -60,7 +61,15 @@ class Bridge final : public quorumkit::java::Handle {
 
   void ReleaseCapture() noexcept { capture_.Release(); }
 
-  void Share(const peer::OfferPool& pool) {
+  void Share(const peer::OfferPool& pool, bool incoming) {
+    if (incoming) {
+      // Check the pool before creating a store. The receiver must have
+      // its allowance before the listener can admit the first packet.
+      if (endpoint_ || receiver_) throw std::invalid_argument("Set one receiver pool before open");
+      receiver_.emplace(pool, peer::OfferPool::Direction::kReceive);
+      return;
+    }
+
     if (!endpoint_) throw std::invalid_argument("Open the Raft voter first");
     endpoint_->ShareTransfers(pool);
   }
@@ -482,7 +491,8 @@ class Bridge final : public quorumkit::java::Handle {
     options.heartbeat_ms = input.Number(4);
     input.End();
 
-    endpoint_ = std::make_unique<peer::Endpoint>(std::move(config), options, path, create, std::move(format), now);
+    endpoint_ = std::make_unique<peer::Endpoint>(std::move(config), options, path, create, std::move(format), now,
+                                                 std::exchange(receiver_, std::nullopt));
   }
 
   void WriteView(const ReplicaView& view) {
@@ -507,6 +517,7 @@ class Bridge final : public quorumkit::java::Handle {
   }
 
   std::unique_ptr<peer::Endpoint> endpoint_;
+  std::optional<peer::OfferLane> receiver_;
   SnapshotJob capture_;
   uint64_t offer_id_ = 0;
   detail::OfferCredit offer_;
@@ -535,12 +546,13 @@ extern "C" {
 
 [[gnu::visibility("default")]] void qk_java_raft_transfer_close(OfferPool* pool) noexcept { delete pool; }
 
-[[gnu::visibility("default")]] int32_t qk_java_raft_share_transfers(quorumkit::java::Handle* voter,
-                                                                    const OfferPool* pool) noexcept {
+[[gnu::visibility("default")]] int32_t qk_java_raft_attach_transfer_pool(quorumkit::java::Handle* voter,
+                                                                         const OfferPool* pool,
+                                                                         int32_t incoming) noexcept {
   auto* bridge = dynamic_cast<Bridge*>(voter);
-  if (!bridge || !pool) return QUORUMKIT_RAFT_PEER_INVALID;
+  if (!bridge || !pool || (incoming != 0 && incoming != 1)) return QUORUMKIT_RAFT_PEER_INVALID;
   try {
-    bridge->Share(*pool);
+    bridge->Share(*pool, incoming != 0);
     return QUORUMKIT_RAFT_PEER_OK;
   } catch (const std::invalid_argument&) {
     return QUORUMKIT_RAFT_PEER_INVALID;
