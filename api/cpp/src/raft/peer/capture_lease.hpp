@@ -23,6 +23,7 @@ struct CaptureRequest {
   uint64_t minimum;  // Inclusive. Zero requests the next eligible cut.
   TimeMs deadline;
   std::optional<uint64_t> free_bytes;
+  std::optional<TimeMs> pool_ms{};  // Same instant on the shared rate clock.
 };
 
 class Endpoint;
@@ -39,6 +40,10 @@ class CaptureLease final {
   const SnapshotPlan& Plan() const { return plan_; }
   uint64_t Limit() const { return limit_; }
   TimeMs Deadline() const { return deadline_; }
+
+  // A host can own the input longer than the right to publish it.
+  // Keep this reference with the buffers until the last one is gone.
+  std::shared_ptr<const CapturePool::Permit> KeepCredit() const { return permit_; }
 
  private:
   friend class Endpoint;

@@ -341,6 +341,12 @@ if(TARGET QuorumKit::RaftPeer)
   target_link_libraries(installed_raft_peer_cpp PRIVATE QuorumKit::RaftPeer Threads::Threads)
   add_test(NAME installed_raft_peer_cpp COMMAND installed_raft_peer_cpp)
 
+  add_executable(installed_raft_capture ../c/raft/capture.c)
+  target_compile_features(installed_raft_capture PRIVATE c_std_11)
+  target_link_libraries(installed_raft_capture PRIVATE QuorumKit::RaftPeer)
+  add_test(NAME installed_raft_capture COMMAND installed_raft_capture)
+  list(APPEND installed_tests installed_raft_capture)
+
   add_executable(installed_raft_writes ../c/raft/writes.c)
   target_compile_features(installed_raft_writes PRIVATE c_std_11)
   target_link_libraries(installed_raft_writes PRIVATE QuorumKit::RaftPeer Threads::Threads)

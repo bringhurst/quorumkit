@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../../instance.hpp"
+#include "capture_host.hpp"
 #include "export.hpp"
 #include "link.hpp"
 #include "membership.hpp"
@@ -868,11 +869,7 @@ Result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now
   if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
   if (now < peer->now || peer->endpoint.Format().empty()) return QUORUMKIT_RAFT_PEER_INVALID;
 
-  const auto limit = [](quorumkit_raft_snapshot_threshold value) {
-    return value.enabled ? std::optional{value.value} : std::nullopt;
-  };
-  const raft::SnapshotPolicy limits{limit(policy->max_log_entries), limit(policy->max_log_bytes),
-                                    limit(policy->max_age_ms), policy->min_gap};
+  const auto limits = raft::peer::Policy(*policy);
   raft::SnapshotPlan plan;
   try {
     const auto error =
@@ -897,6 +894,57 @@ Result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now
           changed.oldest_ms.value_or(0),
           log.since_snapshot.bytes.has_value(),
           changed.oldest_ms.has_value()};
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
+Result quorumkit_raft_peer_reserve_capture(quorumkit_raft_peer* peer, const quorumkit_raft_capture_pool* pool,
+                                           uint64_t now, const quorumkit_raft_capture_request* request,
+                                           quorumkit_raft_capture_admission* out) {
+  if (!pool || !request || !out) return QUORUMKIT_RAFT_PEER_INVALID;
+  if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
+  if (now < peer->now) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  try {
+    auto result = peer->endpoint.ReserveCapture(pool->pool, now, raft::peer::Request(*request));
+    return raft::peer::Admission(peer->instance, std::move(result), *out);
+  } catch (const std::bad_alloc&) {
+    // No application state has been frozen and no disk call has started.
+    return QUORUMKIT_RAFT_PEER_BUSY;
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+}
+
+Result quorumkit_raft_peer_publish_capture(quorumkit_raft_peer* peer, uint64_t now,
+                                           quorumkit_raft_capture_ticket* ticket, quorumkit_raft_bytes state,
+                                           quorumkit_raft_log_position* cut) {
+  if (!ticket || !cut || (state.size && !state.data)) return QUORUMKIT_RAFT_PEER_INVALID;
+  if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
+  if (peer->instance != ticket->instance) return QUORUMKIT_RAFT_PEER_STALE;
+  if (!ticket->lease || now < peer->now) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  // Once the owning voter takes the ticket even a refusal spends it.
+  // Check the declared size before creating a view of the input.
+  auto lease = std::move(*ticket->lease);
+  ticket->lease.reset();
+  if (state.size > lease.Limit()) return QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE;
+
+  bool stale = false;
+  const auto result = Run(peer, now, [&] {
+    const auto error = peer->endpoint.PublishCapture(now, std::move(lease), Borrow(state));
+    if (error == std::errc::timed_out || error == std::errc::operation_canceled) {
+      stale = true;
+      return std::error_code{};
+    }
+    return error;
+  });
+  if (result != QUORUMKIT_RAFT_PEER_OK) return result;
+  if (stale) return QUORUMKIT_RAFT_PEER_STALE;
+
+  // Only the complete driver event establishes the actual durable cut.
+  const auto saved = peer->view.snapshot;
+  *cut = {saved.term, saved.index};
   return QUORUMKIT_RAFT_PEER_OK;
 }
 

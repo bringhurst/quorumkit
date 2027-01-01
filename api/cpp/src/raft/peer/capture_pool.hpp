@@ -144,7 +144,7 @@ class CapturePool {
   // other processes on the volume. Charge every open permit in full.
   // Competing admissions never wait on a voter or a storage operation.
   [[nodiscard]] Admission Try(uint64_t owner, uint64_t now, uint64_t deadline, CaptureCost cost,
-                              std::optional<uint64_t> free_bytes) const noexcept;
+                              std::optional<uint64_t> free_bytes, std::optional<uint64_t> pool_ms = {}) const noexcept;
 
  private:
   std::shared_ptr<Ledger> ledger_;
