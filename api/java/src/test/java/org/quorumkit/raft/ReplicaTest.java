@@ -15,8 +15,10 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
@@ -333,6 +335,55 @@ class ReplicaTest {
       assertTrue(failed.stopped());
       assertTrue(failed.log().snapshot().isEmpty());
       assertEquals(first.position(), failed.lastUpdate().orElseThrow());
+    }
+  }
+
+  @Test
+  void stopAboveSnapshot(@TempDir Path data) throws InterruptedException {
+    var group = Raft.group("fees").localPeer("a").directory(data);
+    CommitPosition cut;
+    CommitPosition first;
+    CommitPosition second;
+    try (var a = group.bootstrap("a").open(SUMS)) {
+      var leader = a.awaitLeadership(WAIT);
+      cut = leader.submitWithPosition(7L).position();
+      a.saveSnapshot();
+      first = leader.submitWithPosition(2L).position();
+      second = leader.submitWithPosition(1L).position();
+    }
+
+    // Both commands arrive in one election event. A failed application must leave
+    // the original position of the last callback that returned on this open.
+    for (long refuse : new long[] {2, 1}) {
+      var failed = new CountDownLatch(1);
+      var broken =
+          StateMachine.returningNewState(
+                  0L,
+                  Codec.int64(),
+                  (total, fee) -> {
+                    if (fee == refuse) {
+                      failed.countDown();
+                      throw new IllegalArgumentException("Cannot load fee");
+                    }
+                    return total + fee;
+                  })
+              .snapshotsWith("sum/1", Codec.int64());
+      var a = group.open(broken);
+      try (a) {
+        assertTrue(failed.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+      }
+
+      var view = a.diagnostics();
+      assertTrue(view.stopped() && view.needsDrain());
+      assertTrue(view.log().applied() >= second.index());
+      assertEquals(cut, view.lastRestore().orElseThrow());
+      assertEquals(refuse == 2 ? cut : first, view.lastUpdate().orElseThrow());
+      assertEquals(view.lastUpdate(), a.lastUpdate());
+    }
+
+    try (var back = group.open(SUMS)) {
+      assertEquals(10L, back.readAtLeast(second, WAIT));
+      assertEquals(second, back.lastUpdate().orElseThrow());
     }
   }
 

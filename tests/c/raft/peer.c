@@ -351,6 +351,50 @@ static void FailedSave(void) {
   quorumkit_raft_peer_close(a);
 }
 
+// Stop at activation and at each of the two fees above the cut. The
+// position moves only when the host asks for the next effect.
+static void StopAboveCut(void) {
+  Peer* a;
+  assert(Create("fees", "a", "fees", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t now = Inspect(a).deadline_ms;
+  assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  const uint64_t term = Inspect(a).term;
+  const uint8_t fees[] = {7, 2, 1};
+  Position edits[3];
+  for (int i = 0; i < 3; ++i) {
+    const Bytes bytes = {fees + i, 1};
+    assert(quorumkit_raft_peer_submit(a, now, term, bytes, &edits[i]) == QUORUMKIT_RAFT_PEER_OK);
+    assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == edits[i].index);
+    Drained(a);
+    if (i == 0) assert(quorumkit_raft_peer_snapshot(a, now, bytes) == QUORUMKIT_RAFT_PEER_OK);
+  }
+  quorumkit_raft_peer_close(a);
+
+  for (int stop = 0; stop <= 3; ++stop) {
+    assert(Reopen("fees", "a", "fees", 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+    const Effect image = Take(a, QUORUMKIT_RAFT_PREPARE_IMAGE);
+    assert(image.bytes.size == 1 && image.bytes.data[0] == 7);
+    assert(quorumkit_raft_peer_prepared(a, image.ticket) == QUORUMKIT_RAFT_PEER_OK);
+    assert(Take(a, QUORUMKIT_RAFT_RESTORE).position.index == edits[0].index);
+    if (stop > 0) {
+      Drained(a);
+      assert(quorumkit_raft_peer_tick(a, Inspect(a).deadline_ms) == QUORUMKIT_RAFT_PEER_OK);
+      for (int i = 1; i <= stop && i < 3; ++i) {
+        const Effect fee = Take(a, QUORUMKIT_RAFT_APPLY);
+        assert(fee.position.index == edits[i].index && fee.position.term == term);
+        assert(fee.bytes.size == 1 && fee.bytes.data[0] == fees[i]);
+      }
+      if (stop == 3) Drained(a);
+    }
+
+    Progress(a, "fees", stop ? edits[stop - 1] : (Position){0});
+    const quorumkit_raft_diagnostics view = Diagnostics(a);
+    assert(view.last_restore.index == (stop ? edits[0].index : 0));
+    assert(view.needs_drain == (stop < 3));
+    quorumkit_raft_peer_close(a);
+  }
+}
+
 // The next election commits two commands from the previous term together.
 // Stop in the second callback. Only the first update has finished.
 static void FailedReplay(void) {
@@ -941,6 +985,7 @@ int main(void) {
   One();
   FailedSave();
   FailedReplay();
+  StopAboveCut();
   StopDuringRestore();
   Three();
   Resize();

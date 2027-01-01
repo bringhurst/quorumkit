@@ -589,6 +589,58 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
   Refuses<Peer::NotLeader>([&] { (void)a.RemoveVoter("a", pair, now + 2000); });
 }
 
+// Replay both fees in one event. Keep the original position of each
+// successful callback even when an election has advanced the term.
+void StopAboveCut(const std::filesystem::path& path) {
+  struct BrokenBook {};
+  int total = 0;
+  int refuse = 0;
+  auto charge = [&](AppliedData entry) {
+    assert(entry.data.size() == 1);
+    const int fee = entry.data.front();
+    if (fee == refuse) throw BrokenBook{};
+    total += fee;
+  };
+  Peer::Options book{"fees", "a", path, charge, Sign(charge), "fees/1"};
+
+  LogPosition cut, first, second;
+  {
+    auto a = Peer::Create(book, {"a"}, 0);
+    const auto now = a.GetStatus().deadline_ms;
+    a.Tick(now);
+    const auto term = a.GetStatus().term;
+    cut = a.Propose(term, "\x07", now);
+    a.Snapshot("\x07", now);
+    first = a.Propose(term, "\x02", now);
+    second = a.Propose(term, "\x01", now);
+    assert(total == 10);
+  }
+
+  total = 0;
+  refuse = 7;
+  Refuses<BrokenBook>([&] { Peer::Reopen(book, 0); });
+  assert(total == 0);
+  for (const int fee : {2, 1}) {
+    total = 0;
+    refuse = fee;
+    auto a = Peer::Reopen(book, 0);
+    assert(total == 7);
+    Refuses<BrokenBook>([&] { a.Tick(a.GetStatus().deadline_ms); });
+
+    const auto stopped = a.GetDiagnostics();
+    const auto expected = fee == 2 ? cut : first;
+    assert(stopped.stopped && stopped.needs_drain && stopped.last_restore.value().index == cut.index);
+    assert(stopped.last_update.value().term == expected.term && stopped.last_update->index == expected.index);
+    assert(stopped.log.value().applied >= second.index && total == (fee == 2 ? 7 : 9));
+  }
+
+  total = 0;
+  refuse = 0;
+  auto recovered = Peer::Reopen(book, 0);
+  recovered.Tick(recovered.GetStatus().deadline_ms);
+  assert(total == 10 && recovered.GetDiagnostics().last_update.value().index == second.index);
+}
+
 void FailedSave(const std::filesystem::path& path) {
   auto update = [](AppliedData) {};
   auto a = Peer::Create({"registry", "a", path, update, Sign(update), "sign/1"}, {"a"}, 0);
@@ -664,6 +716,7 @@ int main() {
   Retire(root / "resize");
   RemoveLeader(root / "remove", false);
   RemoveLeader(root / "lost", true);
+  StopAboveCut(root / "fees");
   FailedSave(root / "fault");
   Reentry(root / "reentry");
   std::filesystem::remove_all(root);
