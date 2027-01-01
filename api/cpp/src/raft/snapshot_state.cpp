@@ -260,6 +260,19 @@ bool ReplicaState::ReplayingSnapshot(uint64_t applied) const {
   });
 }
 
+bool ReplicaState::NoteSnapshotOffer(std::string_view peer, uint64_t id) {
+  const auto remote = progress_.find(peer);
+  if (remote == progress_.end()) return false;
+  auto& progress = remote->second;
+  if (!progress.snapshot || progress.snapshot->id != id) return false;
+
+  // A new leader or a newly added peer starts a fresh row. Sending the
+  // same image to a different learner is its first attempt on that row.
+  const bool retry = progress.encoded_base == progress.snapshot->last;
+  progress.encoded_base = progress.snapshot->last;
+  return retry;
+}
+
 bool ReplicaState::HasPendingSnapshot(std::string_view peer, uint64_t id) const {
   const auto remote = progress_.find(peer);
   return remote != progress_.end() && remote->second.snapshot && remote->second.snapshot->id == id;

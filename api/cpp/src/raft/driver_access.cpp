@@ -35,6 +35,10 @@ void DriverAccess::SnapshotCredit(Driver& driver, std::function<bool(std::string
   driver.snapshot_credit_ = std::move(check);
 }
 
+bool DriverAccess::NoteSnapshotOffer(Driver& driver, const RequestToken& token) {
+  return driver.replica_->NoteSnapshotOffer(token.peer, token.id);
+}
+
 bool DriverAccess::QueuedSnapshot(const Driver& driver) {
   return std::ranges::any_of(
       driver.outgoing_, [](const OutboundRequest& request) { return request.token.kind == RequestKind::kSnapshot; });

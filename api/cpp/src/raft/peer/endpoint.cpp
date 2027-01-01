@@ -40,6 +40,7 @@ void Endpoint::Restart(TimeMs now) {
   transfer_wait_.reset();
   saves_ = {};
   installs_ = {};
+  offers_ = {};
   // A worker can still own the previous permit. It cannot publish
   // through the new session, even at exactly the same applied index.
   capture_owner_ = 0;
@@ -134,6 +135,7 @@ void Endpoint::PaceTransfers(ByteRate rate) {
   detail::DriverAccess::SnapshotCredit(owner, [this](std::string_view peer, TimeMs now) {
     const auto bytes = InstallBytes(config_, peer, store_->ImageBytes().value());
     transfer_wait_ = transfers_->Spend(now, bytes);
+    if (transfer_wait_) offers_.Paced();
     return !transfer_wait_;
   });
   transfers_ = bucket;
@@ -219,7 +221,12 @@ std::vector<Call> Endpoint::TakeRequests() {
     }
 
     outgoing.push_back({++sequence_, request.token.peer, Encode(request, *store_), request.token.kind});
-    calls_.emplace(sequence_, std::move(request.token));
+    const auto& token = calls_.emplace(sequence_, std::move(request.token)).first->second;
+    if (token.kind == RequestKind::kSnapshot) {
+      const auto cut = std::get<protocol::SnapshotRequest>(request.request).snapshot.position;
+      const bool retry = detail::DriverAccess::NoteSnapshotOffer(driver(), token);
+      offers_.Encoded(cut, outgoing.back().packet.size(), retry);
+    }
   }
 
   return outgoing;
@@ -255,6 +262,9 @@ std::error_code Endpoint::Complete(TimeMs now, std::string_view sender, uint64_t
     }
   }
 
+  // The host returned a matching ticket exactly once. Record the
+  // transport outcome before Raft checks the term and learner deadline.
+  if (token.kind == RequestKind::kSnapshot) offers_.Completed(response.has_value());
   return driver().Complete(now, token, response ? &*response : nullptr);
 }
 
