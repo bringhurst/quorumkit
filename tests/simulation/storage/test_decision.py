@@ -24,8 +24,18 @@ class Acceptor:
 
 
 @dataclass(frozen=True)
+class Image:
+    transaction: str
+    groups: str
+    group: str
+    vote: str
+    result: str
+    space: str
+
+
+@dataclass(frozen=True)
 class Recovery:
-    east: tuple[str, str] | None
+    east: Image | None
     decision: str
 
 
@@ -34,8 +44,11 @@ def observe(lines: list[str]) -> Recovery:
     votes = {"7": west, "8": "yes"}
     expected = "commit" if west == "yes" else "abort"
     slots = votes if kind == "each" else {"0": expected}
-    prepared = {}
+    prepared: dict[str, str] = {}
+    replies: dict[str, str] = {}
     learned: dict[str, str] = {}
+    reopened: dict[str, Image] = {}
+    retried = False
     disks: dict[tuple[str, str], Acceptor] = defaultdict(Acceptor)
     inbox: dict[tuple[str, ...], set[str]] = defaultdict(set)
     pending: tuple[str, ...] | None = None
@@ -51,9 +64,13 @@ def observe(lines: list[str]) -> Recovery:
                 prepared[group] = value
             case ["send", "vote", group, value]:
                 check(prepared.get(group), value)
+                if ballot == "2":
+                    check(kind, "one")
+                    check(reopened[group].vote, value)
+                replies[group] = value
             case ["save", "decision", value]:
                 check(kind, "two")
-                check(prepared, votes)
+                check(replies, votes)
                 check(value, expected)
                 decision = value
             case ["save", "promise", slot, peer]:
@@ -72,8 +89,8 @@ def observe(lines: list[str]) -> Recovery:
                     check(inbox["promise", slot, "empty"], {"3"})
                 elif kind == "each":
                     check(prepared.get(slot), value)
-                else:
-                    check(prepared, votes)
+                if kind == "one":
+                    check(replies, votes)
                 pending = slot, peer, number, value
             case ["save", "accepted", slot, peer, number, value]:
                 check((slot, peer, number, value), pending)
@@ -102,20 +119,37 @@ def observe(lines: list[str]) -> Recovery:
             case ["crash"]:
                 check(learned, {"7": expected})
                 inbox.clear()
+                replies.clear()
                 pending = None
                 ballot = "2"
-            case ["east", vote, state]:
-                check(ballot, "2")
-                east = prepared["8"], learned.get("8", "waiting")
-                check((vote, state), east)
+            case ["open", ident, groups, group, vote, result, space]:
+                # Rebuild the expected image from this group's saves alone.
+                check(ident, "41")
+                check(groups, "7,8")
+                check(prepared.get(group), vote)
+                check(learned.get(group, "waiting"), result)
+                held = vote == "yes" and group not in learned
+                check(space, "held" if held else "settled")
+                image = Image(ident, groups, group, vote, result, space)
+                if "8" in learned:
+                    check(group, "8")
+                    check(retried, False)
+                    retried = True
+                else:
+                    check(ballot, "2")
+                    check(group in reopened, False)
+                    reopened[group] = image
             case ["restart", host]:
                 check(host, "coordinator" if kind == "two" else "leader")
+                check(set(reopened), {"7", "8"})
+                east = reopened["8"]
             case ["send", "prepare" | "prepare2" | "query", *_]:
                 continue
             case _:
                 raise ValueError(line)
 
     compare_event(lines[0], learned, {"7": expected, "8": expected})
+    compare_event(lines[0], retried, True)
     compare_event(lines[0], east is not None, schedule == "crash")
     return Recovery(east, learned["8"])
 
@@ -134,6 +168,15 @@ def test_recovery() -> None:
     replay = subprocess.check_output(command, cwd=ROOT, text=True)
     compare(log.splitlines(), replay.splitlines())
 
+    # Saves, messages and milliseconds from east's yes through its result.
+    costs = {
+        "live": {"two": (5, 6, 10), "one": (6, 10, 16), "each": (8, 12, 22)},
+        "crash": {
+            "two": (5, 6, 60),
+            "one": (10, 22, 86),
+            "each": (16, 28, 104),
+        },
+    }
     cuts: dict[str, dict[str, Recovery]] = defaultdict(dict)
     runs = ("\n" + log).split("\nstart ")[1:]
     titles = itertools.product(
@@ -146,14 +189,37 @@ def test_recovery() -> None:
         if result.east is not None:
             cuts[kind][vote] = result
 
+        saves = sum(row.startswith("save ") for row in lines)
+        messages = sum(row.startswith("send ") for row in lines)
+        # Both prepares and their saves have finished when east starts waiting.
+        wait = 2 * (saves - 2) + messages - 2 + (50 if cut == "crash" else 0)
+        assert (saves, messages, wait) == costs[cut][kind]
+
         for index, row in enumerate(lines):
-            if row.startswith("save accepted "):
-                with pytest.raises(ValueError, match="send accepted"):
+            if row.startswith("save "):
+                with pytest.raises(ValueError, match=lines[0]):
                     observe(lines[:index] + lines[index + 1 :])
+            if row.endswith("waiting held"):
+                for field, wrong in [
+                    (1, "42"),
+                    (2, "8,7"),
+                    (5, "abort"),
+                    (6, "settled"),
+                ]:
+                    changed = lines.copy()
+                    fields = row.split()
+                    fields[field] = wrong
+                    changed[index] = " ".join(fields)
+                    with pytest.raises(ValueError, match="open"):
+                        observe(changed)
 
     # East sees the same local state under two different outcomes.
     # Recovery needs another participant's durable evidence.
+    assert set(cuts) == {"two", "one", "each"}
     for pair in cuts.values():
+        assert pair["yes"].east == Image(
+            "41", "7,8", "8", "yes", "waiting", "held"
+        )
         assert pair["yes"].east == pair["no"].east
         assert pair["yes"].decision == "commit"
         assert pair["no"].decision == "abort"
