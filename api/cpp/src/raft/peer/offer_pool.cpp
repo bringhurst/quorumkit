@@ -21,11 +21,101 @@ struct Release {
   ~Release() { selecting.clear(std::memory_order_release); }
 };
 
+// The selector adds one job at a time. Any thread can return a slot.
+// Use sequentially consistent counters so a reporter can check the same
+// interval across all fields without ever acquiring the selector.
+struct Counters {
+  std::atomic<size_t> jobs{};
+  std::atomic<uint64_t> bytes{};
+  std::atomic<size_t> peak_jobs{};
+  std::atomic<uint64_t> peak_bytes{};
+  std::atomic<size_t> waiting{};
+
+  std::atomic<size_t> writers{};
+  std::atomic<uint64_t> revision{};
+  std::atomic<bool> exhausted{};
+
+  struct Change {
+    explicit Change(Counters& counts) : counts(counts) { ++counts.writers; }
+    Change(const Change&) = delete;
+    Change& operator=(const Change&) = delete;
+
+    ~Change() {
+      // A reader can pause for any length of time. After a wrap, stop
+      // reporting samples. Admission still uses the current counts.
+      if (counts.revision.fetch_add(1) == UINT64_MAX) counts.exhausted = true;
+      --counts.writers;
+    }
+    Counters& counts;
+  };
+
+  std::optional<OfferUsage> Read() const {
+    const auto before = revision.load();
+    const OfferUsage sample{jobs, bytes, peak_jobs, peak_bytes, waiting};
+
+    // A writer that touched a field has either advanced the revision
+    // or is still counted here. Read the writer count first.
+    if (writers.load() || revision.load() != before || exhausted.load()) return std::nullopt;
+    return sample;
+  }
+};
+
 }  // namespace
+
+struct OfferPool::Permit {
+  Permit(std::shared_ptr<Counters> counters, uint64_t cost) : counts(std::move(counters)), cost(cost) {
+    const auto jobs = ++counts->jobs;
+    const auto bytes = counts->bytes.fetch_add(cost) + cost;
+
+    // Only the selector raises either peak. They can occur on different jobs.
+    counts->peak_jobs = std::max(jobs, counts->peak_jobs.load());
+    counts->peak_bytes = std::max(bytes, counts->peak_bytes.load());
+  }
+
+  Permit(const Permit&) = delete;
+  Permit& operator=(const Permit&) = delete;
+
+  ~Permit() {
+    const Counters::Change change{*counts};
+    counts->bytes -= cost;
+    --counts->jobs;
+  }
+
+  std::shared_ptr<Counters> counts;
+  uint64_t cost;
+};
+
+struct OfferPool::Voter {
+  explicit Voter(std::shared_ptr<Counters> counts) : counts(std::move(counts)) {}
+  Voter(const Voter&) = delete;
+  Voter& operator=(const Voter&) = delete;
+
+  ~Voter() {
+    if (queued) {
+      const Counters::Change change{*counts};
+      Leave();
+    }
+  }
+
+  // Only the selector changes a live voter's place. Its reference
+  // keeps the final release from running until the change is complete.
+  void Join() {
+    queued = true;
+    ++counts->waiting;
+  }
+
+  void Leave() {
+    queued = false;
+    --counts->waiting;
+  }
+
+  std::shared_ptr<Counters> counts;
+  bool queued = false;
+};
 
 struct OfferPool::Ledger {
   struct Wait {
-    std::weak_ptr<const Voter> owner;
+    std::weak_ptr<Voter> owner;
     uint64_t checked;
   };
 
@@ -36,26 +126,11 @@ struct OfferPool::Ledger {
         limits.bytes < Cost(kImage, kImage + kInstallHeader)) {
       throw std::invalid_argument("Invalid Raft snapshot transfer pool limits");
     }
-    active.reserve(limits.jobs);
     waiting.reserve(kMaxWaiting);
   }
 
   uint64_t Cost(size_t image, size_t packet) const {
     return image + static_cast<uint64_t>(packet) * limits.packet_copies;
-  }
-
-  OfferUsage Count() const {
-    OfferUsage usage{.peak_jobs = peak_jobs, .peak_bytes = peak_bytes};
-    for (const auto& slot : active) {
-      // Only the selector can add a job. If the last buffer disappears
-      // during this pass we may count it once more, which is safe.
-      if (auto permit = slot.lock()) {
-        ++usage.jobs;
-        usage.bytes += permit->bytes;
-      }
-    }
-    usage.waiting = std::ranges::count_if(waiting, [](const Wait& w) { return !w.owner.expired(); });
-    return usage;
   }
 
   bool Turn(const Owner& owner, uint64_t now, bool room) {
@@ -68,11 +143,16 @@ struct OfferPool::Ledger {
       if (!voter) return true;
       if (!available || voter == owner) return false;
       const auto since = std::max(*available, wait.checked);
-      return now >= since && now - since >= limits.turn_ms;
+      if (now < since || now - since < limits.turn_ms) return false;
+      voter->Leave();
+      return true;
     });
 
     if (room && (waiting.empty() || waiting.front().owner.lock() == owner)) {
-      if (!waiting.empty()) waiting.erase(waiting.begin());
+      if (!waiting.empty()) {
+        owner->Leave();
+        waiting.erase(waiting.begin());
+      }
       available.reset();
       return true;
     }
@@ -83,18 +163,19 @@ struct OfferPool::Ledger {
         return false;
       }
     }
-    if (waiting.size() < kMaxWaiting) waiting.push_back({owner, now});
+    if (waiting.size() < kMaxWaiting) {
+      waiting.push_back({owner, now});
+      owner->Join();
+    }
     return false;
   }
 
   OfferLimits limits;
   Clock clock;
   std::chrono::steady_clock::time_point origin = std::chrono::steady_clock::now();
-  std::vector<std::weak_ptr<const OfferPermit>> active;
+  std::shared_ptr<Counters> counts = std::make_shared<Counters>();
   std::vector<Wait> waiting;
   std::optional<uint64_t> available;
-  size_t peak_jobs = 0;
-  uint64_t peak_bytes = 0;
   std::atomic_flag selecting{};
   std::atomic<int> direction{-1};
 };
@@ -102,7 +183,8 @@ struct OfferPool::Ledger {
 OfferPool::OfferPool(OfferLimits limits, Clock clock) : ledger_(std::make_shared<Ledger>(limits, clock)) {}
 
 OfferPool::Owner OfferPool::Attach(Direction direction) const {
-  auto owner = std::make_shared<const Voter>();
+  auto owner = std::make_shared<Voter>(ledger_->counts);
+
   // Concurrent first attachments may agree on one direction. A pool
   // keeps this choice even after its last voter closes.
   const auto side = static_cast<int>(direction);
@@ -114,10 +196,17 @@ OfferPool::Owner OfferPool::Attach(Direction direction) const {
 }
 
 OfferPool::Credit OfferPool::Try(const Owner& owner, size_t image, size_t packet, uint64_t owner_ms) const {
-  if (!owner || !image || image > kImage || packet < image || packet - image > kInstallHeader) return {};
+  if (!owner || owner->counts != ledger_->counts || !image || image > kImage || packet < image ||
+      packet - image > kInstallHeader) {
+    return {};
+  }
+
   auto& ledger = *ledger_;
   if (ledger.selecting.test_and_set(std::memory_order_acquire)) return {};
   const Release release{ledger.selecting};
+
+  // Remove the wait and debit the slot in the same observable turn.
+  const Counters::Change change{*ledger.counts};
 
   auto now = owner_ms;
   if (ledger.clock == Clock::kMonotonic) {
@@ -125,26 +214,16 @@ OfferPool::Credit OfferPool::Try(const Owner& owner, size_t image, size_t packet
     now = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
   }
 
-  const auto usage = ledger.Count();
+  // The selector excludes other admissions. Concurrent releases can
+  // only increase the available space between this check and the debit.
   const auto cost = ledger.Cost(image, packet);
-
-  // Only admission fills a slot. It also resets the turn clock. A
-  // later request too large for the free bytes must not reset it again.
-  const bool room = usage.jobs < ledger.limits.jobs && cost <= ledger.limits.bytes - usage.bytes;
+  const bool room =
+      ledger.counts->jobs.load() < ledger.limits.jobs && cost <= ledger.limits.bytes - ledger.counts->bytes.load();
   if (!ledger.Turn(owner, now, room)) return {};
 
-  auto permit = std::make_shared<const OfferPermit>(OfferPermit{cost});
-  std::erase_if(ledger.active, [](const auto& slot) { return slot.expired(); });
-  ledger.active.emplace_back(permit);
-  ledger.peak_bytes = std::max(ledger.peak_bytes, usage.bytes + cost);
-  ledger.peak_jobs = std::max(ledger.peak_jobs, usage.jobs + 1);
-  return permit;
+  return std::make_shared<const Permit>(ledger.counts, cost);
 }
 
-std::optional<OfferUsage> OfferPool::Usage() const noexcept {
-  if (ledger_->selecting.test_and_set(std::memory_order_acquire)) return std::nullopt;
-  const Release release{ledger_->selecting};
-  return ledger_->Count();
-}
+std::optional<OfferUsage> OfferPool::Usage() const noexcept { return ledger_->counts->Read(); }
 
 }  // namespace quorumkit::raft::peer

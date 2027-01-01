@@ -24,17 +24,15 @@ struct OfferUsage {
   size_t waiting = 0;
 };
 
-struct OfferPermit {
-  uint64_t bytes;
-};
-
 class OfferPool {
+  struct Voter;
+  struct Permit;
+
  public:
   // Use a fresh owner for every open. Closing the voter gives up its
   // place in line. An old packet can still hold its own reservation.
-  struct Voter {};
-  using Owner = std::shared_ptr<const Voter>;
-  using Credit = std::shared_ptr<const OfferPermit>;
+  using Owner = std::shared_ptr<Voter>;
+  using Credit = std::shared_ptr<const Permit>;
 
   // Use shared ticks only for voters on one virtual timeline. Live
   // owners can have different origins for their own election timers.
@@ -48,6 +46,8 @@ class OfferPool {
 
   // Neither another admission nor an unfinished transfer can block this call.
   Credit Try(const Owner& owner, size_t image, size_t packet, uint64_t owner_ms) const;
+  // No selector or slot ownership. A sample that races a change can
+  // return empty. Leave the next sample to the caller.
   std::optional<OfferUsage> Usage() const noexcept;
 
  private:

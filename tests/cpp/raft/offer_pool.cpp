@@ -17,7 +17,7 @@ namespace {
 constexpr uint64_t kPacketBytes = kImage + kInstallHeader;
 constexpr uint64_t kFull = kImage + 2 * kPacketBytes;
 
-OfferPool::Owner Open() { return std::make_shared<const OfferPool::Voter>(); }
+OfferPool::Owner Open(const OfferPool& pool) { return pool.Attach(OfferPool::Direction::kSend); }
 
 void CheckLimits() {
   const auto invalid = [](OfferLimits limits) {
@@ -34,14 +34,16 @@ void CheckLimits() {
   invalid({1, kFull, 2, 0});
 
   const OfferPool pool({4096, UINT64_MAX, UINT32_MAX, 100});
-  const auto a = Open();
+  const auto a = Open(pool);
+  const OfferPool other({1, kFull, 2, 100});
+  assert(!pool.Try(Open(other), kImage, kPacketBytes, 0));
   assert(!pool.Try(a, kImage + 1, kPacketBytes, 0));
   assert(!pool.Try(a, kImage, SIZE_MAX, 0));
   assert(!pool.Try(a, kImage, kImage - 1, 0));
   assert(!pool.Try(a, 0, 1, 0));
   assert(!pool.Try({}, kImage, kPacketBytes, 0));
   const auto held = pool.Try(a, kImage, kPacketBytes, 0);
-  assert(held && held->bytes == kImage + UINT32_MAX * kPacketBytes);
+  assert(held && pool.Usage()->bytes == kImage + UINT32_MAX * kPacketBytes);
 }
 
 void LastCopy() {
@@ -49,8 +51,8 @@ void LastCopy() {
   // bytes with a 25-byte header. One extra route byte no longer fits.
   const OfferPool pool({3, kFull + 350, 2, 100});
   const auto other = pool;
-  const auto b = Open();
-  auto a = Open();
+  const auto b = Open(other);
+  auto a = Open(pool);
   auto packet = pool.Try(a, kImage, kPacketBytes, 10);
   assert(packet);
   auto ticket = packet;
@@ -73,7 +75,7 @@ void LastCopy() {
 void Rotate(size_t groups) {
   const OfferPool pool({1, kFull, 2, 50}, OfferPool::Clock::kSharedTicks);
   std::vector<OfferPool::Owner> voters;
-  for (size_t i = 0; i < groups; ++i) voters.push_back(Open());
+  for (size_t i = 0; i < groups; ++i) voters.push_back(Open(pool));
   auto first = pool.Try(voters.front(), 1000, 1050, 1);
   assert(first);
   for (size_t i = 1; i < groups; ++i) {
@@ -95,9 +97,9 @@ void Rotate(size_t groups) {
 
 void StoppedOrQuiet() {
   const OfferPool pool({1, kFull, 2, 50}, OfferPool::Clock::kSharedTicks);
-  const auto a = Open();
-  auto b = Open();
-  const auto c = Open();
+  const auto a = Open(pool);
+  auto b = Open(pool);
+  const auto c = Open(pool);
   auto first = pool.Try(a, 100, 125, 0);
   assert(first);
   assert(!pool.Try(b, 100, 125, 1));
@@ -143,6 +145,32 @@ void FirstAttachment() {
   assert(attach(Side::kSend) == sending && attach(Side::kReceive) == receiving);
 }
 
+// A reporter can never take the only slot. It must see the whole
+// reservation or an idle pool. A concurrent change can hide one sample.
+void Observe() {
+  const OfferPool pool({1, kFull, 2, 100});
+  const auto voter = Open(pool);
+  std::barrier start(2);
+  std::thread sample([&] {
+    start.arrive_and_wait();
+    for (unsigned i = 0; i < 100000; ++i) {
+      if (const auto usage = pool.Usage()) {
+        assert(usage->jobs <= 1 && usage->bytes == usage->jobs * kFull);
+        assert(usage->peak_jobs >= usage->jobs && usage->peak_bytes == usage->peak_jobs * kFull);
+        assert(!usage->waiting);
+      }
+    }
+  });
+
+  start.arrive_and_wait();
+  for (unsigned tick = 0; tick < 10000; ++tick) {
+    assert(pool.Try(voter, kImage, kPacketBytes, tick));
+  }
+  sample.join();
+  const auto idle = pool.Usage().value();
+  assert(!idle.jobs && !idle.bytes && idle.peak_jobs == 1 && idle.peak_bytes == kFull);
+}
+
 void Race() {
   // All winners keep their slots until every thread has tried. The
   // byte limit permits three packets on four workers.
@@ -154,7 +182,7 @@ void Race() {
   for (int i = 0; i < count; ++i) {
     voters.emplace_back([&] {
       for (uint64_t tick = 0; tick < 50; ++tick) {
-        const auto owner = Open();
+        const auto owner = Open(pool);
         together.arrive_and_wait();
         const auto permit = pool.Try(owner, kImage, kPacketBytes, tick);
         if (permit) ++active;
@@ -182,5 +210,6 @@ int main() {
   Rotate(100);
   StoppedOrQuiet();
   FirstAttachment();
+  Observe();
   Race();
 }
