@@ -145,6 +145,17 @@ class ReplicaTest {
         leader.submit(1L, WAIT);
       }
       assertEquals(4, replica.status().snapshotIndex());
+      var saves = replica.takeSnapshotSaves();
+      assertEquals(4, saves.records().size());
+      assertEquals(0, saves.dropped());
+      var lastSave = saves.records().getLast();
+      assertEquals(SnapshotSave.Result.COMPLETE, lastSave.result());
+      assertEquals(4, lastSave.cut().orElseThrow().index());
+      assertEquals(limit, lastSave.stateBytes());
+      assertTrue(lastSave.imageBytes() > lastSave.stateBytes());
+      assertTrue(lastSave.elapsed().compareTo(lastSave.encode().plus(lastSave.publish())) >= 0);
+      assertEquals(lastSave, replica.latestSnapshotSave().orElseThrow());
+      assertTrue(replica.takeSnapshotSaves().records().isEmpty());
       last = leader.submitWithPosition(1L, WAIT).position();
       assertEquals(6, last.index());
     }
@@ -187,6 +198,10 @@ class ReplicaTest {
         bytes.set(size);
         var failure = assertThrows(RejectedException.class, replica::saveSnapshot);
         assertEquals("Snapshot state: " + size + " bytes, limit 67108864", failure.getMessage());
+        var refused = replica.latestSnapshotSave().orElseThrow();
+        assertEquals(SnapshotSave.Result.TOO_LARGE, refused.result());
+        assertEquals(size, refused.stateBytes());
+        assertTrue(refused.cut().isEmpty());
         assertEquals(cut.index(), replica.status().snapshotIndex());
         assertEquals(next, replica.lastUpdate().orElseThrow());
         assertEquals(9L, replica.readLocal());
@@ -335,7 +350,45 @@ class ReplicaTest {
       assertTrue(failed.stopped());
       assertTrue(failed.log().snapshot().isEmpty());
       assertEquals(first.position(), failed.lastUpdate().orElseThrow());
+      var save = replica.latestSnapshotSave().orElseThrow();
+      assertEquals(SnapshotSave.Result.UNCHANGED, save.result());
+      assertEquals(first.position().index(), save.cut().orElseThrow().index());
+      assertEquals(save, replica.takeSnapshotSaves().records().getFirst());
+      assertEquals(save, replica.latestSnapshotSave().orElseThrow());
     }
+  }
+
+  @Test
+  void stalledSnapshotReader() throws Exception {
+    var a = Raft.inMemory("fees").open(SUMS);
+    try (a) {
+      assertTrue(a.latestSnapshotSave().isEmpty());
+      a.submit(7L);
+      a.saveSnapshot();
+      for (int i = 0; i < 18; ++i) {
+        assertThrows(RejectedException.class, a::saveSnapshot);
+      }
+      a.submit(2L);
+      a.saveSnapshot();
+      assertEquals(9L, a.readWithQuorum());
+    }
+
+    // Two readers take the final batch after close. Only one owns the 16
+    // records and the drop count. Both can still read the last save.
+    try (var readers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = readers.submit(a::takeSnapshotSaves);
+      var second = readers.submit(a::takeSnapshotSaves);
+      var batch = first.get().records().isEmpty() ? second.get() : first.get();
+      assertEquals(16, first.get().records().size() + second.get().records().size());
+      assertEquals(4, first.get().dropped() + second.get().dropped());
+      assertEquals(16, batch.records().size());
+      assertEquals(4, batch.dropped());
+      assertEquals(2, batch.records().getFirst().cut().orElseThrow().index());
+      assertEquals(SnapshotSave.Result.REFUSED, batch.records().getLast().result());
+      assertThrows(UnsupportedOperationException.class, batch.records()::clear);
+    }
+    assertEquals(3, a.latestSnapshotSave().orElseThrow().cut().orElseThrow().index());
+    assertTrue(a.takeSnapshotSaves().records().isEmpty());
   }
 
   @Test

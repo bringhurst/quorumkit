@@ -72,7 +72,26 @@ class Bridge final : public quorumkit::java::Handle {
     return 2;
   }
 
+  // Only the snapshot call carries this prefix. Keep it with the error
+  // when a failed publication leaves the driver unable to return a view.
+  void WriteSave(bool stopped) {
+    const auto batch = endpoint_->Saves().Take();
+    if (batch.count != 1 || batch.dropped) throw std::logic_error("Missing Raft snapshot outcome");
+
+    const auto& save = batch.records.front();
+    output.Byte(stopped);
+    output.Byte(static_cast<uint8_t>(save.result));
+    output.Position(save.cut);
+    output.Long(save.owner_ms);
+    output.Long(save.state_bytes);
+    output.Long(save.image_bytes);
+    output.Long(save.elapsed_ns);
+    output.Long(save.encode_ns);
+    output.Long(save.publish_ns);
+  }
+
   void Run(Op op, TimeMs now, Reader input) {
+    output = {};
     uint64_t index = 0;
     std::string reply;
     std::error_code error;
@@ -88,6 +107,14 @@ class Bridge final : public quorumkit::java::Handle {
     } else if (op == Op::Restart) {
       reads_.clear();
       endpoint_->Restart(now);
+    } else if (op == Op::Snapshot) {
+      try {
+        error = endpoint_->SaveSnapshot(now, input.data);
+      } catch (const std::exception& failure) {
+        WriteSave(true);
+        output.Bytes(failure.what());
+        return;
+      }
     } else {
       try {
         error = Event(op, now, input, index, reply);
@@ -102,7 +129,6 @@ class Bridge final : public quorumkit::java::Handle {
       }
     }
 
-    output = {};
     if (const auto* image = endpoint_->Pending()) {
       // No status or reply crosses the bridge until the decoder returns.
       output.Byte(4);
@@ -114,7 +140,15 @@ class Bridge final : public quorumkit::java::Handle {
     }
 
     ReplicaView view;
-    CheckDriver(endpoint_->driver().GetView(view));
+    const auto status = endpoint_->driver().GetView(view);
+    if (op == Op::Snapshot) {
+      WriteSave(static_cast<bool>(status));
+      if (status) {
+        output.Bytes(status.message());
+        return;
+      }
+    }
+    CheckDriver(status);
 
     output.Byte(Code(op, error, view));
     output.Bytes(error ? error.message() : "");
@@ -202,8 +236,6 @@ class Bridge final : public quorumkit::java::Handle {
         const auto id = input.Number();
         return endpoint_->Complete(now, sender, id, input.data);
       }
-      case Op::Snapshot:
-        return endpoint_->SaveSnapshot(now, input.data);
       case Op::Voters: {
         MembershipView expected;
         expected.group = input.Name();
