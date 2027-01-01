@@ -287,6 +287,37 @@ It must see `SteveShirleyGus`. The [disk reader][records] checks the
 snapshot bytes, the first log index and both entries in the new file:
 Gus and the opening entry from the next election.
 
+## When can A send another image?
+
+A sends a 64 MiB snapshot to B and loses the reply. How soon can the
+ferry get its turn? Give A a burst of 68 MiB. Refill it at 8 MiB per
+second. A first offer can spend almost the entire burst. The second
+needs about 7.5 seconds to earn the missing 60 MiB.
+
+Set the rate once after opening a voter with a snapshot reader. These
+are the calls the [five writers][grow] use. Each open starts with pacing
+off. An invalid rate or a second setting leaves the first one alone.
+
+| Host | Set the outbound rate |
+| --- | --- |
+| C | `quorumkit_raft_peer_pace_snapshot_transfers(peer, 8 << 20, 68 << 20)` |
+| C++ | `peer.PaceSnapshotTransfers({8 << 20, 68 << 20})` |
+| Java | `replica.paceSnapshotTransfers(new SnapshotPool.Rate(8 << 20, 68 << 20))` |
+| Python | `peer.pace_snapshot_transfers(raft.SnapshotRate(8 << 20, 68 << 20))` |
+| Rust | `peer.pace_snapshot_transfers(SnapshotRate { bytes_per_second: 8 << 20, burst_bytes: 68 << 20 })?` |
+
+Each sender starts with a full burst. Use positive byte counts and
+allow room for the largest legal image and route. A checks the packet
+size before reading the image. The method, route, term and complete
+image all count. The first waiting peer keeps its turn until the packet
+fits. A heartbeat or another replication pass checks again. A failed
+send costs the same as a successful one.
+
+This sets the pace of whole offers on one voter. The transport controls
+how fast each packet travels. Leave time for both waits in the learner
+budget. Account for other groups on the same link and keep the
+[local staging rate](./freeze.md#keep-the-slot-with-the-bytes) separate.
+
 ## Can B receive a full 64 MiB?
 
 Give A one vote and start B as an empty learner. A saves Steve at

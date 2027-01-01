@@ -130,6 +130,7 @@ final class Resize {
   // one can pay for the whole stage and leave the reserve intact.
   private static void capture(Replica<?, ?, ?> owner, long term, long index)
       throws InterruptedException {
+    owner.paceSnapshotTransfers(new SnapshotPool.Rate(8 << 20, 68 << 20));
     var timeout = Duration.ofSeconds(9);
     try (var pool = new SnapshotPool(1, 512 << 20, 68 << 20, 16 << 20, Optional.empty())) {
       var low = owner.saveSnapshot(pool, request(index, 16 << 20), timeout);
