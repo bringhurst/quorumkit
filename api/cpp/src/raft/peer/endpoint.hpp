@@ -84,6 +84,7 @@ class Endpoint final {
 
  private:
   void Open(TimeMs now, std::optional<SnapshotMetadata> saved);
+  std::error_code WriteSnapshot(TimeMs now, std::string_view data);
 
   ReplicaConfig config_;
   DriverOptions options_;

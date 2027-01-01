@@ -77,7 +77,7 @@ std::error_code Endpoint::PublishCapture(TimeMs now, CaptureLease&& lease, std::
   if (current.applied != selected.applied || current.snapshot.index != selected.snapshot.index) {
     return std::make_error_code(std::errc::operation_canceled);
   }
-  return SaveSnapshot(now, data);
+  return WriteSnapshot(now, data);
 }
 
 }  // namespace quorumkit::raft::peer

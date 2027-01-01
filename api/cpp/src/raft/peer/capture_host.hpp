@@ -9,7 +9,13 @@ struct quorumkit_raft_capture_pool {
 };
 
 struct quorumkit_raft_capture_ticket {
+  quorumkit_raft_capture_ticket(uint64_t owner, quorumkit::raft::peer::CaptureLease job)
+      : instance(owner), credit(job.KeepCredit()), lease(std::move(job)) {}
+
   uint64_t instance;
+  // Publication consumes the lease. Only the host knows when it has
+  // released the frozen copy, encoded state and scratch buffers.
+  std::shared_ptr<const quorumkit::raft::peer::CapturePool::Permit> credit;
   std::optional<quorumkit::raft::peer::CaptureLease> lease;
 };
 

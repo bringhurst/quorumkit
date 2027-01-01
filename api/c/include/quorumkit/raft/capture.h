@@ -90,8 +90,9 @@ quorumkit_raft_peer_result quorumkit_raft_peer_publish_capture(quorumkit_raft_pe
                                                                quorumkit_raft_bytes state,
                                                                quorumkit_raft_log_position* cut);
 
-// Close once after publication or to abandon an unfinished encoder.
-// Stop and join any worker using the ticket before closing it.
+// Close once to return the slot and all byte credit, even after a
+// failed publication. First join the encoder and free its buffers.
+// Until close, a manual snapshot on this voter returns BUSY.
 void quorumkit_raft_capture_ticket_close(quorumkit_raft_capture_ticket* ticket);
 
 #ifdef __cplusplus

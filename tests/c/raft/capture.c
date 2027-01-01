@@ -116,6 +116,13 @@ static void TwoBooks(void) {
   Drain(fees);
   assert(quorumkit_raft_peer_publish_capture(fees, now, frozen.ticket, first, &cut) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(cut.term == 99 && cut.index == 99);
+
+  // The worker still owns the input. A stale answer spends its right
+  // to publish. Only closing the ticket returns its memory and slot.
+  Ask(print, pool, now, request, QUORUMKIT_RAFT_CAPTURE_FULL);
+  const uint8_t total = 9;
+  assert(quorumkit_raft_peer_snapshot(fees, now, (Bytes){&total, 1}) == QUORUMKIT_RAFT_PEER_BUSY);
+  Drain(fees);
   quorumkit_raft_capture_ticket_close(frozen.ticket);
 
   const Admission canceled = Ask(print, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
@@ -127,14 +134,16 @@ static void TwoBooks(void) {
   const uint8_t oversized[] = {7, 2};
   assert(quorumkit_raft_peer_publish_capture(fees, now, short_job.ticket, (Bytes){oversized, 2}, &cut) ==
          QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE);
+  Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RUNNING);
   quorumkit_raft_capture_ticket_close(short_job.ticket);
 
   const Admission current = Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
-  const uint8_t total = 9;
   assert(quorumkit_raft_peer_publish_capture(fees, now, current.ticket, (Bytes){&total, 1}, &cut) ==
          QUORUMKIT_RAFT_PEER_OK);
   Drain(fees);
   assert(cut.index == later.index && cut.term == later.term);
+  request.minimum = 0;
+  Ask(print, pool, now, request, QUORUMKIT_RAFT_CAPTURE_FULL);
   quorumkit_raft_capture_ticket_close(current.ticket);
   assert(Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_UNCHANGED).index == cut.index);
   quorumkit_raft_snapshot_saves saves;
@@ -144,7 +153,6 @@ static void TwoBooks(void) {
 
   // The ticket outlives both handles. Even a new owner of the same disk
   // at the same clock reading cannot finish the old job.
-  request.minimum = 0;
   const Admission old = Ask(print, pool, now, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
   quorumkit_raft_capture_pool_close(pool);
   quorumkit_raft_peer_close(print);
@@ -183,7 +191,10 @@ static void FailedPublication(void) {
   assert(quorumkit_raft_peer_publish_capture(a, now + 1, last.ticket, first, &cut) == QUORUMKIT_RAFT_PEER_STALE);
   Drain(a);
   assert(cut.index == 99 && View(a).applied == edit.index);
+  request.deadline_ms = now + 10;
+  Ask(a, pool, now + 1, request, QUORUMKIT_RAFT_CAPTURE_RUNNING);
   quorumkit_raft_capture_ticket_close(last.ticket);
+  request.deadline_ms = now + 1;
   Ask(a, pool, now + 1, request, QUORUMKIT_RAFT_CAPTURE_EXPIRED);
 
   // A new reservation can use the slot. Only the failed write reaches

@@ -482,6 +482,7 @@ quorumkit_raft_peer_result quorumkit_raft_peer_take_saves(quorumkit_raft_peer* p
 
 // Capture the application state through the last applied entry. Borrow
 // up to 64 MiB for this call. Keep the same codec across all voters.
+// BUSY means an outstanding capture ticket still owns the writer.
 // On SNAPSHOT_TOO_LARGE report state.size and the limit above. The
 // previous image and log stay in place and the voter can still serve.
 quorumkit_raft_peer_result quorumkit_raft_peer_snapshot(quorumkit_raft_peer* peer, uint64_t now_ms,
