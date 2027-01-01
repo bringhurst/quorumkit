@@ -39,6 +39,7 @@ book=api/python/examples/last_update.py
 Expect three reports:
 
 ```text
+save COMPLETE image bytes 62
 total 10
 cut 2 first 3 driver 4
 last update term 2 index 4
@@ -94,6 +95,49 @@ local snapshot alone leaves it empty. `last_update` includes commands
 and activations. A failure during activation can leave the new cut on
 disk with no successful restore on this open. Stop that owner. A fresh
 owner must load the image again.
+
+## Did the save finish?
+
+A recorded one local save. The application handed it one byte. The
+[image header, voter lists and checksum](./processes.md) bring that to
+62 bytes. The file has a further four-byte count. Neither restart adds
+a save to this report. A learner installing a remote image also has no
+local capture to report.
+
+| Host | Read the latest save | Take the next batch |
+| --- | --- | --- |
+| C | `quorumkit_raft_peer_latest_save` | `quorumkit_raft_peer_take_saves` |
+| C++ | `peer.LatestSnapshotSave()` | `peer.TakeSnapshotSaves()` |
+| Java | `replica.latestSnapshotSave()` | `replica.takeSnapshotSaves()` |
+| Python | `peer.latest_snapshot_save` | `peer.take_snapshot_saves()` |
+| Rust | `peer.latest_snapshot_save()?` | `peer.take_snapshot_saves()?` |
+
+Each open starts empty. The batch holds the first 16 attempts after
+the last take. Taking it clears the records and the count of later
+attempts dropped. A nonzero drop count means the totals are incomplete.
+The latest save stays available even after overflow or a failed save.
+Read it before releasing the owner. In Java a second thread can take
+the batch first.
+
+`owner_ms` uses the event clock, which is virtual here. Encoding and
+publication times are parts of the elapsed host time. The native timer
+starts after the application has encoded its state. The report omits
+work that stopped in the application codec. A skipped step and one
+that finished in a single clock tick can both show zero. Check the
+outcome first.
+
+| Python outcome | What should Alice do? |
+| --- | --- |
+| `COMPLETE` | Check the reported cut. Publication and the prefix edit both finished. |
+| `REFUSED`, `NO_READER`, `TOO_LARGE` | Check for new applied entries, a compatible reader and the 64 MiB limit. The old cut stays in place. |
+| `SELECTION_FAILED`, `ENCODING_FAILED` | Check the owner error and the state format. No new image reached the writer. |
+| `UNCHANGED` | The writer failed before switching the file. Preserve the store and reopen with a fresh owner. |
+| `UNCERTAIN` | The rename or directory sync failed. Stop and inspect both the image and log. Either cut can survive. |
+| `PUBLISHED_INCOMPLETE` | The image reached disk. Check the log marker on a fresh open. Recovery may still need to finish the cut. |
+
+A successful capture says nothing about an [archive receipt](./backup.md).
+Keep the group offline if the required state is missing or cannot be
+verified.
 
 ## Run the application
 
@@ -176,6 +220,10 @@ def main() -> None:
         if args.action == "save":
             peer.propose(term, bytes([7]))
             peer.snapshot(bytes([total]))
+            saves = peer.take_snapshot_saves()
+            (saved,) = saves.records
+            print(f"save {saved.result.name} image bytes {saved.image_bytes}")
+
             peer.propose(term, bytes([2]))
             peer.propose(term, bytes([1]))
 
