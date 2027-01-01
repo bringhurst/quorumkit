@@ -25,20 +25,62 @@ Each row gives time per operation. The number in its name is the input
 size. Add `--benchmark_filter=ContactArray` to isolate the cost of “no.”
 Subtract the empty call for an estimate of the array conversion cost.
 
-## Two more bets
+## How far can the front desk commit?
 
 Now give the same peer the leadership. It has decisions to make about
-all those other voters. The next two benchmarks time one decision in
-isolation and then a whole conversation with a follower.
+all those other voters. Time a commit decision, then a whole conversation
+with a follower.
 
 - **`CommitSuffix`**. Three voters have 1,024, 512, and 0 entries. All
   are from the current term. How far can the leader commit? Entry 512.
   Each iteration repeats the decision on the same uncommitted suffix.
+- **`JointCommit`**. The old voters are 1, 2 and 5. The new ones are
+  1, 3 and 4. Start at committed index 7. Half the suffix is from term 2.
+  Alice's correction starts term 3. Voters 1 and 3 have every entry.
+  In `JointCommit/1024/0`, voter 2 has only the 512 older entries. Commit
+  stays at 7. In `JointCommit/1024/1`, voter 2 saves one more entry. Both
+  majorities now have the correction. Commit reaches 520. `term_bytes`
+  counts the bytes of local terms passed to the C API per decision.
 - **`FollowerCatchUp`**. Give the leader a log of 64-byte commands and
   the follower an empty one. Start the stopwatch at the first probe at
   the log tip. Stop when both have applied the leader's opening no-op.
   Batches carry up to 128 entries. Both drivers run in memory. A virtual
   clock skips the waits.
+
+### How much of the suffix crosses into Lean?
+
+With 16,384 pending entries, the driver passes 131,072 bytes of terms
+by reference to C. The old call boxed every term and checked each
+current-term entry for a majority. In one profile of `CommitSuffix/16384`,
+506 of 590 samples in the benchmark were inside `hasQuorum`.
+
+C still checks every term. It counts older entries during that pass
+and sends Lean one eight-byte count. Lean builds the match table once
+and searches for the last current-term entry with a quorum. The search
+uses at most 15 quorum checks for 16,384 entries. [The proof](../lean/QuorumKit/Raft/History/Commit/Window.lean)
+uses the term order and log end that C checks on each call.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='(ContactArray|CommitSuffix|JointCommit|FollowerCatchUp)' \
+  --benchmark_repetitions=5 --benchmark_min_time=0.12s
+```
+
+Here are ten runs per library on one Apple M3 with macOS 27.3.1, Apple
+Clang 21, Lean 4.36.0 and a Release build (`-O3 -DNDEBUG`). We ran five
+samples with each library and repeated in reverse order. Each cell gives
+the median and range in microseconds. Use CPU time for a decision and
+elapsed time for catch-up. The drivers exchange requests in one process
+and keep their logs in memory.
+
+| Case | Full scan | Search |
+| --- | ---: | ---: |
+| `CommitSuffix/1` | 0.379 (0.371–0.393) | 0.229 (0.226–0.232) |
+| `CommitSuffix/1024` | 259 (255–280) | 1.43 (1.39–1.61) |
+| `CommitSuffix/16384` | 4,215 (4,118–5,238) | 8.14 (8.07–8.61) |
+| `JointCommit/1024/0` | 158 (147–172) | 1.31 (1.27–1.48) |
+| `JointCommit/1024/1` | 155 (148–172) | 1.35 (1.33–1.57) |
+| `FollowerCatchUp/4096` | 7,387 (7,088–7,412) | 2,179 (2,102–2,256) |
 
 ## Which group has the file?
 

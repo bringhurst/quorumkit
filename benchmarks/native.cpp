@@ -66,7 +66,57 @@ void CommitSuffix(benchmark::State& state) {
   }
 }
 
-BENCHMARK(CommitSuffix)->Arg(128)->Arg(1024)->Arg(16384);
+BENCHMARK(CommitSuffix)->Arg(1)->Arg(8)->Arg(128)->Arg(1024)->Arg(16384);
+
+// Alice's correction is the first entry in term 3. The new majority
+// already has it. Does the old majority stop just before it or just after?
+void JointCommit(benchmark::State& state) {
+  const auto count = static_cast<uint64_t>(state.range(0));
+  const uint64_t old = count / 2;
+  constexpr LogPosition base{.term = 1, .index = 7};
+  const auto boundary = base.index + old;
+  const auto tip = base.index + count;
+  constexpr HardState kBeforeElection{.term = 2, .voted_for = 0, .has_vote = false};
+  auto leader = Replica::Create(kBeforeElection, {.term = 2, .index = boundary}).value();
+
+  const std::array<uint64_t, 3> before{1, 2, 5};
+  const std::array<uint64_t, 3> after{1, 3, 4};
+  if (!leader.BeginCampaign({.voters = after, .old_voters = before}, 1, 3)) {
+    throw std::runtime_error("failed to start joint election");
+  }
+
+  for (uint64_t voter : {2, 3}) {
+    (void)leader.ReceiveVoteReply({.peer = voter, .request_term = 3, .term = 3, .granted = true});
+  }
+
+  std::vector<uint64_t> terms(old, 2);
+  while (terms.size() < count) {
+    if (!leader.AppendLocal(tip)) {
+      throw std::runtime_error("failed to build joint suffix");
+    }
+    terms.push_back(3);
+  }
+
+  const bool saved = state.range(1) != 0;
+  const Match matches[] = {{1, tip}, {2, boundary + saved}, {3, tip}};
+  const auto expected = saved ? boundary + 1 : base.index;
+  for (auto _ : state) {
+    if (leader.LeaderCommit(base, terms, matches) != expected) {
+      state.SkipWithError("wrong joint commit index");
+      break;
+    }
+  }
+
+  state.counters["term_bytes"] = terms.size() * sizeof(uint64_t);
+}
+
+BENCHMARK(JointCommit)
+    ->Args({2, 0})
+    ->Args({2, 1})
+    ->Args({1024, 0})
+    ->Args({1024, 1})
+    ->Args({16384, 0})
+    ->Args({16384, 1});
 
 std::unique_ptr<Driver> Open(test::Disk& disk, const std::string& peer) {
   const ReplicaConfig config{.group_id = "g", .local_peer = peer, .initial_voters = {{"a", "b"}, {}}};

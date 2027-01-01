@@ -11,6 +11,7 @@ import QuorumKit.Raft.History.Client.Model
 import QuorumKit.Raft.History.Client.SequentialClient
 import QuorumKit.Raft.History.Commit.CommitPoint
 import QuorumKit.Raft.History.Commit.Quorum
+import QuorumKit.Raft.History.Commit.Window
 import QuorumKit.Raft.History.Election.CampaignWrite
 import QuorumKit.Raft.History.Election.ElectionSafety
 import QuorumKit.Raft.History.Election.ReplicaBallot
