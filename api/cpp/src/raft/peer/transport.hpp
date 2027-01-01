@@ -4,6 +4,7 @@
 
 namespace quorumkit::raft::peer {
 
+size_t InstallBytes(const ReplicaConfig& sender, std::string_view to, size_t image);
 std::string Encode(const OutboundRequest& request, Store& store);
 Reply DecodeReply(RequestKind kind, Reader input);
 std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, const Store& store,

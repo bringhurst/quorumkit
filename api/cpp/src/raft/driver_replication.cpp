@@ -139,6 +139,9 @@ std::error_code Driver::OfferSnapshots(std::span<std::string_view> waiting) {
   // consume every chance to catch up. Only an admitted offer gets a ticket.
   std::ranges::rotate(waiting, std::ranges::upper_bound(waiting, last_snapshot_peer_));
   for (const auto peer : waiting.first(std::min(waiting.size(), limit - busy))) {
+    // Leave the first waiting destination in place until the packet
+    // fits. The next heartbeat retries. Ordinary appends are ready now.
+    if (snapshot_credit_ && !snapshot_credit_(peer, now_)) break;
     if (auto ec = QueueSnapshot(peer)) {
       return ec;
     }

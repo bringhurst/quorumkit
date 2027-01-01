@@ -1,6 +1,7 @@
 #include "driver_access.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include "replica_state.hpp"
 
@@ -28,6 +29,10 @@ std::error_code DriverAccess::Published(const Driver& driver, SnapshotMetadata& 
 
 bool DriverAccess::ReplayingSnapshot(const Driver& driver) {
   return driver.replica_->ReplayingSnapshot(driver.applied_);
+}
+
+void DriverAccess::SnapshotCredit(Driver& driver, std::function<bool(std::string_view, TimeMs)> check) {
+  driver.snapshot_credit_ = std::move(check);
 }
 
 bool DriverAccess::QueuedSnapshot(const Driver& driver) {

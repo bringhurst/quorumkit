@@ -61,6 +61,11 @@ class Endpoint final {
   const std::string& Format() const { return store_->Format(); }
   Driver& driver();
   void Restart(TimeMs now);
+
+  // Set once per open. One sender bucket covers every destination and
+  // every retry. A refusal consumes no ticket or image read.
+  void PaceTransfers(ByteRate rate);
+  std::optional<Deferred> TransferWait() const noexcept { return transfer_wait_; }
   const Candidate* Pending() const { return candidate_ ? &*candidate_ : nullptr; }
   std::string Prepared(TimeMs now, uint64_t ticket);
   std::error_code SaveSnapshot(TimeMs now, std::string_view data);
@@ -100,6 +105,8 @@ class Endpoint final {
   // Destroy the driver and its log before releasing the voter lease.
   std::unique_ptr<Store> store_;
   std::vector<Update> updates_;
+  std::optional<ByteBucket> transfers_;
+  std::optional<Deferred> transfer_wait_;
   SnapshotSaves saves_;
   Installations installs_;
   uint64_t capture_owner_ = 0;
