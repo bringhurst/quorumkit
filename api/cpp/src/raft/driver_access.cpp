@@ -31,9 +31,7 @@ bool DriverAccess::ReplayingSnapshot(const Driver& driver) {
   return driver.replica_->ReplayingSnapshot(driver.applied_);
 }
 
-void DriverAccess::SnapshotCredit(Driver& driver, std::function<bool(std::string_view, TimeMs)> check) {
-  driver.snapshot_credit_ = std::move(check);
-}
+void DriverAccess::SnapshotCredit(Driver& driver, OfferAdmission check) { driver.snapshot_credit_ = std::move(check); }
 
 bool DriverAccess::NoteSnapshotOffer(Driver& driver, const RequestToken& token) {
   return driver.replica_->NoteSnapshotOffer(token.peer, token.id);

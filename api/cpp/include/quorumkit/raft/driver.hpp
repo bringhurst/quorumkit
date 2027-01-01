@@ -27,6 +27,11 @@ class ReplicaState;
 struct DriverAccess;
 struct RequestOrigin;
 struct VoteTicket;
+
+// The packet host owns the reservation. The driver only keeps it alive
+// until the host takes the offer or a role change discards the queue.
+using OfferCredit = std::shared_ptr<const void>;
+using OfferAdmission = std::function<bool(std::string_view, TimeMs, OfferCredit&)>;
 }  // namespace detail
 
 struct DriverOptions {
@@ -115,6 +120,7 @@ struct RequestToken {
   TimeMs queued_at = 0;
   std::shared_ptr<const detail::RequestOrigin> origin{};
   std::shared_ptr<const detail::VoteTicket> vote_ticket{};
+  detail::OfferCredit offer_credit{};
 };
 
 using Request =
@@ -443,7 +449,7 @@ class Driver final {
                                                 LogPosition& last, const Appended& appended);
   [[nodiscard]] std::error_code QueueVotes(bool pre_vote);
   [[nodiscard]] std::error_code QueueAppends();
-  [[nodiscard]] std::error_code QueueSnapshot(std::string_view peer);
+  [[nodiscard]] std::error_code QueueSnapshot(std::string_view peer, detail::OfferCredit credit = {});
   [[nodiscard]] std::error_code OfferSnapshots(std::span<std::string_view> waiting);
   [[nodiscard]] std::error_code QueueTransfer(uint64_t term);
   [[nodiscard]] std::error_code CheckQuorum();
@@ -475,7 +481,7 @@ class Driver final {
   std::string last_snapshot_peer_;
   // The native host can check the cost of the whole packet before the
   // driver assigns a transfer ticket. Stock file transfers run separately.
-  std::function<bool(std::string_view, TimeMs)> snapshot_credit_;
+  detail::OfferAdmission snapshot_credit_;
   TimeMs now_;
   TimeMs vote_wait_started_;
   TimeMs election_deadline_;

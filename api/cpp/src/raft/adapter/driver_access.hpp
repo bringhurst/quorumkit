@@ -13,7 +13,7 @@ struct DriverAccess {
   static bool ReplayingSnapshot(const Driver& driver);
   static bool QueuedSnapshot(const Driver& driver);
   static bool NoteSnapshotOffer(Driver& driver, const RequestToken& token);
-  static void SnapshotCredit(Driver& driver, std::function<bool(std::string_view, TimeMs)> check);
+  static void SnapshotCredit(Driver& driver, OfferAdmission check);
   static bool ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now);
   static void Drop(Driver& driver, const RequestToken& token);
 };
