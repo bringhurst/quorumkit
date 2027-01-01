@@ -4,6 +4,7 @@
 #include "../../instance.hpp"
 #include "endpoint.hpp"
 #include "profile.hpp"
+#include "quorumkit/raft/policy.h"
 
 namespace quorumkit::raft::peer {
 
@@ -24,6 +25,39 @@ std::optional<CaptureCost> CaptureProfile::Cost() const noexcept {
   return CaptureCost{host_bytes + 2 * image, stage, growth_bytes};
 }
 
+std::error_code Endpoint::MergeCapture(TimeMs now, const LogUsage& usage, uint64_t minimum, CaptureInterest& out) {
+  // The ticket may already be spent while the host still owns buffers.
+  // A waiter can join only a live job for the same published prefix.
+  uint64_t running = 0;
+  if (const auto job = job_.lock(); job && !capture_.expired()) {
+    if (now < job->started) return std::make_error_code(std::errc::invalid_argument);
+    if (now < job->deadline && job->plan.usage.snapshot.index == usage.snapshot.index) {
+      running = job->plan.usage.applied;
+    }
+  }
+
+  const quorumkit_raft_snapshot_demand demand{usage.snapshot.index, usage.applied, running, wanted_};
+  quorumkit_raft_snapshot_order order;
+  if (!quorumkit_raft_merge_snapshot_request(&demand, minimum, &order)) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  out = {static_cast<CaptureInterest::Place>(order.place), usage.snapshot, minimum ? minimum : usage.applied,
+         order.wanted};
+  return {};
+}
+
+std::error_code Endpoint::RequestCapture(TimeMs now, uint64_t minimum, CaptureInterest& out) {
+  if (Pending() || !updates_.empty()) return std::make_error_code(std::errc::operation_in_progress);
+  if (Format().empty()) return std::make_error_code(std::errc::invalid_argument);
+
+  SnapshotPlan plan;
+  if (auto error = driver().PlanSnapshot(now, {}, SnapshotCheck::kManual, plan)) return error;
+  if (auto error = MergeCapture(now, plan.usage, minimum, out)) return error;
+  wanted_ = out.wanted;
+  return {};
+}
+
 CaptureAdmission Endpoint::ReserveCapture(const CapturePool& pool, TimeMs now, const CaptureRequest& request) {
   using Reason = Deferred::Reason;
   if (Pending() || !updates_.empty()) return Deferred{Reason::kRunning};
@@ -38,22 +72,36 @@ CaptureAdmission Endpoint::ReserveCapture(const CapturePool& pool, TimeMs now, c
   if (error == std::errc::operation_in_progress) return Deferred{Reason::kRunning};
   CheckDriver(error);
 
-  if (request.minimum && request.minimum <= plan.usage.snapshot.index) {
+  // A routine visit below threshold adds no demand. A caller with a
+  // minimum still needs to know whether the base already covers it.
+  if (!plan.Due() && !request.minimum) return plan;
+  CaptureInterest order;
+  if (MergeCapture(now, plan.usage, request.minimum, order)) return Deferred{Reason::kInvalid};
+  if (order.place == CaptureInterest::Place::kCovered) {
+    wanted_ = order.wanted;
     plan.action = SnapshotPlan::Action::kUnchanged;
     plan.deadline_ms.reset();
     return plan;
   }
-  if (request.minimum > plan.usage.applied) return Deferred{Reason::kBehind};
+  if (order.place == CaptureInterest::Place::kBehind) return Deferred{Reason::kBehind};
   if (!plan.Due()) return plan;
 
-  // One voter can use only one pool at a time. A discarded job frees
-  // its slot without reaching back into a possibly closed endpoint.
-  if (!capture_.expired()) return Deferred{Reason::kRunning};
+  // Remember a threshold crossed while a worker owns the only slot.
+  // Admission still needs a fresh check of time and space on the retry.
+  if (!capture_.expired()) {
+    wanted_ = order.wanted;
+    return Deferred{Reason::kRunning};
+  }
   if (!capture_owner_) capture_owner_ = NewInstance();
   auto admission = pool.Try(capture_owner_, now, request.deadline, *cost, request.free_bytes, request.pool_ms);
-  if (const auto* wait = std::get_if<Deferred>(&admission)) return *wait;
+  if (const auto* wait = std::get_if<Deferred>(&admission)) {
+    if (wait->reason != Reason::kInvalid) wanted_ = order.wanted;
+    return *wait;
+  }
 
   CaptureLease lease(plan, now, request, std::get<CapturePool::Permit>(std::move(admission)));
+  wanted_ = order.wanted;
+  job_ = lease.job_;
   capture_ = lease.permit_;
   return lease;
 }
@@ -62,18 +110,19 @@ std::error_code Endpoint::PublishCapture(TimeMs now, CaptureLease&& lease, std::
   // Consume the ticket even on refusal. Keep the permit through every
   // store operation, including unwinding from a failed publication.
   auto permit = std::move(lease.permit_);
-  if (!permit || capture_.lock() != permit || now < lease.started_) {
+  auto job = std::move(lease.job_);
+  if (!permit || !job || capture_.lock() != permit || now < job->started) {
     return std::make_error_code(std::errc::invalid_argument);
   }
-  if (now >= lease.Deadline()) return std::make_error_code(std::errc::timed_out);
-  if (data.size() > lease.Limit()) return std::make_error_code(std::errc::message_size);
+  if (now >= job->deadline) return std::make_error_code(std::errc::timed_out);
+  if (data.size() > job->limit) return std::make_error_code(std::errc::message_size);
   if (Pending() || !updates_.empty()) return std::make_error_code(std::errc::operation_in_progress);
 
   // Synchronous capture can only save the current applied prefix. A
   // later update or another publication calls for a fresh sample.
   LogUsage current;
   if (auto ec = driver().GetLogUsage(current)) return ec;
-  const auto& selected = lease.Plan().usage;
+  const auto& selected = job->plan.usage;
   if (current.applied != selected.applied || current.snapshot.index != selected.snapshot.index) {
     return std::make_error_code(std::errc::operation_canceled);
   }

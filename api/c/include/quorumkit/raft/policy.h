@@ -70,6 +70,36 @@ bool quorumkit_raft_plan_snapshot(const quorumkit_raft_snapshot_policy* policy,
                                   const quorumkit_raft_snapshot_sample* sample, uint8_t request,
                                   quorumkit_raft_snapshot_plan* out);
 
+// One open voter after application drains. Each index includes its
+// entry. Pass zero for a missing cut or an idle writer. Keep wanted
+// even while a job is running. Only a completed cut can clear it.
+typedef struct {
+  uint64_t base;
+  uint64_t applied;
+  uint64_t running;  // Frozen index until the worker releases its slot.
+  uint64_t wanted;   // Greatest requested index still waiting for a save.
+} quorumkit_raft_snapshot_demand;
+
+enum {
+  QUORUMKIT_RAFT_DEMAND_BEHIND = 1,  // Retry when the target applies.
+  QUORUMKIT_RAFT_DEMAND_COVERED,     // The current base covers this request.
+  QUORUMKIT_RAFT_DEMAND_JOIN,        // Wait for the job at the current prefix.
+  QUORUMKIT_RAFT_DEMAND_DEFER,       // An old worker still owns its slot.
+  QUORUMKIT_RAFT_DEMAND_READY        // Try to reserve a new capture.
+};
+
+typedef struct {
+  uint8_t place;    // QUORUMKIT_RAFT_DEMAND_*
+  uint64_t wanted;  // Carry this index to the next check. Zero means idle.
+} quorumkit_raft_snapshot_order;
+
+// Combine a due plan or a manual request with earlier work. Zero minimum
+// asks for the current applied index. Save that target with the caller.
+// Recheck against the actual published base before returning success.
+// This call starts no work. False leaves out unchanged on invalid input.
+bool quorumkit_raft_merge_snapshot_request(const quorumkit_raft_snapshot_demand* demand, uint64_t minimum,
+                                           quorumkit_raft_snapshot_order* out);
+
 #ifdef __cplusplus
 }
 #endif

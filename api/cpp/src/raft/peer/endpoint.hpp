@@ -68,6 +68,10 @@ class Endpoint final {
 
   // Drain application work before reservation. All owners sharing a
   // pool use one monotone millisecond clock. Publish on this open only.
+  // Record a manual or backup minimum without starting a writer. A
+  // zero minimum selects the applied index at this check. Recheck with
+  // the original target to learn whether the durable cut covers it.
+  [[nodiscard]] std::error_code RequestCapture(TimeMs now, uint64_t minimum, CaptureInterest& out);
   [[nodiscard]] CaptureAdmission ReserveCapture(const CapturePool& pool, TimeMs now, const CaptureRequest& request);
   [[nodiscard]] std::error_code PublishCapture(TimeMs now, CaptureLease&& lease, std::string_view data);
 
@@ -84,6 +88,7 @@ class Endpoint final {
 
  private:
   void Open(TimeMs now, std::optional<SnapshotMetadata> saved);
+  std::error_code MergeCapture(TimeMs now, const LogUsage& usage, uint64_t minimum, CaptureInterest& out);
   std::error_code WriteSnapshot(TimeMs now, std::string_view data);
 
   ReplicaConfig config_;
@@ -94,6 +99,8 @@ class Endpoint final {
   SnapshotSaves saves_;
   Installations installs_;
   uint64_t capture_owner_ = 0;
+  uint64_t wanted_ = 0;
+  std::weak_ptr<const CaptureLease::Job> job_;
   std::weak_ptr<CapturePool::Permit> capture_;
   std::optional<Candidate> candidate_;
   uint64_t sequence_ = 0;

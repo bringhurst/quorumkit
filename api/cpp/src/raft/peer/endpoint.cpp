@@ -41,6 +41,8 @@ void Endpoint::Restart(TimeMs now) {
   // A worker can still own the previous permit. It cannot publish
   // through the new session, even at exactly the same applied index.
   capture_owner_ = 0;
+  wanted_ = 0;
+  job_.reset();
   capture_.reset();
 
   // Check the file before opening the log. Even ordinary log recovery

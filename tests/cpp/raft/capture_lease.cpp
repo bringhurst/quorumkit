@@ -98,6 +98,69 @@ void SaveBook(const std::filesystem::path& path) {
   assert(a.Saves().Take().count == 1);
 }
 
+// Two manual callers can join a running capture. A later fee changes
+// the required prefix. Keep its request after the encoder returns.
+void Waiting() {
+  using Place = CaptureInterest::Place;
+  Endpoint a({"fees", "a", {{"a"}, {}}}, {}, "", true, "total/1", 0);
+  const auto now = a.driver().NextDeadline().value();
+  assert(!a.driver().Tick(now));
+  ReplicaView view;
+  assert(!a.driver().GetView(view) && view.leader_ready);
+  LogPosition fee;
+  assert(!a.driver().Submit(now, view.term, "7", fee));
+  CaptureInterest answer{};
+  assert(a.RequestCapture(now, 0, answer) == std::errc::operation_in_progress);
+  assert(a.TakeUpdates().at(0).position.index == 2);
+
+  const auto ask = [&](uint64_t minimum, Place place, uint64_t wanted) {
+    CaptureInterest result;
+    assert(!a.RequestCapture(now, minimum, result));
+    assert(result.place == place && result.wanted == wanted);
+    return result;
+  };
+  const CapturePool pool({1, kMib, kMib, 4096});
+  auto request = Routine(now + 100);
+  const auto reserve = [&] { return std::get<CaptureLease>(a.ReserveCapture(pool, now, request)); };
+  auto current = reserve();
+  const auto bob = ask(0, Place::kJoin, 2);
+  assert(bob.target == 2 && !bob.base.index);
+  assert(ask(1, Place::kJoin, 2).target == 1);
+  assert(ask(3, Place::kBehind, 2).target == 3);
+  assert(a.RequestCapture(now, INT64_MAX, answer) == std::errc::invalid_argument);
+
+  assert(!a.driver().Submit(now, view.term, "2", fee));
+  assert(a.TakeUpdates().at(0).position.index == 3);
+  // The routine threshold fired during encoding. Checking Bob's lower
+  // minimum again must leave the new request in the single waiting slot.
+  Refuses(a.ReserveCapture(pool, now, request), Reason::kRunning);
+  assert(!ask(bob.target, Place::kDefer, 3).base.index);
+  for (int i = 0; i < 100; ++i) {
+    assert(ask(1, Place::kDefer, 3).target == 1);
+  }
+
+  auto buffers = current.KeepCredit();
+  assert(a.PublishCapture(now, std::move(current), "7") == std::errc::operation_canceled);
+  // Nobody can join a spent job. A new job still needs the encoder's
+  // memory. The admission check can refuse until those buffers go away.
+  const auto retry = ask(bob.target, Place::kReady, 3);
+  request.minimum = retry.wanted;
+  Refuses(a.ReserveCapture(pool, now, request), Reason::kRunning);
+  buffers.reset();
+  request.free_bytes = 4096;
+  Refuses(a.ReserveCapture(pool, now, request), Reason::kReserve);
+  assert(!ask(bob.target, Place::kReady, 3).base.index);
+
+  request.free_bytes = kMib;
+  auto next = reserve();
+  assert(ask(3, Place::kJoin, 3).target == 3);
+  assert(!a.PublishCapture(now, std::move(next), "9"));
+  const auto done = ask(bob.target, Place::kCovered, 0);
+  assert(done.base.term == fee.term && done.base.index == fee.index);
+  assert(ask(3, Place::kCovered, 0).base.index == 3);
+  assert(a.Saves().Take().count == 1);
+}
+
 void SamePosition() {
   Endpoint b({"fees", "b", {{"a", "b"}, {}}}, {}, "", true, "total/1", 0);
   protocol::AppendHeader call{
@@ -111,7 +174,12 @@ void SamePosition() {
   request.check = SnapshotCheck::kManual;
   const CapturePool pool({1, kMib, kMib, 4096});
   auto old = std::get<CaptureLease>(b.ReserveCapture(pool, 1, request));
+  CaptureInterest waiting;
+  assert(!b.RequestCapture(1, 1, waiting) && waiting.place == CaptureInterest::Place::kJoin);
+  assert(!b.RequestCapture(100, 1, waiting) && waiting.place == CaptureInterest::Place::kReady);
   b.Restart(2);
+  // A new owner starts with no requests from the previous open.
+  assert(!b.RequestCapture(2, 1, waiting) && waiting.place == CaptureInterest::Place::kBehind && !waiting.wanted);
   call.previous = {2, 1};
   assert(!b.driver().ReceiveAppend(3, call, {}, reply) && reply.success);
   assert(b.TakeUpdates().at(0).position.index == 1);
@@ -136,5 +204,6 @@ int main() {
   Space();
   SaveBook(directory);
   std::filesystem::remove_all(directory);
+  Waiting();
   SamePosition();
 }
