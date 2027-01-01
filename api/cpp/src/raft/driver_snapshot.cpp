@@ -37,7 +37,10 @@ std::error_code Driver::SaveSnapshot(TimeMs now, const CaptureSnapshot& capture)
 }
 
 std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
-                                                protocol::SnapshotResponse& reply) {
+                                                protocol::SnapshotResponse& reply, InstallProgress* progress) {
+  // Even a rejected owner event must clear the caller's previous observation.
+  if (progress) *progress = {};
+
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
@@ -45,7 +48,7 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const S
 
   protocol::SnapshotResponse response;
   const auto old_commit = replica_->CommitIndex();
-  const auto result = replica_->InstallSnapshot(id, stage, response);
+  const auto result = replica_->InstallSnapshot(id, stage, response, progress);
 
   // Loading the image already applied this prefix. Skip it when
   // EndEvent delivers the remaining entries to the application.

@@ -63,6 +63,16 @@ def check_image(
     assert view.last_restore == (cut if restored else None)
     assert view.last_update == gus
 
+    seen = peer.installations
+    assert seen.reopened + seen.activated == int(restored)
+    assert seen.validated == seen.published == seen.ready == seen.activated
+    if seen.activated:
+        assert seen.cut == cut and seen.first_index == 1
+        assert seen.publication is raft.InstallPublication.PUBLISHED
+        assert seen.through is raft.InstallStep.LOAD_RETURNED
+        assert seen.offers == 1 + seen.covered
+        assert seen.image_bytes == seen.offers * (IMAGE_SIZE + 66)
+
     batch = peer.take_snapshot_saves()
     assert batch.dropped == 0
     if restored:
@@ -114,6 +124,7 @@ def main(
                 peer.step()
 
             if phase in ("restore", "replay"):
+                assert peer.installations.reopened == 1
                 check_image(
                     peer, position.term, transfer=transfer, restored=True
                 )
@@ -154,6 +165,7 @@ def main(
             peer.step()
 
         if transfer:
+            assert peer.installations.reopened == 0
             check_image(peer, 2, transfer=True, restored=not leader)
         elif phase == "snapshot":
             assert term is not None

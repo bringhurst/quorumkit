@@ -561,11 +561,19 @@ void RemoveLeader(const std::filesystem::path& path, bool lose_reply) {
     const auto installed = b.GetDiagnostics();
     assert(installed.log.value().snapshot.value().index == 2 && installed.last_restore.value().index == 2);
     assert(!installed.image && !a.GetDiagnostics().last_restore);
+    const auto live = b.GetInstallations();
+    assert(live.offers == 1 && live.published == 1 && live.ready == 1 && live.activated == 1 && !live.reopened);
+    assert(live.latest.value().term == term && live.latest->index == 2);
+    assert(live.outcome == Peer::OfferOutcome::kReady && live.publication == Peer::Publication::kPublished);
+    assert(live.edits.suffix == quorumkit::raft::InstallProgress::Suffix::kDiscard && live.edits.first_index == 1);
+    assert(live.edits.through == quorumkit::raft::InstallProgress::Step::kLoadReturned);
   }
 
   sign.clear();
   auto b = Peer::Reopen(learner, now);
   assert(sign == kEdit);
+  const auto loaded = b.GetInstallations();
+  assert(loaded.reopened == 1 && !loaded.offers && !loaded.activated && !loaded.latest);
   for (int i = 0; i < 2; ++i) {
     now += 100;
     a.Tick(now);
@@ -640,6 +648,7 @@ void StopAboveCut(const std::filesystem::path& path) {
     assert(stopped.stopped && stopped.needs_drain && stopped.last_restore.value().index == cut.index);
     assert(stopped.last_update.value().term == expected.term && stopped.last_update->index == expected.index);
     assert(stopped.log.value().applied >= second.index && total == (fee == 2 ? 7 : 9));
+    assert(a.GetInstallations().reopened == 1 && !a.GetInstallations().activated);
   }
 
   total = 0;

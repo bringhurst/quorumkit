@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "quorumkit/raft/peer.h"
+#include "quorumkit/raft/snapshot.hpp"
 #include "quorumkit/raft/types.hpp"
 
 namespace quorumkit::raft {
@@ -77,6 +78,40 @@ class Peer final {
     std::optional<LogPosition> image;
     std::optional<LogPosition> last_restore;
     std::optional<LogPosition> last_update;
+  };
+
+  enum class OfferOutcome : uint8_t {
+    kNone = QUORUMKIT_RAFT_OFFER_NONE,
+    kChecking = QUORUMKIT_RAFT_OFFER_CHECKING,
+    kRefused = QUORUMKIT_RAFT_OFFER_REFUSED,
+    kCovered = QUORUMKIT_RAFT_OFFER_COVERED,
+    kFailed = QUORUMKIT_RAFT_OFFER_FAILED,
+    kReady = QUORUMKIT_RAFT_OFFER_READY,
+  };
+
+  enum class Publication : uint8_t {
+    kNotWritten = QUORUMKIT_RAFT_INSTALL_NOT_WRITTEN,
+    kUnchanged = QUORUMKIT_RAFT_INSTALL_UNCHANGED,
+    kUncertain = QUORUMKIT_RAFT_INSTALL_UNCERTAIN,
+    kPublished = QUORUMKIT_RAFT_INSTALL_PUBLISHED,
+  };
+
+  // A covered retry changes the latest offer and leaves the earlier
+  // publication and log edit alone. All counts start at zero on open.
+  struct Installations {
+    uint64_t offers;
+    uint64_t image_bytes;
+    uint64_t refused;
+    uint64_t covered;
+    uint64_t validated;
+    uint64_t published;
+    uint64_t ready;      // The driver queued activation.
+    uint64_t activated;  // The host finished the install.
+    uint64_t reopened;   // The host activated an image from disk.
+    std::optional<LogPosition> latest;
+    OfferOutcome outcome;
+    Publication publication;
+    InstallProgress edits;
   };
 
   enum class SaveResult : uint8_t {
@@ -305,6 +340,33 @@ class Peer final {
             Position(copy.image),
             Position(copy.last_restore),
             Position(copy.last_update)};
+  }
+
+  // Copy the receiver's work on this open, including after a failed load.
+  [[nodiscard]] Installations GetInstallations() const {
+    CheckOwner();
+    auto copy = final_installs_;
+    if (handle_ && quorumkit_raft_peer_installations(handle_.get(), &copy) != QUORUMKIT_RAFT_PEER_OK) {
+      throw Stopped();
+    }
+
+    const InstallProgress edits{{copy.cut.term, copy.cut.index},
+                                copy.first_index,
+                                static_cast<InstallProgress::Suffix>(copy.suffix),
+                                static_cast<InstallProgress::Step>(copy.through)};
+    return {copy.offers,
+            copy.image_bytes,
+            copy.refused,
+            copy.covered,
+            copy.validated,
+            copy.published,
+            copy.ready,
+            copy.activated,
+            copy.reopened,
+            Position(copy.latest),
+            static_cast<OfferOutcome>(copy.outcome),
+            static_cast<Publication>(copy.publication),
+            edits};
   }
 
   // Inspect local progress. A follower can lag behind the leader.
@@ -712,6 +774,7 @@ class Peer final {
     // The application may already be unwinding. Copy only fixed fields
     // before releasing the lease. Never ask for the next effect here.
     quorumkit_raft_peer_diagnostics(handle_.get(), &final_);
+    quorumkit_raft_peer_installations(handle_.get(), &final_installs_);
     quorumkit_raft_peer_latest_save(handle_.get(), &final_save_);
     quorumkit_raft_peer_take_saves(handle_.get(), &final_saves_);
     handle_.reset();
@@ -801,6 +864,7 @@ class Peer final {
   const std::thread::id owner_ = std::this_thread::get_id();
   ApplicationProgress progress_;
   quorumkit_raft_diagnostics final_{};
+  quorumkit_raft_installations final_installs_{};
   quorumkit_raft_snapshot_save final_save_{};
   quorumkit_raft_snapshot_saves final_saves_{};
   std::function<void(AppliedData)> apply_;

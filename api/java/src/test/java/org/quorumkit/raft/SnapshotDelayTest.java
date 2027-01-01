@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.quorumkit.raft.ReplicaTest.SUMS;
 import static org.quorumkit.raft.ReplicaTest.WAIT;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
@@ -108,6 +110,20 @@ class SnapshotDelayTest {
     assertEquals(cut, active.lastRestore().orElseThrow());
     assertEquals(fee, active.lastUpdate().orElseThrow());
     assertEquals(1, link.restores.get());
+
+    var seen = b.installations();
+    assertEquals(1, seen.validated());
+    assertEquals(1, seen.published());
+    assertEquals(1, seen.ready());
+    assertEquals(1, seen.activated());
+    assertEquals(0, seen.reopened());
+    assertEquals(new Diagnostics.Position(cut.term(), cut.index()), seen.latest().orElseThrow());
+    assertEquals(seen.latest(), seen.edit().cut());
+    assertEquals(1, seen.edit().firstIndex().orElseThrow());
+    assertEquals(Installations.Publication.PUBLISHED, seen.edit().publication());
+    assertEquals(Installations.Suffix.DISCARD, seen.edit().suffix());
+    assertEquals(Installations.Step.LOAD_RETURNED, seen.edit().through());
+    assertEquals(0, a.installations().offers());
     return added;
   }
 
@@ -212,6 +228,14 @@ class SnapshotDelayTest {
         clock.runUntil(clock.now() + 650, () -> false);
         assertEquals(late < 300 ? 1 : 2, link.offers.get());
         assertEquals(1, link.restores.get());
+        var count = b.installations();
+        assertEquals(link.offers.get(), count.offers());
+        assertEquals((IMAGE_BYTES + 65L) * count.offers(), count.imageBytes());
+        assertEquals(late < 300 ? 0 : 1, count.covered());
+        assertEquals(
+            late < 300 ? Installations.Outcome.READY : Installations.Outcome.COVERED,
+            count.outcome());
+        assertEquals(1, count.activated());
         assertEquals(9L, b.readAtLeast(added, WAIT));
       } finally {
         a.engine.driver.close();
@@ -258,6 +282,13 @@ class SnapshotDelayTest {
               Diagnostics.Step.CHECK);
       assertEquals(expected, checking.get().image().orElseThrow());
       var failed = b.diagnostics();
+      var seen = b.installations();
+      assertEquals(Installations.Outcome.CHECKING, seen.outcome());
+      assertEquals(1, seen.offers());
+      assertEquals(0, seen.validated());
+      assertEquals(0, seen.published());
+      assertEquals(0, seen.activated());
+      assertTrue(seen.edit().cut().isEmpty());
       assertTrue(failed.stopped() && failed.needsDrain());
       assertTrue(failed.log().snapshot().isEmpty());
       assertTrue(failed.lastRestore().isEmpty());
@@ -266,6 +297,37 @@ class SnapshotDelayTest {
       a.engine.driver.close();
       b.engine.driver.close();
       clock.shutdown();
+    }
+  }
+
+  @Test
+  void reportFailedInstallBeforeClosingTheLearner(@TempDir Path data)
+      throws InterruptedException, IOException {
+    var link = new Link(Runnable::run);
+    var group = Raft.group("fees").transport(link);
+    var north = group.localPeer("a").directory(data.resolve("a"));
+    var south = group.localPeer("b").directory(data.resolve("b"));
+    try (var a = north.bootstrap("a").open(link.book());
+        var b = south.joinAsLearner().open(link.book())) {
+      var leader = a.awaitLeadership(WAIT);
+      var cut = leader.submitWithPosition(7L).position();
+      a.saveSnapshot();
+
+      // B can decode the image. A directory at the final name prevents
+      // publication before the writer can move the log base.
+      Files.createDirectory(data.resolve("b/quorumkit/image"));
+      assertThrows(OutcomeUnknownException.class, () -> leader.addVoter("b", PROMOTION));
+      var failed = b.installations();
+      assertEquals(Installations.Outcome.FAILED, failed.outcome());
+      assertEquals(Installations.Publication.UNCHANGED, failed.edit().publication());
+      assertEquals(Installations.Step.NONE, failed.edit().through());
+      assertEquals(cut.index(), failed.edit().cut().orElseThrow().index());
+      assertEquals(1, failed.validated());
+      assertEquals(0, failed.published());
+      assertEquals(0, failed.activated());
+      assertTrue(b.diagnostics().stopped());
+      assertEquals(Diagnostics.Step.FAILED, b.diagnostics().image().orElseThrow().step());
+      assertTrue(b.lastUpdate().isEmpty());
     }
   }
 
@@ -301,6 +363,11 @@ class SnapshotDelayTest {
       try (var reopened = south.open(link.book())) {
         assertEquals(9L, reopened.readAtLeast(added, WAIT));
         assertEquals(2, link.restores.get());
+        var local = reopened.installations();
+        assertEquals(1, local.reopened());
+        assertEquals(0, local.activated());
+        assertEquals(0, local.offers());
+        assertTrue(local.latest().isEmpty());
       }
     }
   }

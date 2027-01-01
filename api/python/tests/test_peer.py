@@ -141,6 +141,7 @@ class TestPeer:
                     a.take_requests,
                     lambda: a.progress,
                     lambda: a.diagnostics,
+                    lambda: a.installations,
                     lambda: a.latest_snapshot_save,
                     a.take_snapshot_saves,
                 ):
@@ -704,12 +705,25 @@ class TestPeer:
             assert failed.stopped and failed.needs_drain and failed.image == cut
             assert failed.last_restore is None and failed.last_update is None
             assert failed.log is not None
+            seen = b.installations
+            assert seen.latest == cut and seen.offers == 1
+            assert seen.image_bytes == 65
+            assert seen.activated == seen.reopened == 0
             if failure == "prepare":
+                assert seen.outcome is raft.OfferOutcome.CHECKING
+                assert seen.cut is None and seen.first_index is None
+                assert seen.validated == seen.published == seen.ready == 0
                 assert failed.image_step is raft.ImageStep.CHECK_INSTALL
                 assert failed.log.snapshot is None
             else:
                 assert failed.image_step is raft.ImageStep.ACTIVATE_INSTALL
                 assert failed.log.snapshot == cut
+                assert seen.outcome is raft.OfferOutcome.READY
+                assert seen.validated == seen.published == seen.ready == 1
+                assert seen.publication is raft.InstallPublication.PUBLISHED
+                assert seen.suffix is raft.SuffixDecision.DISCARD
+                assert seen.through is raft.InstallStep.LOAD_RETURNED
+                assert seen.cut == cut and seen.first_index == 1
 
             assert events == (
                 ["prepare"] if failure == "prepare" else ["prepare", "activate"]
@@ -732,6 +746,12 @@ class TestPeer:
                 assert active.last_restore == cut and active.last_update == fee
                 assert active.log is not None and active.log.snapshot == cut
                 assert active.log.first_index == cut.index + 1
+                # A failed activation left the durable cut for reopen.
+                # A failed decode requires a successful install on retry.
+                loaded = back.installations
+                assert loaded.reopened == int(failure == "activate")
+                assert loaded.activated == int(failure == "prepare")
+            assert b.installations == seen and back.installations == loaded
             assert back.diagnostics.stopped and not active.stopped
             assert b.diagnostics == failed
 

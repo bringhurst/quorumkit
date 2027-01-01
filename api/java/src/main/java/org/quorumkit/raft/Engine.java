@@ -45,7 +45,7 @@ final class Engine<S, C, R> {
   private Runnable cancelTick = () -> {};
   private volatile View<S> view;
   private volatile Diagnostics diagnostics;
-  final SnapshotSaves.Log saves = new SnapshotSaves.Log();
+  final NativeDriver.Reports reports;
   private long voterChange;
 
   /// Replay the store before binding the network route. A simulation can pass the same native
@@ -74,6 +74,7 @@ final class Engine<S, C, R> {
       }
 
       long started = loop.now();
+      var reports = new NativeDriver.Reports();
       var first =
           driver.step(
               started,
@@ -81,8 +82,9 @@ final class Engine<S, C, R> {
               request,
               machine.snapshots(),
               ignored -> {},
-              ignored -> {});
-      var engine = new Engine<>(config, machine, loop, driver, simulated, first.response());
+              reports);
+      var engine =
+          new Engine<>(config, machine, loop, driver, simulated, first.response(), reports);
       engine.accept(first, started);
       config.transport.ifPresent(network ->
           engine.registration = network.bind(config.group, config.peer, engine::receive));
@@ -102,7 +104,9 @@ final class Engine<S, C, R> {
       EventLoop loop,
       NativeDriver driver,
       boolean simulated,
-      Response initial) {
+      Response initial,
+      NativeDriver.Reports reports) {
+    this.reports = reports;
     this.config = config;
     this.machine = machine;
     this.loop = loop;
@@ -145,6 +149,7 @@ final class Engine<S, C, R> {
         var candidate = turn.candidate().orElseThrow();
         diagnostics = diagnostics.applying(response.log, Optional.of(candidate.image()));
         state = candidate.state();
+        reports.installs = reports.installs.loaded(candidate.image().install());
       } else {
         diagnostics = diagnostics.applying(response.log, Optional.empty());
         var next =
@@ -200,7 +205,7 @@ final class Engine<S, C, R> {
               request,
               machine.snapshots(),
               image -> diagnostics = diagnostics.preparing(image),
-              saves::add);
+              reports);
       accept(turn, started);
       var response = turn.response();
 
@@ -600,7 +605,7 @@ final class Engine<S, C, R> {
           // may need this whole image after the leader compacts the log.
           var state = codec.encode(local());
           if (state.length > NativeDriver.MAX_SNAPSHOT_BYTES) {
-            saves.add(SnapshotSave.tooLarge(loop.now(), state.length));
+            reports.saves.add(SnapshotSave.tooLarge(loop.now(), state.length));
             throw new RejectedException(
                 "Snapshot state: "
                     + state.length

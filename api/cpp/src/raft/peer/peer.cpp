@@ -61,6 +61,8 @@ struct quorumkit_raft_peer {
   bool preparing = false;
   std::vector<Update> updates;
   quorumkit_raft_diagnostics progress{};
+  uint64_t activated = 0;
+  bool reopened = false;
   std::vector<raft::peer::Call> calls;
   size_t cursor = 0;
   bool pending = false;
@@ -106,6 +108,14 @@ struct quorumkit_raft_peer {
   void FinishUpdate(const Update& update) {
     progress.last_update = {update.position.term, update.position.index};
     if (update.kind == Update::Kind::kSnapshot) {
+      // Only the next effect confirms activation. A closed or failed
+      // callback never reaches here, even after a successful log edit.
+      if (progress.image_step == QUORUMKIT_RAFT_IMAGE_ACTIVATE_REOPEN) {
+        reopened = true;
+      } else if (progress.image_step == QUORUMKIT_RAFT_IMAGE_ACTIVATE_INSTALL && activated < UINT64_MAX) {
+        ++activated;
+      }
+
       progress.last_restore = progress.last_update;
       progress.image_step = QUORUMKIT_RAFT_IMAGE_IDLE;
       progress.image = {};
@@ -386,6 +396,43 @@ Result quorumkit_raft_peer_diagnostics(const quorumkit_raft_peer* peer, quorumki
   *out = peer->progress;
   out->stopped = peer->stopped;
   out->needs_drain = peer->pending || peer->reply_waiting;
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
+Result quorumkit_raft_peer_installations(const quorumkit_raft_peer* peer, quorumkit_raft_installations* out) {
+  if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  // The standalone driver has no dependency on the live peer header.
+  // Check every tag before copying its edit record through the C ABI.
+  using Suffix = raft::InstallProgress::Suffix;
+  using Step = raft::InstallProgress::Step;
+  static_assert(static_cast<int>(Suffix::kUndecided) == QUORUMKIT_RAFT_SUFFIX_UNDECIDED &&
+                static_cast<int>(Suffix::kKeep) == QUORUMKIT_RAFT_SUFFIX_KEEP &&
+                static_cast<int>(Suffix::kDiscard) == QUORUMKIT_RAFT_SUFFIX_DISCARD);
+  static_assert(static_cast<int>(Step::kNone) == QUORUMKIT_RAFT_EDIT_NONE &&
+                static_cast<int>(Step::kPublished) == QUORUMKIT_RAFT_EDIT_PUBLISHED &&
+                static_cast<int>(Step::kTruncated) == QUORUMKIT_RAFT_EDIT_TRUNCATED &&
+                static_cast<int>(Step::kCompacted) == QUORUMKIT_RAFT_EDIT_COMPACTED &&
+                static_cast<int>(Step::kLoadReturned) == QUORUMKIT_RAFT_EDIT_LOAD_RETURNED);
+
+  const auto& seen = peer->endpoint.Installs();
+  const auto& edits = seen.edits;
+  *out = {seen.offers,
+          seen.image_bytes,
+          seen.refused,
+          seen.covered,
+          seen.validated,
+          seen.published,
+          seen.ready,
+          peer->activated,
+          peer->reopened,
+          {seen.latest.term, seen.latest.index},
+          static_cast<uint8_t>(seen.outcome),
+          static_cast<uint8_t>(seen.publication),
+          static_cast<uint8_t>(edits.suffix),
+          static_cast<uint8_t>(edits.through),
+          {edits.cut.term, edits.cut.index},
+          edits.first_index};
   return QUORUMKIT_RAFT_PEER_OK;
 }
 

@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <system_error>
 
+#include "installations.hpp"
 #include "snapshot_events.hpp"
 #include "store.hpp"
 
@@ -62,6 +63,7 @@ class Endpoint final {
   std::error_code SaveSnapshot(TimeMs now, std::string_view data);
   SnapshotSaves& Saves() noexcept { return saves_; }
   const SnapshotSaves& Saves() const noexcept { return saves_; }
+  const Installations& Installs() const noexcept { return installs_; }
 
   // The owner drains application work before export. No image means
   // the current published cut has yet to reach the requested index.
@@ -83,6 +85,7 @@ class Endpoint final {
   std::unique_ptr<Store> store_;
   std::vector<Update> updates_;
   SnapshotSaves saves_;
+  Installations installs_;
   std::optional<Candidate> candidate_;
   uint64_t sequence_ = 0;
   std::map<uint64_t, RequestToken> calls_;

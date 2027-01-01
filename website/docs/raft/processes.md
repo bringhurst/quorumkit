@@ -362,6 +362,49 @@ must authenticate the sender and prevent rollback. Older unversioned
 images need a coordinated upgrade from a trusted copy. Stock braft uses
 its own snapshot files.
 
+## Did B install the image twice?
+
+B loads the fee book and sends its reply. A misses the reply and sends
+the same image again. Read one copy of B's receiver report. Which
+counters should reach two?
+
+| Host | Read on B |
+| --- | --- |
+| C | `quorumkit_raft_peer_installations(peer, &view)` before close |
+| C++ | `peer.GetInstallations()` |
+| Java | `replica.installations()` |
+| Python | `peer.installations` |
+| Rust | `peer.installations()?` |
+
+The report counts offers after the packet, image and Raft checks.
+A damaged packet never enters that count. A well-formed request from
+an old leader can count as a refusal. `image_bytes` counts the whole
+encoded record for each offer, including retries. It excludes the route
+header and the outer count on disk.
+
+| Observation | Offers | Covered | Validated | Published | Ready | Activated | Reopened |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Waiting for the first decoder | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| The native driver queues the restore | 1 | 0 | 1 | 1 | 1 | 0 | 0 |
+| B finishes the restore | 1 | 0 | 1 | 1 | 1 | 1 | 0 |
+| A repeats the offer | 2 | 1 | 1 | 1 | 1 | 1 | 0 |
+| B restarts and loads the book from disk | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+
+The second offer reaches an index B already knows is committed. B can
+answer without another publication. The [delayed reply][install-retry]
+uses a 300 ms exchange deadline. At 299 ms A receives the first reply.
+At 300 ms the timeout wins and A needs the second offer.
+
+If B stops during installation, check the last validated cut and the
+first index before the edit. A matching term lets B keep the suffix.
+A conflicting log needs a truncation after publication. The last
+completed step tells Alice whether the log base moved. A failed sync
+can leave the disk ahead of that step. Stop the owner, preserve the
+files and [inspect the store](./voter-recovery.md#inspect-a-stopped-voter).
+Check [the last application update](./last-update.md) separately.
+
+[install-retry]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/raft/SnapshotDelayTest.java
+
 ## What if power fails before the log shrinks?
 
 A saves the fee book through index 7. Entry 8 adds 2. Power fails after

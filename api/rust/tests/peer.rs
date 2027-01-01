@@ -527,6 +527,7 @@ fn stop_above_snapshot() -> Result<(), PeerError> {
         assert!(view.stopped && view.needs_drain);
         assert!(view.log.unwrap().applied >= second.index);
         assert_eq!(view.last_restore, Some(cut));
+        assert_eq!(a.installations()?.reopened, 1);
         assert_eq!(view.last_update, Some(expected));
         assert_eq!(a.progress().last_update, Some(expected));
     }
@@ -794,6 +795,66 @@ fn a_transfer_back_does_not_revive_the_first_term() -> Result<(), PeerError> {
         Err(PeerError::NotLeader)
     ));
     assert_eq!(a.propose(now, current.term, b"Steve")?.index, 4);
+    Ok(())
+}
+
+#[test]
+fn covered_retry_does_not_activate_twice() -> Result<(), PeerError> {
+    use quorumkit::raft::{InstallPublication, InstallStep, OfferOutcome, SuffixDecision};
+
+    let registry = Registry::new();
+    let start = Instant::now();
+    let mut a = registry.create("a", &["a"], start)?;
+    let mut b = Peer::join_as_learner(
+        "registry",
+        "b",
+        registry.0.join("b"),
+        Sign::default(),
+        start,
+    )?;
+    let mut now = a.status()?.deadline;
+    a.tick(now)?;
+    let term = a.status()?.term;
+    let cut = a.propose(now, term, b"Steve")?;
+    a.snapshot(now)?;
+    let read = a.read_membership(now, term)?;
+    let current = a.check_membership(read)?.unwrap();
+    let _change = a.add_voter(now, "b", &current)?;
+    round(&mut a, &mut b, now)?;
+
+    now += Duration::from_millis(100);
+    a.tick(now)?;
+    let calls = a.take_requests()?;
+    assert_eq!(calls.len(), 1);
+    let offer = &calls[0];
+    // Lose the first reply. The same request still names the original cut.
+    let _lost = b.receive(now, "a", &offer.data)?;
+    let first = b.installations()?;
+    assert_eq!(first.outcome, OfferOutcome::Ready);
+    assert_eq!(first.publication, InstallPublication::Published);
+    assert_eq!(first.suffix, SuffixDecision::Discard);
+    assert_eq!(first.through, InstallStep::LoadReturned);
+    assert_eq!(first.first_index, Some(1));
+    assert_eq!(first.latest, Some(cut));
+    assert_eq!(first.cut, Some(cut));
+    assert_eq!((first.offers, first.activated, first.reopened), (1, 1, 0));
+
+    let reply = b.receive(now, "a", &offer.data)?;
+    a.complete(now, "b", offer.ticket, &reply)?;
+    let retry = b.installations()?;
+    assert_eq!(retry.outcome, OfferOutcome::Covered);
+    assert_eq!((retry.offers, retry.covered, retry.validated), (2, 1, 1));
+    assert_eq!((retry.published, retry.ready, retry.activated), (1, 1, 1));
+    assert_eq!(retry.image_bytes, 2 * first.image_bytes);
+    drop(b);
+
+    let back = registry.reopen("b", now)?;
+    let loaded = back.installations()?;
+    assert_eq!(
+        (loaded.offers, loaded.activated, loaded.reopened),
+        (0, 0, 1)
+    );
+    assert_eq!(loaded.cut, None);
     Ok(())
 }
 

@@ -31,6 +31,16 @@ void CheckImage(Peer& peer, uint64_t term, bool transfer, bool restored) {
   assert(!restored || (view.last_restore->term == term && view.last_restore->index == cut));
   assert(view.last_update.value().term == term && view.last_update->index == gus);
 
+  const auto seen = peer.GetInstallations();
+  assert(seen.reopened + seen.activated == restored);
+  assert(seen.validated == seen.published && seen.published == seen.ready && seen.ready == seen.activated);
+  if (seen.activated) {
+    assert(seen.edits.cut.index == cut && seen.edits.cut.term == term && seen.edits.first_index == 1);
+    assert(seen.publication == Peer::Publication::kPublished);
+    assert(seen.edits.through == quorumkit::raft::InstallProgress::Step::kLoadReturned);
+    assert(seen.offers == 1 + seen.covered && seen.image_bytes == seen.offers * (kImageSize + 66));
+  }
+
   const auto batch = peer.TakeSnapshotSaves();
   assert(!batch.dropped && batch.records.size() == (restored ? 0u : 1u));
   assert(peer.LatestSnapshotSave().has_value() == !restored);
@@ -140,7 +150,10 @@ int main(int argc, char** argv) {
       peer.Step();
     }
 
-    if (restore) CheckImage(peer, last.position.term, transfer, true);
+    if (restore) {
+      assert(peer.GetInstallations().reopened == 1);
+      CheckImage(peer, last.position.term, transfer, true);
+    }
     std::cout << edits << std::endl;
     if (restore) {
       // Either voter can win the election. Keep the first one to
@@ -188,7 +201,10 @@ int main(int argc, char** argv) {
     peer.Step();
   }
 
-  if (transfer || phase == "snapshot") CheckImage(peer, transfer ? 2 : term, transfer, !leader);
+  if (transfer || phase == "snapshot") {
+    assert(!peer.GetInstallations().reopened);
+    CheckImage(peer, transfer ? 2 : term, transfer, !leader);
+  }
   std::cout << edits << std::endl;
   if (reopen) {
     return 0;

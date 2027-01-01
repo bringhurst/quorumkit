@@ -145,7 +145,8 @@ class ReplicaState final {
                                                 const std::function<std::error_code()>& prepare,
                                                 SnapshotAdmission& result);
   [[nodiscard]] std::error_code InstallSnapshot(uint64_t id, const StagedInstall* stage,
-                                                protocol::SnapshotResponse& response);
+                                                protocol::SnapshotResponse& response,
+                                                InstallProgress* progress = nullptr);
   [[nodiscard]] std::error_code CaptureAt(uint64_t applied, const CaptureSnapshot& capture);
   [[nodiscard]] std::error_code BuildSnapshot(std::string_view peer, protocol::SnapshotRequest& request, uint64_t& id);
   [[nodiscard]] bool HasPendingSnapshot(std::string_view peer, uint64_t id) const;

@@ -31,11 +31,26 @@ struct SnapshotPublication {
 
 using CaptureSnapshot = std::function<SnapshotPublication(const SnapshotMetadata&)>;
 
+// What finished before the first install error? The suffix decision
+// comes from Raft. A step counts only after its callback succeeds.
+// A failed publication can leave either image on disk. Ask the writer
+// which failure it saw before trying a fresh open.
+struct InstallProgress {
+  enum class Suffix { kUndecided, kKeep, kDiscard };
+  enum class Step { kNone, kPublished, kTruncated, kCompacted, kLoadReturned };
+
+  LogPosition cut{};
+  uint64_t first_index = 0;  // First visible position before the edit.
+  Suffix suffix = Suffix::kUndecided;
+  Step through = Step::kNone;
+};
+
 // Execute a snapshot install after Replica::InstallSnapshot has accepted it.
 // Call on the replica thread. Stop the replica on error and recover from disk
 // before using it again. Publication may have finished even if a later step fails.
 [[nodiscard]] std::error_code CommitSnapshotInstall(LogStorage& log, LogPosition snapshot, bool keep_suffix,
-                                                    const SnapshotActions& actions);
+                                                    const SnapshotActions& actions,
+                                                    InstallProgress* progress = nullptr);
 
 }  // namespace quorumkit::raft
 

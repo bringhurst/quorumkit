@@ -86,6 +86,16 @@ static void CheckImage(const struct Registry* registry, uint64_t term, bool rest
   assert(view.last_restore.index == (restored ? cut : 0) && view.last_restore.term == (restored ? term : 0));
   assert(view.last_update.index == gus && view.last_update.term == term);
 
+  quorumkit_raft_installations seen;
+  assert(quorumkit_raft_peer_installations(registry->peer, &seen) == QUORUMKIT_RAFT_PEER_OK);
+  assert(seen.reopened + seen.activated == (uint64_t)restored);
+  assert(seen.validated == seen.published && seen.published == seen.ready && seen.ready == seen.activated);
+  if (seen.activated) {
+    assert(seen.cut.index == cut && seen.cut.term == term && seen.first_index == 1);
+    assert(seen.publication == QUORUMKIT_RAFT_INSTALL_PUBLISHED && seen.through == QUORUMKIT_RAFT_EDIT_LOAD_RETURNED);
+    assert(seen.offers == 1 + seen.covered && seen.image_bytes == seen.offers * (kImageSize + 66));
+  }
+
   // Only the writer captured this image. records.py also checks the
   // bytes on disk, including the four-byte file frame omitted here.
   quorumkit_raft_snapshot_saves batch;
@@ -204,7 +214,12 @@ int main(int argc, char** argv) {
     }
 
     assert(result == QUORUMKIT_RAFT_PEER_OK);
-    if (restore) CheckImage(&registry, last.position.term, true);
+    if (restore) {
+      quorumkit_raft_installations loaded;
+      assert(quorumkit_raft_peer_installations(registry.peer, &loaded) == QUORUMKIT_RAFT_PEER_OK);
+      assert(loaded.reopened == 1 && !loaded.activated);
+      CheckImage(&registry, last.position.term, true);
+    }
     puts(registry.edits);
     if (restore) {
       while (replay && access(argv[5], F_OK) == 0) {
@@ -259,7 +274,12 @@ int main(int argc, char** argv) {
     Step(&registry);
   }
 
-  if (transfer || snapshot) CheckImage(&registry, transfer ? 2 : registry.term, !leader);
+  if (transfer || snapshot) {
+    quorumkit_raft_installations live;
+    assert(quorumkit_raft_peer_installations(registry.peer, &live) == QUORUMKIT_RAFT_PEER_OK);
+    assert(!live.reopened);
+    CheckImage(&registry, transfer ? 2 : registry.term, !leader);
+  }
   puts(registry.edits);
 
   if (!reopen) {

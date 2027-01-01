@@ -133,6 +133,23 @@ final class Resize {
       throw new AssertionError(view);
     }
 
+    var seen = owner.installations();
+    if (seen.reopened() + seen.activated() != (restored ? 1 : 0)
+        || seen.validated() != seen.published()
+        || seen.published() != seen.ready()
+        || seen.ready() != seen.activated()) {
+      throw new AssertionError(seen);
+    }
+    if (seen.activated() != 0
+        && (!seen.edit().cut().orElseThrow().equals(snapshot)
+            || seen.edit().firstIndex().orElseThrow() != 1
+            || seen.edit().publication() != Installations.Publication.PUBLISHED
+            || seen.edit().through() != Installations.Step.LOAD_RETURNED
+            || seen.offers() != 1 + seen.covered()
+            || seen.imageBytes() != seen.offers() * (IMAGE_SIZE + 66L))) {
+      throw new AssertionError(seen);
+    }
+
     var batch = owner.takeSnapshotSaves();
     if (batch.dropped() != 0
         || batch.records().size() != (restored ? 0 : 1)
@@ -170,7 +187,7 @@ final class Resize {
       try (var learner = group.joinAsLearner().open(edits)) {
         learner.awaitAppliedAfter(transfer ? 5 : 10, WAIT);
         if (transfer) {
-          if (restores.get() != 1) {
+          if (restores.get() != 1 || learner.installations().activated() != 1) {
             throw new AssertionError("Missing restore");
           }
           checkImage(learner, 2, /* transfer= */ true, /* restored= */ true);
@@ -185,6 +202,9 @@ final class Resize {
         var last = new CommitPosition(args[5], Long.parseLong(args[6]), Long.parseLong(args[7]));
         var state = replica.readAtLeast(last, WAIT);
         if (restore) {
+          if (replica.installations().reopened() != 1) {
+            throw new AssertionError("Missing disk activation");
+          }
           checkImage(replica, last.term(), transfer, /* restored= */ true);
         }
         if (replay) {

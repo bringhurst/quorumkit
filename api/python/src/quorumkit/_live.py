@@ -22,12 +22,14 @@ from quorumkit._native import Bytes, uint64
 from quorumkit._raft_progress import (
     ApplicationProgress,
     Diagnostics,
+    Installations,
     LogPosition,
     SaveReports,
     SnapshotSave,
     SnapshotSaves,
 )
 from quorumkit._raft_progress import diagnostics as _diagnostics
+from quorumkit._raft_progress import installations as _installations
 from quorumkit._session import Session
 from quorumkit._voters import encode_name as _name
 
@@ -297,6 +299,7 @@ class Peer(Session):
     ) -> None:
         lib = native.library()
         final = native.Diagnostics()
+        installs = native.Installations()
         saves = SaveReports(lib)
 
         def close(handle: ctypes.c_void_p) -> None:
@@ -308,6 +311,7 @@ class Peer(Session):
                     == native.OK
                 ):
                     final.stopped = True
+                lib.quorumkit_raft_peer_installations(handle, installs)
                 saves.finish(handle)
             finally:
                 lib.quorumkit_raft_peer_close(handle)
@@ -315,6 +319,7 @@ class Peer(Session):
         super().__init__(close)
         self._lib = lib
         self._final = final
+        self._installs = installs
         self._saves = saves
         self._group = _name(group)
         self._last_update: LogPosition | None = None
@@ -517,6 +522,19 @@ class Peer(Session):
             if self._lib.quorumkit_raft_peer_diagnostics(self._handle, view):
                 raise RuntimeError("Cannot read Raft diagnostics")
             return _diagnostics(view)
+
+    @property
+    def installations(self) -> Installations:
+        """Copy receiver progress even after a decoder or activation failed."""
+        self._check_owner()
+        if self._final.stopped:
+            return _installations(self._installs)
+
+        with self._call():
+            view = native.Installations()
+            if self._lib.quorumkit_raft_peer_installations(self._handle, view):
+                raise RuntimeError("Cannot read Raft install progress")
+            return _installations(view)
 
     @property
     def progress(self) -> ApplicationProgress:

@@ -4,12 +4,16 @@
 
 mod backup;
 mod diagnostics;
+mod installations;
 mod membership;
 mod saves;
 mod seed;
 mod write;
 
 pub use backup::{Backup, BackupError, BackupOptions};
+pub use installations::{
+    InstallPublication, InstallStep, Installations, OfferOutcome, SuffixDecision,
+};
 pub(super) use saves::Batch;
 pub use saves::{SaveResult, SnapshotSave, SnapshotSaves};
 pub use seed::{SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, restore_seed};

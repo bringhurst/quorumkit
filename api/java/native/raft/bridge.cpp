@@ -91,6 +91,27 @@ class Bridge final : public quorumkit::java::Handle {
     output.Long(save.publish_ns);
   }
 
+  // Prefix only turns that handle an offer or its validation ticket.
+  // The application counts activation after this downcall returns.
+  void WriteInstalls() {
+    const auto& seen = endpoint_->Installs();
+    output.Byte(5);
+    output.Long(seen.offers);
+    output.Long(seen.image_bytes);
+    output.Long(seen.refused);
+    output.Long(seen.covered);
+    output.Long(seen.validated);
+    output.Long(seen.published);
+    output.Long(seen.ready);
+    output.Position(seen.latest);
+    output.Byte(static_cast<uint8_t>(seen.outcome));
+    output.Byte(static_cast<uint8_t>(seen.publication));
+    output.Byte(static_cast<uint8_t>(seen.edits.suffix));
+    output.Byte(static_cast<uint8_t>(seen.edits.through));
+    output.Position(seen.edits.cut);
+    output.Long(seen.edits.first_index);
+  }
+
   void Run(Op op, TimeMs now, Reader input) {
     output = {};
     uint64_t index = 0;
@@ -104,7 +125,19 @@ class Bridge final : public quorumkit::java::Handle {
     } else if (op == Op::Prepared) {
       const auto ticket = input.Number();
       input.End();
-      reply = endpoint_->Prepared(now, ticket);
+      const auto* pending = endpoint_->Pending();
+      const bool install = pending && pending->ticket == ticket && pending->download;
+      try {
+        reply = endpoint_->Prepared(now, ticket);
+      } catch (const std::exception& failure) {
+        // Preserve the last completed edit even if the driver stopped.
+        if (!install) throw;
+        WriteInstalls();
+        output.Byte(6);
+        output.Bytes(failure.what());
+        return;
+      }
+      if (install) WriteInstalls();
     } else if (op == Op::Restart) {
       reads_.clear();
       endpoint_->Restart(now);
@@ -117,6 +150,7 @@ class Bridge final : public quorumkit::java::Handle {
         return;
       }
     } else {
+      const auto offers = endpoint_->Installs().offers;
       try {
         error = Event(op, now, input, index, reply);
       } catch (const InvalidPacket&) {
@@ -128,6 +162,10 @@ class Bridge final : public quorumkit::java::Handle {
       } catch (const std::system_error& e) {
         error = e.code();
       }
+
+      // The counter only tracks checked offers. After saturation copy
+      // each receive so a later outcome can still replace the last one.
+      if (op == Op::Receive && (offers == UINT64_MAX || offers != endpoint_->Installs().offers)) WriteInstalls();
     }
 
     if (const auto* image = endpoint_->Pending()) {

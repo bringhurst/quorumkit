@@ -152,6 +152,27 @@ class SnapshotSaves(ctypes.Structure):
     ]
 
 
+class Installations(ctypes.Structure):
+    _fields_ = [
+        ("offers", _word),
+        ("image_bytes", _word),
+        ("refused", _word),
+        ("covered", _word),
+        ("validated", _word),
+        ("published", _word),
+        ("ready", _word),
+        ("activated", _word),
+        ("reopened", _word),
+        ("latest", Position),
+        ("outcome", ctypes.c_uint8),
+        ("publication", ctypes.c_uint8),
+        ("suffix", ctypes.c_uint8),
+        ("through", ctypes.c_uint8),
+        ("cut", Position),
+        ("first_index", _word),
+    ]
+
+
 class LogProgress(ctypes.Structure):
     _fields_ = [
         ("snapshot", Position),
@@ -250,6 +271,10 @@ def library() -> ctypes.CDLL:
         ctypes.POINTER(SnapshotSaves),
     ]
     lib.quorumkit_raft_peer_inspect.argtypes = [_handle, ctypes.POINTER(View)]
+    lib.quorumkit_raft_peer_installations.argtypes = [
+        _handle,
+        ctypes.POINTER(Installations),
+    ]
     lib.quorumkit_raft_peer_diagnostics.argtypes = [
         _handle,
         ctypes.POINTER(Diagnostics),
