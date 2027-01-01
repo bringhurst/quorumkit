@@ -479,7 +479,7 @@ class Peer(Session):
                 if effect.kind == native.RESTORE:
                     activate = None
 
-    def _event(self, call: Callable[..., int], *args: object) -> None:
+    def _run(self, call: Callable[..., int], *args: object) -> int:
         now = uint64(self._clock())
         try:
             result = call(self._handle, now, *args)
@@ -490,15 +490,21 @@ class Peer(Session):
                 native.BUSY,
                 native.STALE,
                 native.CANCELLED,
+                native.SNAPSHOT_TOO_LARGE,
             ):
                 raise RuntimeError("Raft stopped. A request may have committed")
 
             self._drain()
+            return result
         except BaseException:
             # Never release a reply after a failed or interrupted apply.
             self._stop()
             raise
 
+    def _event(self, call: Callable[..., int], *args: object) -> None:
+        result = self._run(call, *args)
+        if result == native.SNAPSHOT_TOO_LARGE:
+            raise ValueError("Snapshot exceeds the state limit")
         if result == native.INVALID:
             raise ValueError("Invalid Raft event, route or time")
         if result == native.NOT_LEADER:

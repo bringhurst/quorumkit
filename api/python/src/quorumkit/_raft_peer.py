@@ -138,6 +138,49 @@ class Policy(ctypes.Structure):
     ]
 
 
+class CaptureLimits(ctypes.Structure):
+    _fields_ = [
+        ("jobs", ctypes.c_uint32),
+        ("memory_bytes", _word),
+        ("staging_bytes", _word),
+        ("reserve_bytes", _word),
+        ("bytes_per_second", _word),
+        ("burst_bytes", _word),
+    ]
+
+
+class CaptureRequest(ctypes.Structure):
+    _fields_ = [
+        ("policy", Policy),
+        ("check", ctypes.c_uint8),
+        ("max_state_bytes", _word),
+        ("host_bytes", _word),
+        ("growth_bytes", _word),
+        ("block_bytes", _word),
+        ("minimum", _word),
+        ("deadline_ms", _word),
+        ("has_free_bytes", ctypes.c_bool),
+        ("free_bytes", _word),
+        ("has_pool_ms", ctypes.c_bool),
+        ("pool_ms", _word),
+    ]
+
+
+class _CaptureTicket(ctypes.c_void_p):
+    # Keep a view of the result field. Plain c_void_p reads as an int.
+    pass
+
+
+class CaptureAdmission(ctypes.Structure):
+    _fields_ = [
+        ("outcome", ctypes.c_uint8),
+        ("trigger", ctypes.c_uint8),
+        ("index", _word),
+        ("retry_ms", _word),
+        ("ticket", _CaptureTicket),
+    ]
+
+
 class Decision(ctypes.Structure):
     _fields_ = [("action", ctypes.c_uint8), ("deadline_ms", _word)]
 
@@ -407,5 +450,27 @@ def library() -> ctypes.CDLL:
         ctypes.c_uint8,
         ctypes.POINTER(Advice),
     ]
+    lib.quorumkit_raft_capture_pool_open.argtypes = [
+        ctypes.POINTER(CaptureLimits),
+        ctypes.POINTER(_handle),
+    ]
+    lib.quorumkit_raft_capture_pool_close.argtypes = [_handle]
+    lib.quorumkit_raft_capture_pool_close.restype = None
+    lib.quorumkit_raft_peer_reserve_capture.argtypes = [
+        _handle,
+        _handle,
+        _word,
+        ctypes.POINTER(CaptureRequest),
+        ctypes.POINTER(CaptureAdmission),
+    ]
+    lib.quorumkit_raft_peer_publish_capture.argtypes = [
+        _handle,
+        _word,
+        _handle,
+        SnapshotBytes,
+        ctypes.POINTER(Position),
+    ]
+    lib.quorumkit_raft_capture_ticket_close.argtypes = [_handle]
+    lib.quorumkit_raft_capture_ticket_close.restype = None
     lib.quorumkit_raft_peer_snapshot.argtypes = [_handle, _word, SnapshotBytes]
     return lib
