@@ -19,7 +19,7 @@ cp "api/java/build/classes/java/test/${package}/"{Resize,FeeReplay}.class "${wor
 awk '/^```java$/ { print_code = (++example == 2); next }
      /^```$/ { print_code = 0 }
      print_code' website/docs/java/correction.md > "${work}/RegistryPeer.java"
-javac -proc:none -cp "${sdk}/quorumkit-all.jar" -d "${work}" \
+javac -proc:none -Xlint:all -Werror -cp "${sdk}/quorumkit-all.jar" -d "${work}" \
   "${work}/RegistryPeer.java" tests/interop/raft/BackupBook.java
 
 checks=(test_fee_replay.py installed.py backup_pairs.py)
