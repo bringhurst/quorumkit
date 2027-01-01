@@ -37,6 +37,8 @@ void Endpoint::Restart(TimeMs now) {
   calls_.clear();
   updates_.clear();
   transfers_.reset();
+  sender_.reset();
+  pool_.reset();
   transfer_wait_.reset();
   saves_ = {};
   installs_ = {};
@@ -128,17 +130,56 @@ void Endpoint::PaceTransfers(ByteRate rate) {
     throw std::invalid_argument("Use a burst large enough for any native snapshot");
   }
 
-  // The driver belongs to this endpoint and dies before its store or
-  // bucket. Charge at offer time, including when a reply later gets lost.
-  auto& owner = driver();
   ByteBucket bucket(rate);
-  detail::DriverAccess::SnapshotCredit(owner, [this](std::string_view peer, TimeMs now) {
-    const auto bytes = InstallBytes(config_, peer, store_->ImageBytes().value());
-    transfer_wait_ = transfers_->Spend(now, bytes);
-    if (transfer_wait_) offers_.Paced();
-    return !transfer_wait_;
-  });
+  CheckOffers();
   transfers_ = bucket;
+}
+
+void Endpoint::ShareTransfers(const OfferPool& pool) {
+  if (Format().empty() || pool_ || offers_.encoded || detail::DriverAccess::QueuedSnapshot(driver())) {
+    throw std::invalid_argument("Attach one transfer pool before sending snapshots");
+  }
+
+  auto sender = std::make_shared<const OfferPool::Sender>();
+  CheckOffers();
+  sender_ = std::move(sender);
+  pool_ = pool;
+}
+
+void Endpoint::CheckOffers() {
+  // Install one check in either configuration order. The driver belongs
+  // to this endpoint and dies before its store, pool and bucket.
+  detail::DriverAccess::SnapshotCredit(driver(), [this](std::string_view peer, TimeMs now, detail::OfferCredit& slot) {
+    return ReserveOffer(peer, now, slot);
+  });
+}
+
+bool Endpoint::ReserveOffer(std::string_view peer, TimeMs now, detail::OfferCredit& credit) {
+  const auto image = store_->ImageBytes().value();
+  const auto bytes = InstallBytes(config_, peer, image);
+
+  // Test the rate on a copy. A sender waiting for memory spends no
+  // rate credit. Once admitted, a lost reply gives no refund.
+  auto bucket = transfers_;
+  if (bucket) {
+    transfer_wait_ = bucket->Spend(now, bytes);
+    if (transfer_wait_) {
+      offers_.Paced();
+      return false;
+    }
+  }
+
+  if (pool_) {
+    credit = pool_->Try(sender_, image, bytes, now);
+    if (!credit) {
+      transfer_wait_ = Deferred{Deferred::Reason::kFull};
+      return false;
+    }
+  }
+
+  transfer_wait_.reset();
+  transfers_ = bucket;
+  return true;
 }
 
 std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
@@ -220,7 +261,9 @@ std::vector<Call> Endpoint::TakeRequests() {
       throw std::overflow_error("Raft call numbers exhausted");
     }
 
-    outgoing.push_back({++sequence_, request.token.peer, Encode(request, *store_), request.token.kind});
+    // The call holds the bytes. Its matching ticket keeps the same
+    // reservation through transport completion, even after a step-down.
+    outgoing.emplace_back(++sequence_, request.token, Encode(request, *store_));
     const auto& token = calls_.emplace(sequence_, std::move(request.token)).first->second;
     if (token.kind == RequestKind::kSnapshot) {
       const auto cut = std::get<protocol::SnapshotRequest>(request.request).snapshot.position;

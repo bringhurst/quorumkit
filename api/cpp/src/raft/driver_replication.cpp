@@ -107,7 +107,7 @@ std::error_code Driver::AppendProposals(TimeMs now, EntryKind kind, std::span<co
   return QueueAppends();
 }
 
-std::error_code Driver::QueueSnapshot(std::string_view peer) {
+std::error_code Driver::QueueSnapshot(std::string_view peer, detail::OfferCredit credit) {
   protocol::SnapshotRequest request;
   uint64_t id;
   if (auto error = replica_->BuildSnapshot(peer, request, id)) {
@@ -118,7 +118,8 @@ std::error_code Driver::QueueSnapshot(std::string_view peer) {
                                  .kind = RequestKind::kSnapshot,
                                  .term = request.term,
                                  .id = id,
-                                 .queued_at = now_},
+                                 .queued_at = now_,
+                                 .offer_credit = std::move(credit)},
                        .request = std::move(request)});
   return {};
 }
@@ -141,8 +142,9 @@ std::error_code Driver::OfferSnapshots(std::span<std::string_view> waiting) {
   for (const auto peer : waiting.first(std::min(waiting.size(), limit - busy))) {
     // Leave the first waiting destination in place until the packet
     // fits. The next heartbeat retries. Ordinary appends are ready now.
-    if (snapshot_credit_ && !snapshot_credit_(peer, now_)) break;
-    if (auto ec = QueueSnapshot(peer)) {
+    detail::OfferCredit credit;
+    if (snapshot_credit_ && !snapshot_credit_(peer, now_, credit)) break;
+    if (auto ec = QueueSnapshot(peer, std::move(credit))) {
       return ec;
     }
     last_snapshot_peer_ = peer;

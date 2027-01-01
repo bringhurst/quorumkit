@@ -515,6 +515,100 @@ void ProtectSuffix(const fs::path& root, bool expire) {
   assert(now < until && ready());
 }
 
+// Get a refusal from each empty learner. The next heartbeat needs an
+// offer. No offer can leave before the host collects its packet.
+raft::TimeMs PrepareOffers(Endpoint& a, size_t size, const raft::DriverOptions& timing) {
+  const auto now = Tick(a);
+  const auto term = View(a).term;
+  raft::LogPosition fee;
+  assert(!a.driver().Submit(now, term, "7", fee));
+  assert(a.TakeUpdates().at(0).data == "7");
+  assert(!a.SaveSnapshot(now, std::string(size, '7')));
+
+  raft::MembershipRead read;
+  raft::MembershipView current;
+  assert(!a.driver().BeginMembershipRead(now, term, read));
+  assert(!a.driver().CheckMembershipRead(read, current));
+  assert(!a.driver().ChangeVoters(now, current, {"a", "b", "ferry"}));
+  const auto probes = a.TakeRequests();
+  assert(probes.size() == 2);
+  for (const auto& probe : probes) {
+    Endpoint empty({a.config().group_id, probe.peer, {}}, timing, "", true, "book/1", now);
+    assert(!a.Complete(now, probe.peer, probe.id, empty.Receive(now, "a", probe.packet)));
+  }
+  return now;
+}
+
+// The two districts have the same voter names. Only one packet fits.
+// Hide the waiting group's image to catch a read before reservation.
+void ShareOffers(const fs::path& root) {
+  using namespace raft::peer;
+  constexpr size_t burst = kInstallHeader + kImage;
+  const OfferPool pool({1, kImage + 2 * burst, 2, 100}, OfferPool::Clock::kSharedTicks);
+  const raft::DriverOptions timing{.election_jitter_ms = 0, .heartbeat_ms = 10, .write_during_catchup = true};
+  Endpoint north({"book", "a", {{"a"}, {}}}, timing, "", true, "book/1", 0);
+  Endpoint south({"fees", "a", {{"a"}, {}}}, timing, root, true, "book/1", 0);
+  north.ShareTransfers(pool);
+  north.PaceTransfers({1000000, burst});
+  south.PaceTransfers({1, burst});
+  south.ShareTransfers(pool);
+  try {
+    south.ShareTransfers(pool);
+    assert(false);
+  } catch (const std::invalid_argument&) {
+  }
+
+  constexpr size_t size = 36 * 1024 * 1024;
+  const auto start = PrepareOffers(north, 1, timing);
+  assert(PrepareOffers(south, size, timing) == start);
+  auto now = Tick(north);
+  assert(north.Offers().encoded == 0 && pool.Usage()->bytes == 61 + 2 * 88);
+  const auto image = root / "quorumkit" / "image";
+  const auto hidden = root / "hidden";
+  fs::rename(image, hidden);
+  assert(Tick(south) == now && south.TakeRequests().empty());
+  assert(south.TransferWait()->reason == Deferred::Reason::kFull);
+  assert(pool.Usage()->waiting == 1 && !south.Offers().encoded);
+
+  // Losing the call does not release the transport's packet. The
+  // current quorum can still charge another fee while both copies wait.
+  auto first = north.TakeRequests();
+  assert(first.size() == 1 && first.front().peer == "b");
+  assert(!north.Complete(now, "b", first.front().id, {}));
+  assert(pool.Usage()->jobs == 1);
+  raft::LogPosition fee;
+  assert(!south.driver().Submit(now, View(south).term, "2", fee));
+  assert(south.TakeUpdates().at(0).data == "2" && south.TakeRequests().empty());
+  assert(!south.driver().CheckApplied("fees", fee));
+
+  // North asks first. South has waited longer. Neither failed check
+  // can have spent the rate credit for the large packet.
+  first.clear();
+  assert(pool.Usage()->jobs == 0);
+  now = Tick(north);
+  assert(north.TakeRequests().empty() && pool.Usage()->waiting == 2);
+  fs::rename(hidden, image);
+  assert(Tick(south) == now);
+  assert(pool.Usage()->bytes == size + 60 + 2 * (size + 87));
+  auto next = south.TakeRequests();
+  assert(next.size() == 1 && next.front().peer == "b" && !south.TransferWait());
+  const auto ticket = next.front().id;
+  next.clear();
+  assert(south.Complete(now, "ferry", ticket, {}) == std::errc::invalid_argument);
+  assert(pool.Usage()->jobs == 1 && !south.Offers().paced);
+  assert(!south.Complete(now, "b", ticket, {}) && pool.Usage()->jobs == 0);
+
+  // A restart discards an unencoded offer. No transport call exists
+  // to return its ticket. The new open starts without a pool.
+  now = Tick(north);
+  assert(pool.Usage()->jobs == 1 && !pool.Usage()->waiting);
+  north.Restart(now);
+  assert(pool.Usage()->jobs == 0 && north.Pending());
+  assert(north.Prepared(now, north.Pending()->ticket).empty());
+  assert(north.TakeUpdates().at(0).kind == Update::Kind::kSnapshot);
+  north.ShareTransfers(pool);
+}
+
 // Give B and the ferry a shared burst. Fail the first send and take
 // the file away. No retry may read it or spend the next ticket early.
 void PaceOffers(const fs::path& root) {
@@ -536,25 +630,8 @@ void PaceOffers(const fs::path& root) {
   a.PaceTransfers({1000000, burst});
   reject({1000000, burst});
 
-  auto now = Tick(a);
-  const auto term = View(a).term;
-  raft::LogPosition fee;
-  assert(!a.driver().Submit(now, term, "7", fee));
-  assert(a.TakeUpdates().at(0).data == "7");
-  assert(!a.SaveSnapshot(now, std::string(size, '7')));
-  raft::MembershipRead read;
-  raft::MembershipView current;
-  assert(!a.driver().BeginMembershipRead(now, term, read));
-  assert(!a.driver().CheckMembershipRead(read, current));
-  assert(!a.driver().ChangeVoters(now, current, {"a", "b", "ferry"}));
-  const auto probes = a.TakeRequests();
-  assert(probes.size() == 2);
-  for (const auto& probe : probes) {
-    Endpoint empty({"fees", probe.peer, {}}, timing, "", true, "book/1", now);
-    assert(!a.Complete(now, probe.peer, probe.id, empty.Receive(now, "a", probe.packet)));
-  }
-
-  now = Tick(a);
+  PrepareOffers(a, size, timing);
+  const auto now = Tick(a);
   uint64_t ticket;
   {
     const auto first = a.TakeRequests();
@@ -691,6 +768,7 @@ int main() {
   Reopen(fs::path(path) / "b");
   Saturate();
   PaceOffers(fs::path(path) / "pacing");
+  ShareOffers(fs::path(path) / "sharing");
   WaitingBytes(fs::path(path) / "waiting");
   ProtectSuffix(fs::path(path) / "caught-up", false);
   ProtectSuffix(fs::path(path) / "expired", true);

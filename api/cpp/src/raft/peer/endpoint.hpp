@@ -6,6 +6,7 @@
 
 #include "capture_lease.hpp"
 #include "installations.hpp"
+#include "offer_pool.hpp"
 #include "snapshot_events.hpp"
 #include "store.hpp"
 #include "transfers.hpp"
@@ -21,10 +22,27 @@ struct Update {
 };
 
 struct Call {
-  uint64_t id;
+  Call() = default;
+  Call(uint64_t number, const RequestToken& token, std::string bytes)
+      : credit(token.offer_credit), id(number), peer(token.peer), packet(std::move(bytes)), kind(token.kind) {}
+
+  // Move the packet and credit together. Copying a packet would need
+  // another reservation. Destroy the bytes before returning the slot.
+  Call(Call&&) noexcept = default;
+  Call& operator=(Call&& other) noexcept {
+    credit.swap(other.credit);
+    std::swap(id, other.id);
+    peer.swap(other.peer);
+    packet.swap(other.packet);
+    std::swap(kind, other.kind);
+    return *this;
+  }
+
+  detail::OfferCredit credit;
+  uint64_t id = 0;
   std::string peer;
   std::string packet;
-  RequestKind kind;
+  RequestKind kind{};
 };
 
 // A candidate owns its bytes across an application call. Reopen has no
@@ -66,6 +84,7 @@ class Endpoint final {
   // Set once per open. One sender bucket covers every destination and
   // every retry. A refusal consumes no ticket or image read.
   void PaceTransfers(ByteRate rate);
+  void ShareTransfers(const OfferPool& pool);
   std::optional<Deferred> TransferWait() const noexcept { return transfer_wait_; }
   const Candidate* Pending() const { return candidate_ ? &*candidate_ : nullptr; }
   std::string Prepared(TimeMs now, uint64_t ticket);
@@ -99,6 +118,8 @@ class Endpoint final {
 
  private:
   void Open(TimeMs now, std::optional<SnapshotMetadata> saved);
+  void CheckOffers();
+  bool ReserveOffer(std::string_view peer, TimeMs now, detail::OfferCredit& credit);
   std::error_code MergeCapture(TimeMs now, const LogUsage& usage, uint64_t minimum, CaptureInterest& out);
   std::error_code WriteSnapshot(TimeMs now, std::string_view data, SnapshotPlan::Action trigger);
 
@@ -108,6 +129,8 @@ class Endpoint final {
   std::unique_ptr<Store> store_;
   std::vector<Update> updates_;
   std::optional<ByteBucket> transfers_;
+  std::optional<OfferPool> pool_;
+  OfferPool::Owner sender_;
   std::optional<Deferred> transfer_wait_;
   SnapshotSaves saves_;
   Installations installs_;
