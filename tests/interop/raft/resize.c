@@ -279,12 +279,11 @@ int main(int argc, char** argv) {
 
   assert(result == QUORUMKIT_RAFT_PEER_OK);
   Drain(&registry, result);
+  quorumkit_raft_transfer_pool* stages = NULL;
   if (!leader && !reopen) {
     const quorumkit_raft_transfer_limits receives = {1, 476 << 20, 6, 500, false};
-    quorumkit_raft_transfer_pool* stages;
     assert(quorumkit_raft_transfer_pool_open(&receives, &stages) == QUORUMKIT_RAFT_PEER_OK);
     assert(quorumkit_raft_peer_share_snapshot_installs(registry.peer, stages) == QUORUMKIT_RAFT_PEER_OK);
-    quorumkit_raft_transfer_pool_close(stages);
   }
 
   assert(quorumkit_raft_peer_connect(registry.peer, argv[4], transfer ? 9000 : 500) == QUORUMKIT_RAFT_PEER_OK);
@@ -354,6 +353,16 @@ int main(int argc, char** argv) {
     assert(quorumkit_raft_peer_installations(registry.peer, &live) == QUORUMKIT_RAFT_PEER_OK);
     assert(!live.reopened);
     CheckImage(&registry, transfer ? 2 : registry.term, !leader);
+  }
+
+  if (stages) {
+    quorumkit_raft_transfer_usage usage;
+    assert(quorumkit_raft_transfer_pool_read(stages, &usage) == QUORUMKIT_RAFT_PEER_OK);
+    assert(!usage.jobs && !usage.bytes && !usage.waiting);
+    // The checked image adds 66 bytes. Each of six packets adds the route too.
+    assert(usage.peak_jobs == (transfer ? 1u : 0u));
+    assert(usage.peak_bytes == (transfer ? kImageSize + 66 + 6 * (kImageSize + 97) : 0));
+    quorumkit_raft_transfer_pool_close(stages);
   }
   puts(registry.edits);
 

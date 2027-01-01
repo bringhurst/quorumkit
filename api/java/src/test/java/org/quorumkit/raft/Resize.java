@@ -281,6 +281,12 @@ final class Resize {
           }
           checkImage(learner, 2, /* transfer= */ true, /* restored= */ true);
         }
+
+        long peak = transfer ? IMAGE_SIZE + 66L + 6 * (IMAGE_SIZE + 97L) : 0;
+        var expected = new TransferPool.Usage(0, 0, transfer ? 1 : 0, peak, 0);
+        if (!stages.usage().orElseThrow().equals(expected)) {
+          throw new AssertionError("Unexpected receiver charge after installation");
+        }
         serve(Path.of(args[4]), learner.readLocal());
       }
       return;

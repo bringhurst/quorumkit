@@ -197,9 +197,8 @@ int main(int argc, char** argv) {
   };
 
   auto peer = Open(std::move(options), reopen);
-  if (!leader && !reopen) {
-    peer.ShareSnapshotInstalls(quorumkit::raft::TransferPool({1, 476 << 20, 6, 500, false}));
-  }
+  const quorumkit::raft::TransferPool stages({1, 476 << 20, 6, 500, false});
+  if (!leader && !reopen) peer.ShareSnapshotInstalls(stages);
 
   peer.Connect(argv[4], transfer ? 9000ms : 500ms);
 
@@ -261,6 +260,13 @@ int main(int argc, char** argv) {
   if (transfer || phase == "snapshot") {
     assert(!peer.GetInstallations().reopened);
     CheckImage(peer, transfer ? 2 : term, transfer, !leader);
+  }
+
+  if (!leader && !reopen) {
+    const auto usage = stages.Read().value();
+    assert(!usage.jobs && !usage.bytes && !usage.waiting);
+    const auto bytes = kImageSize + 66 + 6 * (kImageSize + 97);
+    assert(usage.peak_jobs == (transfer ? 1u : 0u) && usage.peak_bytes == (transfer ? bytes : 0));
   }
   std::cout << edits << std::endl;
   if (reopen) {
