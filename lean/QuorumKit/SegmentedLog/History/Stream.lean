@@ -21,6 +21,20 @@ structure Safe (feed : Feed) (flow : Flow) : Prop where
   records : flow.sent ≤ flow.edge.records
   bytes : feed.bytes flow.sent ≤ flow.edge.bytes
 
+private theorem bytes_mono (feed : Feed) {i j : Nat} (before : i ≤ j) : feed.bytes i ≤ feed.bytes j := by
+  -- Empty frames can leave the byte offset unchanged.
+  obtain ⟨tail, more⟩ := List.take_prefix_take_left (l := feed.records) before
+  simp [Feed.bytes, ← more, List.sum_append]
+
+/-- The pending records and bytes fill the gap between received and
+flushed. Neither count includes a packet that is still on the wire. -/
+theorem Safe.unflushed (safe : Safe feed flow) :
+    flow.durable + (flow.unflushed feed).records = flow.received ∧
+    feed.bytes flow.durable + (flow.unflushed feed).bytes = feed.bytes flow.received ∧
+    flow.received ≤ flow.edge.records ∧ feed.bytes flow.received ≤ flow.edge.bytes := by
+  exact ⟨Nat.add_sub_of_le safe.staged, Nat.add_sub_of_le (bytes_mono feed safe.staged),
+    Nat.le_trans safe.delivered safe.records, Nat.le_trans (bytes_mono feed safe.delivered) safe.bytes⟩
+
 theorem start (window : Window) : Safe feed { edge := window } := by
   constructor <;> simp [Feed.bytes]
 

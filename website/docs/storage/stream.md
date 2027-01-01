@@ -23,16 +23,31 @@ lake env lean --run lean/examples/segmented-log/Stream.lean
 ```text
 request 42: log 1, offset 24, charges 1
 new connection without a request ID: unknown
-fixed: 16 ticks, 72 bytes, peak backlog 2
-adaptive: 12 ticks, 72 bytes, peak backlog 4
+equal fixed: 16 ticks, 72 bytes, peak 2 records, 6 bytes
+equal adaptive: 12 ticks, 72 bytes, peak 4 records, 12 bytes
+mixed fixed: 21 ticks, 72 bytes, peak 2 records, 5 bytes
+mixed adaptive: 13 ticks, 72 bytes, peak 3 records, 9 bytes
 ```
 
 [The example](https://github.com/bringhurst/quorumkit/blob/master/lean/examples/segmented-log/Stream.lean)
-then copies 24 three-byte records. The repair disk skips the third flush
-of every four virtual ticks. Start with two records and six bytes. The
-adaptive sender adds one record after each prompt flush up to six and
-halves the window after a delay, down to one. Count the largest number
-of records awaiting flush. The timing depends on this schedule.
+then copies 24 records. First give each record three bytes. Then
+repeat a pattern of zero, five and four bytes. Both feeds have 72
+payload bytes. Which one takes longer to flush?
+
+The repair disk skips the third flush of every four virtual ticks.
+Start with two records and six bytes. The adaptive sender adds one
+record after each prompt flush up to six and halves the window after
+a delay, down to one. Allow three bytes per record with a minimum of
+five bytes so the largest record can always go through.
+
+Run with `--flush` to see the shape, sender and tick, both credit
+edges, the received and durable counts and the records and bytes
+awaiting flush. Sample just before each flush. On the first mixed
+tick an empty record and a five-byte record fill both record slots.
+The remaining byte cannot carry the next four-byte record. The
+[observer][observer] checks both limits on every tick.
+
+[observer]: https://github.com/bringhurst/quorumkit/blob/master/tests/simulation/storage/test_streams.py
 
 ## Can the third record still arrive?
 

@@ -40,6 +40,11 @@ structure Flow where
   edge : Window
   deriving DecidableEq, Repr
 
+/-- Pending payload on the repair disk. Count the complete records after
+its last flush, including empty ones. A lost ACK adds no disk backlog. -/
+def Flow.unflushed (flow : Flow) (feed : Feed) : Window :=
+  ⟨flow.received - flow.durable, feed.bytes flow.received - feed.bytes flow.durable⟩
+
 inductive Event where
   | send
   | receive (stream : Id) (sequence : Nat) (body : List UInt8)

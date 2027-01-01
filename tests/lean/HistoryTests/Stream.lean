@@ -40,6 +40,18 @@ private def shrinking := [Event.send, .send, first, .flush, .ack source.id 1 sma
 #guard (run (shrinking ++ [second])).received == 2
 #guard (run (shrinking ++ [second, .restart])).received == 1
 
+-- The second record counts once until the disk flushes it or crashes.
+#guard (run (shrinking ++ [second, second])).unflushed source == ⟨1, 3⟩
+#guard (run (shrinking ++ [second, .restart])).unflushed source == ⟨0, 0⟩
+#guard (run (shrinking ++ [second, .flush])).unflushed source == ⟨0, 0⟩
+
+-- With just one record credit, an empty body can fill the queue.
+private def blank : Feed := ⟨⟨42, 8⟩, [[], [15]]⟩
+private def openBlank : Flow := { edge := ⟨1, 1⟩ }
+private def queued := (openBlank.step blank .send).step blank (.receive blank.id 0 [])
+#guard queued.unflushed blank == ⟨1, 0⟩
+#guard (queued.step blank .send).sent == 1
+
 private def lost := shrinking ++ [second, .restart, second, .flush, .restart, second]
 private def recovered := lost ++ [.ack source.id 2 small, .commit 2, .ack source.id 1 large]
 

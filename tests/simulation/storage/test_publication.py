@@ -144,6 +144,23 @@ def test_expired_frame(
 
 
 @pytest.mark.usefixtures("cuts")
+def test_missing_result_after_roll(tmp_path: Path) -> None:
+    # Drop 42 from the middle of the image after the roll. Both counts
+    # still fit the file. Request 43 must keep its original offset two.
+    image = IMAGES[-1]
+    path = tmp_path / "6.data"
+    data = path.read_bytes()
+    first = HEADER.size + 1
+    last = len(data) - HEADER.size
+    assert HEADER.unpack_from(data, first) == (42, 7, 1, 3)
+    shortened = data[:first] + data[last:]
+    path.write_bytes(shortened)
+
+    with pytest.raises(ValueError, match="wrong position"):
+        replace(image, count=2, size=len(shortened)).load(tmp_path)
+
+
+@pytest.mark.usefixtures("cuts")
 def test_incomplete_files(tmp_path: Path) -> None:
     for image in IMAGES:
         path = tmp_path / f"{image.applied}.data"

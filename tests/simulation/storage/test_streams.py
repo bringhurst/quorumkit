@@ -1,6 +1,8 @@
 """Can the same peak hide a bad admission?"""
 
 import subprocess
+from bisect import bisect_right
+from itertools import accumulate
 from pathlib import Path
 
 import pytest
@@ -9,8 +11,8 @@ from streams import replay
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_disconnect() -> None:
-    trace = subprocess.check_output(
+def run_stream(option: str) -> str:
+    return subprocess.check_output(
         [
             "lake",
             "env",
@@ -18,11 +20,55 @@ def test_disconnect() -> None:
             "-DwarningAsError=true",
             "--run",
             "lean/examples/segmented-log/Stream.lean",
-            "--policy",
+            option,
         ],
         text=True,
         cwd=ROOT,
     )
+
+
+def test_flush_credit() -> None:
+    lines = iter(run_stream("--flush").splitlines())
+    for shape, sizes in [("equal", [3] * 24), ("mixed", [0, 5, 4] * 8)]:
+        ends = list(accumulate(sizes, initial=0))
+        for sender in ["fixed", "adaptive"]:
+            flushed = tick = 0
+            width, records, limit = 2, 2, 6
+            while flushed < len(sizes):
+                tick += 1
+                # Locate the last complete frame that fits both grants.
+                # An empty frame can end at the preceding byte offset.
+                received = min(records, bisect_right(ends, limit) - 1)
+                row = next(lines).split()
+                assert row[:2] == [shape, sender]
+                assert list(map(int, row[2:])) == [
+                    tick,
+                    records,
+                    limit,
+                    received,
+                    flushed,
+                    received - flushed,
+                    sum(sizes[flushed:received]),
+                ]
+
+                if tick % 4 == 3:
+                    continue
+                flushed = received
+                if sender == "adaptive":
+                    width = (
+                        max(1, width // 2)
+                        if tick % 4 == 0
+                        else min(6, width + 1)
+                    )
+
+                records = max(records, flushed + width)
+                limit = max(limit, ends[flushed] + max(5, 3 * width))
+
+    assert list(lines) == []
+
+
+def test_disconnect() -> None:
+    trace = run_stream("--policy")
     assert replay(trace.splitlines()) == "pass"
 
     # The peak stays at two. Version 2 has to wait for a slot.

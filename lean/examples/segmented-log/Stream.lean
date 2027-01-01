@@ -29,11 +29,20 @@ private def reconnect : IO Unit := do
   IO.println s!"request 42: log {original.lineage}, offset {original.offset}, charges {records.length}"
   IO.println "new connection without a request ID: unknown"
 
-private def transfer (adaptive : Bool) : IO Unit := do
-  let feed : Feed := ⟨⟨8, 2⟩, List.replicate 24 [41, 42, 43]⟩
+/-- Both feeds carry 72 bytes. An empty frame still spends record credit.
+Give a sender at least enough bytes for the largest single frame. -/
+private def grant (width : Nat) : Window := ⟨width, max 5 (3 * width)⟩
+
+private def transfer (adaptive uneven trace : Bool) : IO Unit := do
+  let records : List (List UInt8) := if uneven then
+    (List.replicate 8 [[], [41, 42, 43, 44, 45], [46, 47, 48, 49]]).flatten
+  else List.replicate 24 [41, 42, 43]
+  let feed : Feed := ⟨⟨8, 2⟩, records⟩
+  let kind := if adaptive then "adaptive" else "fixed"
+  let shape := if uneven then "mixed" else "equal"
   let mut width := 2
-  let mut flow : Flow := { edge := ⟨width, 3 * width⟩ }
-  let mut backlog := 0
+  let mut flow : Flow := { edge := grant width }
+  let mut peak : Window := ⟨0, 0⟩
 
   for tick in [1:41] do
     -- Fill both grants. A blocked send leaves the cursor in place.
@@ -42,17 +51,26 @@ private def transfer (adaptive : Bool) : IO Unit := do
       if sent.sent == flow.sent then break
       flow := sent.step feed (.receive feed.id flow.sent feed.records[flow.sent]!)
 
-    backlog := max backlog (flow.received - flow.durable)
+    -- Sample before a flush can hide the peak. The two maxima can
+    -- come from different ticks when the frame sizes vary.
+    let queued := flow.unflushed feed
+    peak := ⟨max peak.records queued.records, max peak.bytes queued.bytes⟩
+    if trace then
+      let edges := s!"{flow.edge.records} {flow.edge.bytes}"
+      let cursors := s!"{flow.received} {flow.durable}"
+      IO.println s!"{shape} {kind} {tick} {edges} {cursors} {queued.records} {queued.bytes}"
+
     if tick % 4 == 3 then continue
     flow := flow.step feed .flush
 
     if adaptive then
       width := if tick % 4 == 0 then max 1 (width / 2) else min 6 (width + 1)
 
-    flow := flow.step feed (.ack feed.id flow.durable ⟨width, 3 * width⟩)
+    flow := flow.step feed (.ack feed.id flow.durable (grant width))
     if flow.acknowledged == feed.records.length then
-      let kind := if adaptive then "adaptive" else "fixed"
-      IO.println s!"{kind}: {tick} ticks, {feed.bytes flow.durable} bytes, peak backlog {backlog}"
+      unless trace do
+        let work := s!"{tick} ticks, {feed.bytes flow.durable} bytes"
+        IO.println s!"{shape} {kind}: {work}, peak {peak.records} records, {peak.bytes} bytes"
       return
 
   throw (IO.userError "repair did not drain")
@@ -87,6 +105,8 @@ private def policy : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   if args == ["--policy"] then return ← policy
-  reconnect
-  transfer false
-  transfer true
+  let trace := args == ["--flush"]
+  unless trace do reconnect
+  for uneven in [false, true] do
+    transfer false uneven trace
+    transfer true uneven trace
