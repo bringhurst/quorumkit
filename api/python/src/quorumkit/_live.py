@@ -23,6 +23,9 @@ from quorumkit._raft_progress import (
     ApplicationProgress,
     Diagnostics,
     LogPosition,
+    SaveReports,
+    SnapshotSave,
+    SnapshotSaves,
 )
 from quorumkit._raft_progress import diagnostics as _diagnostics
 from quorumkit._session import Session
@@ -294,6 +297,7 @@ class Peer(Session):
     ) -> None:
         lib = native.library()
         final = native.Diagnostics()
+        saves = SaveReports(lib)
 
         def close(handle: ctypes.c_void_p) -> None:
             # Session has detached the handle. Keep the unfinished callback
@@ -304,12 +308,14 @@ class Peer(Session):
                     == native.OK
                 ):
                     final.stopped = True
+                saves.finish(handle)
             finally:
                 lib.quorumkit_raft_peer_close(handle)
 
         super().__init__(close)
         self._lib = lib
         self._final = final
+        self._saves = saves
         self._group = _name(group)
         self._last_update: LogPosition | None = None
         self._local = _name(local)
@@ -861,20 +867,45 @@ class Peer(Session):
                 Bytes.of(reply, native.MAX_PACKET),
             )
 
+    @property
+    def latest_snapshot_save(self) -> SnapshotSave | None:
+        """Copy the latest attempt without draining, even after a stop."""
+        self._check_owner()
+        if self._final.stopped:
+            return self._saves.latest(self._handle)
+        with self._call():
+            return self._saves.latest(self._handle)
+
+    def take_snapshot_saves(self) -> SnapshotSaves:
+        """Take completed attempts and their drop count once per batch."""
+        self._check_owner()
+        if self._final.stopped:
+            return self._saves.take(self._handle)
+        with self._call():
+            return self._saves.take(self._handle)
+
     def snapshot(self, state: bytes) -> None:
         """Save up to 64 MiB of state through the last applied entry."""
         with self._call():
             if self._prepare_restore is None:
                 raise ValueError("Open the voter with a snapshot reader")
 
-            # Refuse the state before ctypes makes a second copy.
+            if type(state) is not bytes:
+                raise TypeError("Encode the value as bytes")
+
+            # Borrow through the call. An oversized image reaches the
+            # owner's refusal counter without allocating a second image.
+            image = native.SnapshotBytes(state, len(state))
             limit = native.MAX_SNAPSHOT_BYTES
-            if type(state) is bytes and len(state) > limit:
+            if len(state) > limit:
+                result = self._lib.quorumkit_raft_peer_snapshot(
+                    self._handle, uint64(self._clock()), image
+                )
+                if result != native.SNAPSHOT_TOO_LARGE:
+                    self._stop()
+                    raise RuntimeError("Unexpected Raft snapshot limit")
                 raise ValueError(
                     f"Snapshot state: {len(state)} bytes, limit {limit}"
                 )
 
-            self._event(
-                self._lib.quorumkit_raft_peer_snapshot,
-                Bytes.of(state, limit),
-            )
+            self._event(self._lib.quorumkit_raft_peer_snapshot, image)

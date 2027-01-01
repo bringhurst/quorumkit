@@ -78,6 +78,7 @@ class TestPeer:
         with self.peer(bootstrap=["a"], apply=charge, restore=restore) as a:
             self.advance(a)
             term = a.status.term
+            assert a.latest_snapshot_save is None
             for size in (0, 1, limit - 1, limit):
                 a.snapshot(bytes([total]) * size)
                 a.propose(term, b"1")
@@ -89,12 +90,40 @@ class TestPeer:
                 assert total == 4 and a.status.applied == 5
             last = a.propose(term, b"1")
             assert total == 5 and last.index == 6
+            batch = a.take_snapshot_saves()
+            assert len(batch.records) == 6 and batch.dropped == 0
+            saved = batch.records[3]
+            assert saved.result is raft.SaveResult.COMPLETE
+            assert saved.cut == raft.LogPosition(term, 4)
+            assert saved.owner_ms == self.now
+            assert saved.image_bytes > saved.state_bytes == limit
+            assert saved.elapsed_ns >= saved.encode_ns + saved.publish_ns
+            assert a.take_snapshot_saves() == raft.SnapshotSaves((), 0)
 
+        assert a.latest_snapshot_save == batch.records[-1]
+        assert batch.records[-1].result is raft.SaveResult.TOO_LARGE
+        assert batch.records[-1].cut is None
         total = 0
         with self.peer(apply=charge, restore=restore) as reopened:
-            assert total == 3
+            assert total == 3 and reopened.latest_snapshot_save is None
             self.advance(reopened)
             assert total == 5 and reopened.progress.last_update == last
+
+    def test_stalled_snapshot_reader(self) -> None:
+        with self.peer(bootstrap=["a"], restore=lambda _: None) as a:
+            for _ in range(19):
+                with pytest.raises(ValueError):
+                    a.snapshot(b"")
+            self.advance(a)
+            a.snapshot(b"\x00\xff")
+
+        batch = a.take_snapshot_saves()
+        assert len(batch.records) == 16 and batch.dropped == 4
+        assert all(x.result is raft.SaveResult.REFUSED for x in batch.records)
+        assert a.take_snapshot_saves() == raft.SnapshotSaves((), 0)
+        last = a.latest_snapshot_save
+        assert last and last.result is raft.SaveResult.COMPLETE
+        assert last.cut and last.cut.index == 1 and last.state_bytes == 2
 
     def test_directory_owner_and_snapshot(self) -> None:
         images: list[raft.Entry] = []
@@ -112,6 +141,8 @@ class TestPeer:
                     a.take_requests,
                     lambda: a.progress,
                     lambda: a.diagnostics,
+                    lambda: a.latest_snapshot_save,
+                    a.take_snapshot_saves,
                 ):
                     with pytest.raises(RuntimeError):
                         other.submit(call).result()
@@ -590,6 +621,11 @@ class TestPeer:
             assert stopped.stopped and stopped.last_update == edit
             assert stopped.log is not None and stopped.log.snapshot is None
             assert stopped.log.tip == edit and stopped.log.first_index == 1
+            failed = a.latest_snapshot_save
+            assert failed and failed.result is raft.SaveResult.UNCHANGED
+            assert failed.cut == edit
+            assert a.take_snapshot_saves() == raft.SnapshotSaves((failed,), 0)
+            assert a.take_snapshot_saves() == raft.SnapshotSaves((), 0)
             with pytest.raises(RuntimeError):
                 a.tick()
 
