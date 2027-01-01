@@ -280,6 +280,17 @@ def test_bad_inputs(book: Book, pool: raft.SnapshotPool) -> None:
             pool.reserve(a, replace(request, free_bytes=False))
         with pytest.raises(OverflowError):
             pool.reserve(a, replace(request, host_bytes=1 << 64))
+        with pytest.raises(OverflowError):
+            pool.reserve(
+                a, replace(request, grace=raft.SnapshotGrace(1 << 64, 1))
+            )
+        with (
+            pytest.raises(ValueError),
+            pool.reserve(a, replace(request, grace=raft.SnapshotGrace(1, 0))),
+        ):
+            pytest.fail("A grace period needs a positive byte limit")
+
+        request = replace(request, grace=raft.SnapshotGrace(50, 4096))
         with (
             pytest.raises(ValueError),
             pool.reserve(a, replace(request, block_bytes=0)),

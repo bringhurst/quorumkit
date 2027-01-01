@@ -44,6 +44,11 @@ typedef struct {
   // the shared pool clock for pacing. By default now_ms serves both.
   bool has_pool_ms;
   uint64_t pool_ms;
+
+  // Off by default. Let a follower finish installing this base and
+  // replay its suffix before a routine entry or byte trigger moves it.
+  bool has_grace;
+  quorumkit_raft_snapshot_grace grace;
 } quorumkit_raft_capture_request;
 
 enum {
@@ -70,7 +75,7 @@ typedef struct {
   uint8_t outcome;    // QUORUMKIT_RAFT_CAPTURE_*
   uint8_t trigger;    // For RESERVED, the QUORUMKIT_RAFT_PLAN_* reason.
   uint64_t index;     // Applied index for RESERVED, current base for UNCHANGED.
-  uint64_t retry_ms;  // PACED uses the pool clock. Age and BACKOFF use voter time. Zero means no timer.
+  uint64_t retry_ms;  // PACED uses the pool clock. Other alarms use voter time. Zero means no timer.
   quorumkit_raft_capture_ticket* ticket;  // Owned only on RESERVED.
 } quorumkit_raft_capture_admission;
 
@@ -112,7 +117,9 @@ quorumkit_raft_peer_result quorumkit_raft_peer_check_capture(quorumkit_raft_peer
 
 // Call on the voter thread after draining the preceding event. Only OK
 // sets out. Only RESERVED allows encoding. Freeze the selected state on
-// this thread before letting the voter handle another event.
+// this thread before letting the voter handle another event. On REPLAY,
+// recheck on new log work, a follower reply or the returned deadline.
+// A pressure or manual request bypasses this delay.
 quorumkit_raft_peer_result quorumkit_raft_peer_reserve_capture(quorumkit_raft_peer* peer,
                                                                const quorumkit_raft_capture_pool* pool, uint64_t now_ms,
                                                                const quorumkit_raft_capture_request* request,

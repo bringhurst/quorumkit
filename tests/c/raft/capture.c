@@ -105,6 +105,10 @@ static void TwoBooks(void) {
   assert(quorumkit_raft_peer_request_capture(fees, now, 3, &interest) == QUORUMKIT_RAFT_PEER_OK);
   assert(interest.place == QUORUMKIT_RAFT_DEMAND_BEHIND && !interest.wait.instance && !interest.wanted);
 
+  request.has_grace = true;
+  request.grace = (quorumkit_raft_snapshot_grace){50, 0};
+  assert(quorumkit_raft_peer_reserve_capture(fees, pool, now, &request, &untouched) == QUORUMKIT_RAFT_PEER_INVALID);
+  request.grace.max_log_bytes = 4096;
   request.has_free_bytes = false;
   Ask(fees, pool, now, request, QUORUMKIT_RAFT_CAPTURE_UNKNOWN_SPACE);
   request.has_free_bytes = true;

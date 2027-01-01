@@ -55,7 +55,8 @@ CaptureRequest Request(const quorumkit_raft_capture_request& request) {
           request.minimum,
           request.deadline_ms,
           request.has_free_bytes ? std::optional{request.free_bytes} : std::nullopt,
-          request.has_pool_ms ? std::optional{request.pool_ms} : std::nullopt};
+          request.has_pool_ms ? std::optional{request.pool_ms} : std::nullopt,
+          request.has_grace ? std::optional{request.grace} : std::nullopt};
 }
 
 quorumkit_raft_peer_result Admission(uint64_t instance, CaptureAdmission result,

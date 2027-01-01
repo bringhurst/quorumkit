@@ -15,8 +15,8 @@ mod write;
 
 pub use backup::{Backup, BackupError, BackupOptions};
 pub use capture::{
-    SnapshotAdmission, SnapshotLimits, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSkip,
-    SnapshotTicket,
+    SnapshotAdmission, SnapshotGrace, SnapshotLimits, SnapshotPool, SnapshotRate, SnapshotRequest,
+    SnapshotSkip, SnapshotTicket,
 };
 pub use demand::{SnapshotInterest, SnapshotPlace, SnapshotWait};
 pub use installations::{

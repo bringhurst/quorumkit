@@ -16,6 +16,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "quorumkit/raft/capture.h"
+
 // A and B are enough to elect A. Leave C offline and try to answer B's
 // calls in C's name. No command can reach the application until the right voter
 // answers. See Raft, sections 5.2 and 5.3.
@@ -669,6 +671,31 @@ static void FailInstall(Peer* b, uint64_t now, Bytes packet, Position cut) {
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_STOPPED);
 }
 
+// A is still waiting for the original install reply. Leave the suffix
+// available until the alarm. No reservation or save starts before then.
+static void WaitForReplay(Peer* a, uint64_t now) {
+  const quorumkit_raft_capture_limits limits = {1, 1 << 20, 1 << 20, 4096, 0, 0};
+  quorumkit_raft_capture_pool* pool;
+  assert(quorumkit_raft_capture_pool_open(&limits, &pool) == QUORUMKIT_RAFT_PEER_OK);
+  const quorumkit_raft_capture_request request = {.policy = {.max_log_entries = {true, 1}, .min_gap = 1},
+                                                  .check = QUORUMKIT_RAFT_SNAPSHOT_ROUTINE,
+                                                  .max_state_bytes = 8,
+                                                  .host_bytes = 256,
+                                                  .block_bytes = 4096,
+                                                  .deadline_ms = now + 100,
+                                                  .has_free_bytes = true,
+                                                  .free_bytes = 1 << 20,
+                                                  .has_grace = true,
+                                                  .grace = {50, 4096}};
+  quorumkit_raft_capture_admission job;
+  assert(quorumkit_raft_peer_reserve_capture(a, pool, now, &request, &job) == QUORUMKIT_RAFT_PEER_OK);
+  assert(job.outcome == QUORUMKIT_RAFT_CAPTURE_REPLAY && !job.ticket && job.retry_ms == now + 50);
+  assert(quorumkit_raft_peer_reserve_capture(a, pool, now + 50, &request, &job) == QUORUMKIT_RAFT_PEER_OK);
+  assert(job.outcome == QUORUMKIT_RAFT_CAPTURE_RESERVED && job.index == 3);
+  quorumkit_raft_capture_ticket_close(job.ticket);
+  quorumkit_raft_capture_pool_close(pool);
+}
+
 // Stop in RESTORE before returning the install reply. The new owner
 // must load the image again and cannot release the previous owner's reply.
 static void StopDuringRestore(void) {
@@ -682,6 +709,11 @@ static void StopDuringRestore(void) {
   Take(a, QUORUMKIT_RAFT_APPLY);
   Drained(a);
   assert(quorumkit_raft_peer_snapshot(a, now, command) == QUORUMKIT_RAFT_PEER_OK);
+
+  Position later;
+  assert(quorumkit_raft_peer_submit(a, now, term, command, &later) == QUORUMKIT_RAFT_PEER_OK);
+  assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == 3);
+  Drained(a);
 
   const quorumkit_raft_peer_options learner = {"snapshot", "b",     "target", QUORUMKIT_RAFT_JOIN_AS_LEARNER,
                                                {0},        "sign/1"};
@@ -757,6 +789,7 @@ static void StopDuringRestore(void) {
   assert(retry.reopened == 1 && !retry.activated && !retry.validated && !retry.cut.index);
   assert(retry.image_bytes == ready.image_bytes && retry.image_bytes > command.size);
   assert(Reply(b).size);
+  WaitForReplay(a, now);
   quorumkit_raft_peer_close(b);
   quorumkit_raft_peer_close(a);
 

@@ -149,6 +149,10 @@ class CaptureLimits(ctypes.Structure):
     ]
 
 
+class CaptureGrace(ctypes.Structure):
+    _fields_ = [("max_delay_ms", _word), ("max_log_bytes", _word)]
+
+
 class CaptureRequest(ctypes.Structure):
     _fields_ = [
         ("policy", Policy),
@@ -163,6 +167,8 @@ class CaptureRequest(ctypes.Structure):
         ("free_bytes", _word),
         ("has_pool_ms", ctypes.c_bool),
         ("pool_ms", _word),
+        ("has_grace", ctypes.c_bool),
+        ("grace", CaptureGrace),
     ]
 
 

@@ -743,6 +743,32 @@ class TestPeer:
                 # B lacks the previous entry. A now offers its snapshot.
                 self.deliver(a, {"b": b})
                 (offer,) = a.take_requests()
+                # A has a second fee to save. Leave the suffix available
+                # while B still needs to install the earlier image.
+                request = raft.SnapshotRequest(
+                    policy=raft.SnapshotPolicy(max_log_entries=1),
+                    check=raft.SnapshotCheck.ROUTINE,
+                    max_state_bytes=8,
+                    host_bytes=256,
+                    growth_bytes=4096,
+                    block_bytes=4096,
+                    deadline_ms=self.now + 100,
+                    free_bytes=1 << 20,
+                    grace=raft.SnapshotGrace(50, 4096),
+                )
+                with (
+                    raft.SnapshotPool(
+                        jobs=1,
+                        memory_bytes=1 << 20,
+                        staging_bytes=1 << 20,
+                        reserve_bytes=4096,
+                    ) as pool,
+                    pool.reserve(a, request) as job,
+                ):
+                    assert job == raft.SnapshotSkipped(
+                        raft.SnapshotSkip.REPLAY, retry_ms=self.now + 50
+                    )
+
                 with pytest.raises(raft.ApplicationError) as error:
                     b.receive("a", offer.data)
                 assert isinstance(error.value.__cause__, ValueError)

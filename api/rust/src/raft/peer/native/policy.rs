@@ -220,20 +220,20 @@ impl Advice {
     }
 }
 
+// Both age and replay deadlines use whole ticks on the voter clock.
+pub(super) fn whole_millis(duration: Duration) -> Result<u64, PeerError> {
+    let ms = u64::try_from(duration.as_millis()).map_err(|_| PeerError::Invalid)?;
+    if Duration::from_millis(ms) != duration {
+        return Err(PeerError::Invalid);
+    }
+    Ok(ms)
+}
+
 impl TryFrom<SnapshotPolicy> for Policy {
     type Error = PeerError;
 
     fn try_from(limits: SnapshotPolicy) -> Result<Self, PeerError> {
-        let age = match limits.max_age {
-            Some(duration) => {
-                let ms = u64::try_from(duration.as_millis()).map_err(|_| PeerError::Invalid)?;
-                if Duration::from_millis(ms) != duration {
-                    return Err(PeerError::Invalid);
-                }
-                Some(ms)
-            }
-            None => None,
-        };
+        let age = limits.max_age.map(whole_millis).transpose()?;
         Ok(Self {
             entries: limit(limits.max_log_entries),
             bytes: limit(limits.max_log_bytes),

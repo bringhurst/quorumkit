@@ -20,6 +20,10 @@ class SnapshotPool final {
     uint64_t burst_bytes;  // Must cover a whole stage.
   };
 
+  // Maximum time on the voter clock and total visible log bytes
+  // above this base while a follower still needs its suffix.
+  using Grace = quorumkit_raft_snapshot_grace;
+
   struct Limits {
     uint32_t jobs;
     uint64_t memory_bytes;
@@ -40,7 +44,8 @@ class SnapshotPool final {
     uint64_t block_bytes;
     TimeMs deadline_ms;
     std::optional<uint64_t> free_bytes;
-    uint64_t minimum = 0;  // Inclusive. Zero asks for a new cut.
+    uint64_t minimum = 0;          // Inclusive. Zero asks for a new cut.
+    std::optional<Grace> grace{};  // Omit to keep routine captures immediate.
   };
 
   enum class Reason : uint8_t {
@@ -59,6 +64,7 @@ class SnapshotPool final {
     kClockLimit = QUORUMKIT_RAFT_CAPTURE_CLOCK_LIMIT,
     kBehind = QUORUMKIT_RAFT_CAPTURE_BEHIND,
     kBackoff = QUORUMKIT_RAFT_CAPTURE_BACKOFF,
+    kReplay = QUORUMKIT_RAFT_CAPTURE_REPLAY,
   };
 
   struct Skipped {
@@ -187,7 +193,9 @@ class SnapshotPool final {
                                                  request.free_bytes.has_value(),
                                                  request.free_bytes.value_or(0),
                                                  false,
-                                                 0};
+                                                 0,
+                                                 request.grace.has_value(),
+                                                 request.grace.value_or(Grace{})};
     quorumkit_raft_capture_admission out;
     CheckResult(voter, quorumkit_raft_peer_reserve_capture(peer, pool_.get(), now, &options, &out));
 
