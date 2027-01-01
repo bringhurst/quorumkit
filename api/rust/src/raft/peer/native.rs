@@ -4,6 +4,7 @@
 
 mod backup;
 mod capture;
+mod demand;
 mod diagnostics;
 mod installations;
 mod membership;
@@ -17,6 +18,7 @@ pub use capture::{
     SnapshotAdmission, SnapshotLimits, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSkip,
     SnapshotTicket,
 };
+pub use demand::{SnapshotInterest, SnapshotPlace, SnapshotWait};
 pub use installations::{
     InstallPublication, InstallStep, Installations, OfferOutcome, SuffixDecision,
 };

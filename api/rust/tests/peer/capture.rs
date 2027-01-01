@@ -3,8 +3,8 @@
 use super::{Registry, Sign};
 use quorumkit::raft::{
     Peer, PeerError, SaveResult, SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotLimits,
-    SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSkip, SnapshotTicket,
-    StateMachine,
+    SnapshotPlace, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSkip,
+    SnapshotTicket, StateMachine,
 };
 use std::sync::mpsc;
 use std::thread;
@@ -73,7 +73,15 @@ fn correction_during_encoding() -> Result<(), PeerError> {
         go.recv().unwrap();
         (job, frozen)
     });
+    let SnapshotPlace::Join(bob) = SnapshotPool::ask(&mut a, now, 0)?.place else {
+        panic!("expected the current job");
+    };
+    assert_eq!(bob.target(), first.index);
     let edit = a.propose(now, term, b"Steve")?;
+    let SnapshotPlace::Defer(carol) = SnapshotPool::ask(&mut a, now, 0)?.place else {
+        panic!("expected a later job");
+    };
+    assert_eq!(carol.target(), edit.index);
     assert!(matches!(a.snapshot(now), Err(PeerError::Busy)));
     resume.send(()).unwrap();
     let (mut stale, state) = worker.join().unwrap();
@@ -91,6 +99,13 @@ fn correction_during_encoding() -> Result<(), PeerError> {
     drop(stale);
     assert!(a.latest_snapshot_save()?.is_none());
 
+    let pending = bob.check(&mut a, now)?;
+    assert_eq!(pending.place, SnapshotPlace::Ready(bob));
+    assert_eq!(pending.wanted, Some(edit.index));
+    let request = SnapshotRequest {
+        minimum: pending.wanted.unwrap(),
+        ..request
+    };
     let mut current = reserved(pool.reserve(&mut a, now, request)?);
     let bytes = a.state()?.snapshot().unwrap();
     assert_eq!(current.publish(&mut a, now, &bytes)?, Some(edit));
@@ -100,10 +115,21 @@ fn correction_during_encoding() -> Result<(), PeerError> {
         skipped(pool.reserve(&mut a, now, request)?),
         SnapshotSkip::Unchanged(Some(edit.index))
     );
+    for wait in [bob, carol] {
+        let result = wait.check(&mut a, now)?;
+        assert_eq!(result.place, SnapshotPlace::Covered);
+        assert_eq!(result.base, Some(edit));
+        assert_eq!(result.wanted, None);
+    }
     assert_eq!(a.take_snapshot_saves()?.records.len(), 1);
     drop(a);
 
-    let back = registry.reopen("a", now)?;
+    let mut back = registry.reopen("a", now)?;
+    assert!(matches!(bob.check(&mut back, now), Err(PeerError::Invalid)));
+    assert_eq!(
+        SnapshotPool::ask(&mut back, now, first.index)?.base,
+        Some(edit)
+    );
     assert_eq!(back.state()?.name, b"Steve");
     assert_eq!(back.diagnostics()?.last_restore, Some(edit));
     Ok(())
