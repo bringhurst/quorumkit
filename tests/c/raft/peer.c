@@ -728,7 +728,17 @@ static void StopDuringRestore(void) {
 
   now += 100;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_snapshot_transfers traffic = {.encoded = 99};
+  assert(quorumkit_raft_peer_snapshot_transfers(NULL, &traffic) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_snapshot_transfers(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(traffic.encoded == 99);
+  assert(quorumkit_raft_peer_snapshot_transfers(a, &traffic) == QUORUMKIT_RAFT_PEER_OK);
+  assert(traffic.encoded == 1 && traffic.outstanding == 1 && traffic.latest.index == edit.index);
+  assert(!traffic.saturated && !traffic.retries && !traffic.paced && !traffic.replies);
+
+  // The observation did not release the packet or spend its ticket.
   const Effect send = Take(a, QUORUMKIT_RAFT_SEND);
+  assert(send.bytes.size == traffic.request_bytes && send.bytes.size == traffic.peak_request_bytes);
   Drained(a);
   FailInstall(b, now, send.bytes, edit);
   quorumkit_raft_peer_close(b);

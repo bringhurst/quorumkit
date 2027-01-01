@@ -400,6 +400,23 @@ Result quorumkit_raft_peer_diagnostics(const quorumkit_raft_peer* peer, quorumki
   return QUORUMKIT_RAFT_PEER_OK;
 }
 
+Result quorumkit_raft_peer_snapshot_transfers(const quorumkit_raft_peer* peer, quorumkit_raft_snapshot_transfers* out) {
+  if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) return QUORUMKIT_RAFT_PEER_INVALID;
+  const auto& sent = peer->endpoint.Offers();
+  *out = {sent.encoded,
+          sent.bytes,
+          sent.peak,
+          sent.retries,
+          sent.retry_bytes,
+          sent.outstanding,
+          sent.replies,
+          sent.no_reply,
+          sent.paced,
+          sent.saturated,
+          {sent.latest.term, sent.latest.index}};
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
 Result quorumkit_raft_peer_installations(const quorumkit_raft_peer* peer, quorumkit_raft_installations* out) {
   if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) return QUORUMKIT_RAFT_PEER_INVALID;
 

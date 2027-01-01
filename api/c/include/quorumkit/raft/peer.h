@@ -165,6 +165,23 @@ typedef struct {
   uint64_t first_index;  // First visible position before that edit, zero if undecided.
 } quorumkit_raft_installations;
 
+// Outgoing whole native snapshot packets on this open voter. Count the
+// route, term and image. A retry repeats a cut on the same replication
+// row. A term change or removal ends that row. No payloads are borrowed.
+typedef struct {
+  uint64_t encoded;
+  uint64_t request_bytes;
+  uint64_t peak_request_bytes;
+  uint64_t retries;
+  uint64_t retry_bytes;
+  uint64_t outstanding;                // The host has yet to complete these tickets.
+  uint64_t replies;                    // Decoded replies, including refusals and late answers.
+  uint64_t no_reply;                   // Failed calls, including malformed replies.
+  uint64_t paced;                      // Checks deferred before encoding by the byte limit.
+  bool saturated;                      // At least one total stopped at UINT64_MAX.
+  quorumkit_raft_log_position latest;  // Last encoded cut. Zero before the first.
+} quorumkit_raft_snapshot_transfers;
+
 typedef struct {
   const char* const* names;
   size_t count;
@@ -431,6 +448,12 @@ typedef struct {
 quorumkit_raft_peer_result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now_ms,
                                                              const quorumkit_raft_snapshot_policy* policy,
                                                              uint8_t request, quorumkit_raft_snapshot_advice* out);
+
+// Read on the opening thread, even during a drain or after STOPPED.
+// This does not release effects. A reply alone proves no activation.
+// Only OK sets out.
+quorumkit_raft_peer_result quorumkit_raft_peer_snapshot_transfers(const quorumkit_raft_peer* peer,
+                                                                  quorumkit_raft_snapshot_transfers* out);
 
 // Set the outbound snapshot rate once on this open voter after draining
 // its effects. Start with a full burst. Charge each whole native request,

@@ -115,6 +115,22 @@ class Peer final {
     InstallProgress edits;
   };
 
+  // Count whole outbound snapshot requests and the subset that repeat
+  // a cut on the same replication row. Each open starts at zero.
+  struct SnapshotTransfers {
+    uint64_t encoded;
+    uint64_t request_bytes;
+    uint64_t peak_request_bytes;
+    uint64_t retries;
+    uint64_t retry_bytes;
+    uint64_t outstanding;
+    uint64_t replies;  // Includes late and negative answers.
+    uint64_t no_reply;
+    uint64_t paced;
+    bool saturated;
+    std::optional<LogPosition> latest;
+  };
+
   enum class SaveResult : uint8_t {
     kComplete = QUORUMKIT_RAFT_SAVE_COMPLETE,
     kNoReader = QUORUMKIT_RAFT_SAVE_NO_READER,
@@ -342,6 +358,18 @@ class Peer final {
             Position(copy.image),
             Position(copy.last_restore),
             Position(copy.last_update)};
+  }
+
+  // Copy the sender counters without completing a call or draining an effect.
+  [[nodiscard]] SnapshotTransfers GetSnapshotTransfers() const {
+    CheckOwner();
+    auto copy = final_transfers_;
+    if (handle_ && quorumkit_raft_peer_snapshot_transfers(handle_.get(), &copy) != QUORUMKIT_RAFT_PEER_OK) {
+      throw Stopped();
+    }
+    return {copy.encoded,         copy.request_bytes, copy.peak_request_bytes, copy.retries, copy.retry_bytes,
+            copy.outstanding,     copy.replies,       copy.no_reply,           copy.paced,   copy.saturated,
+            Position(copy.latest)};
   }
 
   // Copy the receiver's work on this open, including after a failed load.
@@ -835,6 +863,7 @@ class Peer final {
     // before releasing the lease. Never ask for the next effect here.
     quorumkit_raft_peer_diagnostics(handle_.get(), &final_);
     quorumkit_raft_peer_installations(handle_.get(), &final_installs_);
+    quorumkit_raft_peer_snapshot_transfers(handle_.get(), &final_transfers_);
     quorumkit_raft_peer_latest_save(handle_.get(), &final_save_);
     quorumkit_raft_peer_take_saves(handle_.get(), &final_saves_);
     handle_.reset();
@@ -925,6 +954,7 @@ class Peer final {
   ApplicationProgress progress_;
   quorumkit_raft_diagnostics final_{};
   quorumkit_raft_installations final_installs_{};
+  quorumkit_raft_snapshot_transfers final_transfers_{};
   quorumkit_raft_snapshot_save final_save_{};
   quorumkit_raft_snapshot_saves final_saves_{};
   std::function<void(AppliedData)> apply_;
