@@ -1,4 +1,4 @@
-import QuorumKit.AtomicCommit.History.TwoPhase
+import QuorumKit.AtomicCommit.History.Checkpoint
 
 /-!
 # What does east know when the coordinator stops?
@@ -45,6 +45,27 @@ private def ready : History.Journal :=
 private def saved := { ready with decision := transaction.decide ready.decision [west, east] }
 private def cut := saved.update 7 ((saved.part 7).tell transaction transaction 7 .commit)
 private def done := cut.update 8 ((cut.part 8).tell transaction transaction 8 .commit)
+
+private def held := (cut.part 8).checkpoint transaction 8
+private def released := (done.part 8).checkpoint transaction 8
+
+example : held.reopen transaction 8 = some waiting ∧ waiting.reserved := by decide
+example : held.reopen other 8 = none := by decide
+example : held.reopen { transaction with id := 42 } 8 = none := by decide
+example : held.reopen { transaction with groups := [8, 7] } 8 = none := by decide
+example : held.reopen transaction 7 = none := by decide
+example : ({ released with vote := none }).reopen transaction 8 = none := by decide
+example : ({ released with vote := some .rejected }).reopen transaction 8 = none := by decide
+example : (Proposal.mk transaction .commit).reopenDecision other = none := by decide
+
+-- A duplicate notice after reopen cannot change the saved result.
+example : ((released.reopen transaction 8).map fun disk =>
+    (disk.reserved, (disk.tell transaction transaction 8 .abort).learned)) =
+      some (false, some .commit) := by decide
+
+-- A participant can learn abort before it has been asked to vote.
+example : ((empty.tell transaction transaction 8 .abort).checkpoint transaction 8).reopen transaction 8 =
+    some { learned := some .abort } := by decide
 
 example : cut.learned 7 = some .commit ∧ cut.learned 8 = none := by decide
 example : done.learned 7 = some .commit ∧ done.learned 8 = some .commit := by decide
