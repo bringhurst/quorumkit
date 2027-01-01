@@ -83,7 +83,7 @@ std::string Install(Driver& driver, TimeMs now, Store& store, const Candidate& c
   return std::move(reply.body);
 }
 
-std::string Encode(const OutboundRequest& request, const Store& store) {
+std::string Encode(const OutboundRequest& request, Store& store) {
   Writer out;
   if (request.token.kind == RequestKind::kSnapshot) {
     const auto& snapshot = std::get<protocol::SnapshotRequest>(request.request);

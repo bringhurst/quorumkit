@@ -4,7 +4,7 @@
 
 namespace quorumkit::raft::peer {
 
-std::string Encode(const OutboundRequest& request, const Store& store);
+std::string Encode(const OutboundRequest& request, Store& store);
 Reply DecodeReply(RequestKind kind, Reader input);
 std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, const Store& store,
                     std::optional<Candidate>& candidate, Installations& installs);
