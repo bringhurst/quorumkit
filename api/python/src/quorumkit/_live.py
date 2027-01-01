@@ -40,6 +40,7 @@ from quorumkit._snapshot_policy import (
     SnapshotRate,
     plan,
 )
+from quorumkit._transfer_pool import Hold, TransferPool
 from quorumkit._voters import encode_name as _name
 
 if sys.version_info >= (3, 12):
@@ -214,12 +215,17 @@ class Entry:
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    """Send data to this destination. Keep the request to match the reply."""
+    """Send data to this destination. Keep the request to match the reply.
+
+    Keep it with the transport until it drops the bytes. A pooled snapshot
+    holds its slot through completion and the last request reference.
+    """
 
     destination: str
     data: bytes
     number: int
     _instance: int = field(repr=False)
+    _hold: Hold | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +369,14 @@ class Peer(Session):
         self._prepare_restore = prepare_restore
         self._clock = clock_ms
         self._outgoing: list[Request] = []
+        self._shared_transfers = False
+
+    @override
+    def _stop(self) -> None:
+        # Uncollected packets cannot leave after close. A request already
+        # handed to the caller owns its own reference to the transfer slot.
+        self._outgoing.clear()
+        super()._stop()
 
     @staticmethod
     def retire(
@@ -418,12 +432,16 @@ class Peer(Session):
         self, effect: native.Effect, activate: Activate | None
     ) -> None:
         if effect.kind == native.SEND:
+            hold = None
+            if self._shared_transfers:
+                hold = Hold.take(self._handle, effect.ticket)
             self._outgoing.append(
                 Request(
                     effect.destination.decode(),
                     effect.data.copy(),
                     effect.ticket.number,
                     effect.ticket.instance,
+                    hold,
                 )
             )
             return
@@ -934,6 +952,26 @@ class Peer(Session):
             return self._saves.take(self._handle)
         with self._call():
             return self._saves.take(self._handle)
+
+    def share_snapshot_transfers(self, pool: TransferPool) -> None:
+        """Attach once per open before sending the first snapshot."""
+        with self._call():
+            if not isinstance(pool, TransferPool):
+                raise TypeError("Pass a TransferPool")
+            if self._prepare_restore is None:
+                raise ValueError("Open the voter with a snapshot reader")
+
+            # An interruption after C attaches must not skip the hold on
+            # the next packet. An unpooled SEND simply returns EMPTY.
+            self._shared_transfers = True
+            status = pool._attach(self._handle)
+            if status == native.INVALID:
+                raise ValueError("Cannot attach transfer pool")
+            if status == native.BUSY:
+                raise BusyError("Transfer pool busy")
+            if status != native.OK:
+                self._stop()
+                raise RuntimeError("Cannot configure snapshot transfers")
 
     def pace_snapshot_transfers(self, rate: SnapshotRate) -> None:
         """Set the outbound snapshot rate once per open, across all peers.
