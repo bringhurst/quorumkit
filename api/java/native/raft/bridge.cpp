@@ -1,4 +1,5 @@
 #include <map>
+#include <new>
 #include <variant>
 
 #include "capture.hpp"
@@ -58,6 +59,26 @@ class Bridge final : public quorumkit::java::Handle {
   }
 
   void ReleaseCapture() noexcept { capture_.Release(); }
+
+  void Share(const peer::OfferPool& pool) {
+    if (!endpoint_) throw std::invalid_argument("Open the Raft voter first");
+    endpoint_->ShareTransfers(pool);
+  }
+
+  void StopOwner() noexcept {
+    // Simulations keep the disk across restarts. A lost reply cannot
+    // return a ticket after the owner stops. Drop its reference now.
+    output = {};
+    offer_.reset();
+    capture_.Release();
+    reads_.clear();
+    if (endpoint_) endpoint_->Stop();
+  }
+
+  detail::OfferCredit* Hold(uint64_t id) noexcept {
+    if (!offer_ || id != offer_id_) return nullptr;
+    return new (std::nothrow) detail::OfferCredit(std::move(offer_));
+  }
 
   const std::string& Call(int op, uint64_t now, std::string_view request) override {
     Run(static_cast<Op>(op), now, Reader{request});
@@ -173,6 +194,7 @@ class Bridge final : public quorumkit::java::Handle {
 
   void Run(Op op, TimeMs now, Reader input) {
     output = {};
+    offer_.reset();
     const auto before = endpoint_ ? endpoint_->Offers() : peer::Transfers{};
     uint64_t index = 0;
     std::string reply;
@@ -324,6 +346,13 @@ class Bridge final : public quorumkit::java::Handle {
       output.Byte(static_cast<uint8_t>(request.kind));
       output.Bytes(request.peer);
       output.Bytes(request.packet);
+      if (request.credit) {
+        // The endpoint queues at most one image. Keep the reservation
+        // until the owner gives this packet to the Java transport.
+        if (offer_) throw std::logic_error("Two snapshot offers in one turn");
+        offer_id_ = request.id;
+        offer_ = request.credit;
+      }
     }
 
     if (output.data.size() != size) throw std::logic_error("Inconsistent Raft reply size");
@@ -479,6 +508,8 @@ class Bridge final : public quorumkit::java::Handle {
 
   std::unique_ptr<peer::Endpoint> endpoint_;
   SnapshotJob capture_;
+  uint64_t offer_id_ = 0;
+  detail::OfferCredit offer_;
   uint64_t sequence_ = 0;
   std::map<uint64_t, Read> reads_;
 };
@@ -486,9 +517,49 @@ class Bridge final : public quorumkit::java::Handle {
 }  // namespace
 }  // namespace quorumkit::raft::java
 
+using quorumkit::raft::detail::OfferCredit;
 using quorumkit::raft::java::Bridge;
+using quorumkit::raft::peer::OfferPool;
 
 extern "C" {
+
+[[gnu::visibility("default")]] OfferPool* qk_java_raft_transfer_pool(uint32_t jobs, uint64_t bytes, uint32_t copies,
+                                                                     uint32_t turn, int32_t shared) noexcept {
+  try {
+    const auto clock = shared ? OfferPool::Clock::kSharedTicks : OfferPool::Clock::kMonotonic;
+    return new OfferPool({jobs, bytes, copies, turn}, clock);
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+[[gnu::visibility("default")]] void qk_java_raft_transfer_close(OfferPool* pool) noexcept { delete pool; }
+
+[[gnu::visibility("default")]] int32_t qk_java_raft_share_transfers(quorumkit::java::Handle* voter,
+                                                                    const OfferPool* pool) noexcept {
+  auto* bridge = dynamic_cast<Bridge*>(voter);
+  if (!bridge || !pool) return QUORUMKIT_RAFT_PEER_INVALID;
+  try {
+    bridge->Share(*pool);
+    return QUORUMKIT_RAFT_PEER_OK;
+  } catch (const std::invalid_argument&) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  } catch (...) {
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+}
+
+[[gnu::visibility("default")]] OfferCredit* qk_java_raft_transfer_hold(quorumkit::java::Handle* voter,
+                                                                       uint64_t id) noexcept {
+  auto* bridge = dynamic_cast<Bridge*>(voter);
+  return bridge ? bridge->Hold(id) : nullptr;
+}
+
+[[gnu::visibility("default")]] void qk_java_raft_transfer_release(OfferCredit* hold) noexcept { delete hold; }
+
+[[gnu::visibility("default")]] void qk_java_raft_stop_owner(quorumkit::java::Handle* voter) noexcept {
+  if (auto* bridge = dynamic_cast<Bridge*>(voter)) bridge->StopOwner();
+}
 
 [[gnu::visibility("default")]] quorumkit_raft_capture_pool* qk_java_raft_pool(uint32_t jobs, uint64_t memory,
                                                                               uint64_t staging, uint64_t reserve,

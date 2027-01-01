@@ -46,7 +46,9 @@ public interface Transport {
   /// @return a registration the replica closes when it stops
   Registration bind(String groupId, String localPeerId, Receiver receiver);
 
-  /// Send a complete packet and return a stage that completes with the peer's reply.
+  /// Send a complete packet and return a stage that completes with the peer's reply. With a
+  /// [TransferPool], finish every stage after releasing the packet, including on loss and shutdown.
+  /// A stage that never completes can hold up every other sender in the pool.
   ///
   /// @param groupId group shared by the two peers
   /// @param senderId local peer whose identity the transport must establish

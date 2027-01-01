@@ -146,6 +146,19 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return new Leadership<>(engine, engine.awaitLeader(timeout));
   }
 
+  /// Share outgoing snapshot capacity before sending the first offer on this open replica. The
+  /// transport keeps its reservation through completion even if the replica times out.
+  ///
+  /// @param pool one pool for several voters
+  /// @throws IllegalArgumentException for a closed, mismatched or repeated pool
+  /// @throws RejectedException if another thread is attaching to the pool
+  /// @throws IllegalStateException if closed or the state machine has no snapshot codec
+  /// @throws OutcomeUnknownException if the owner may have attached before a timeout
+  /// @throws InterruptedException if interrupted while waiting for the owner
+  public void shareSnapshotTransfers(TransferPool pool) throws InterruptedException {
+    engine.shareSnapshotTransfers(pool);
+  }
+
   /// Set the outgoing snapshot rate once on this open replica. Each request, including a retry,
   /// spends its entire packet size before the owner reads the image. All destinations share the
   /// burst. A new open starts with pacing off.

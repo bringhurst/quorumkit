@@ -71,6 +71,7 @@ public final class SimulatedNetwork {
     private final String name;
     private final long id;
     private final List<String> events = new ArrayList<>();
+    private final Map<Object, Offer> offers = new HashMap<>();
     private boolean closed;
 
     private Channel(String name, long seed) {
@@ -125,23 +126,56 @@ public final class SimulatedNetwork {
         return;
       }
 
-      clock.send(
-          id,
-          from,
-          to,
-          dropped -> {
-            // A group can close with a reply in flight. Its trace ends at close.
-            if (closed) {
-              return;
-            }
-            if (dropped) {
-              record("drop " + from + " " + to);
-              return;
-            }
+      clock.send(id, from, to, dropped -> dispatch(from, to, dropped, delivery));
+    }
 
-            record("deliver " + from + " " + to);
-            delivery.run();
-          });
+    private void dispatch(String from, String to, boolean dropped, Runnable delivery) {
+      // A group can close with a reply in flight. Its trace ends at close.
+      if (closed) {
+        return;
+      }
+      if (dropped) {
+        record("drop " + from + " " + to);
+        return;
+      }
+
+      record("deliver " + from + " " + to);
+      delivery.run();
+    }
+
+    // A drop produces no reply. Give back the packet when it leaves the
+    // virtual wire. The Raft ticket still has to wait for its own alarm.
+    private record Offer(Runnable delivery, Runnable release) {}
+
+    CompletionStage<byte[]> offer(String from, String to, byte[] request, Runnable release) {
+      if (closed) {
+        throw new IllegalStateException("Channel closed");
+      }
+      var reply = new CompletableFuture<byte[]>();
+      var key = new Object();
+      try {
+        // A cut can return the packet inside send. Register it first.
+        offers.put(key, new Offer(() -> receive(from, to, request, reply), release));
+        clock.send(id, from, to, dropped -> finishOffer(key, from, to, dropped));
+      } catch (RuntimeException | Error failure) {
+        // The sender handles a refused send. Drop our copy before the
+        // sender gives its transfer slot to another voter.
+        offers.remove(key);
+        throw failure;
+      }
+      return reply;
+    }
+
+    private void finishOffer(Object key, String from, String to, boolean dropped) {
+      var offer = offers.remove(key);
+      if (offer == null) {
+        return;
+      }
+      try {
+        dispatch(from, to, dropped, offer.delivery());
+      } finally {
+        offer.release().run();
+      }
     }
 
     @Override
@@ -181,6 +215,10 @@ public final class SimulatedNetwork {
 
       clock.host().leave(id);
       closed = true;
+      // The clock holds only lookup keys. Leaving drops every packet
+      // still owned by this channel, including on the last group.
+      offers.values().forEach(offer -> offer.release().run());
+      offers.clear();
       groups--;
       if (groups == 0) {
         clock.shutdown();

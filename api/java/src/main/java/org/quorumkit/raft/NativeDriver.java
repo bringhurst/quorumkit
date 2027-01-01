@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
 import org.quorumkit.internal.SnapshotSlots;
+import org.quorumkit.internal.TransferSlots;
 import org.quorumkit.machine.Codec;
 
 /// One downcall runs one event. Copy the answer before the next call. This keeps application code,
@@ -100,6 +101,18 @@ final class NativeDriver implements AutoCloseable {
           case PRESSURE -> 2;
         });
     return request;
+  }
+
+  void stopOwner() {
+    handle.stopOwner();
+  }
+
+  void shareTransfers(TransferSlots slots) {
+    handle.shareTransfers(slots);
+  }
+
+  Runnable holdTransfer(long id) {
+    return handle.holdTransfer(id);
   }
 
   boolean paceSnapshotTransfers(long now, SnapshotPool.Rate rate) {

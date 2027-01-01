@@ -31,7 +31,7 @@ Driver& Endpoint::driver() {
   return *driver_;
 }
 
-void Endpoint::Restart(TimeMs now) {
+void Endpoint::Stop() noexcept {
   candidate_.reset();
   driver_.reset();
   calls_.clear();
@@ -51,6 +51,10 @@ void Endpoint::Restart(TimeMs now) {
   grace_ = {};
   job_.reset();
   capture_.reset();
+}
+
+void Endpoint::Restart(TimeMs now) {
+  Stop();
 
   // Check the file before opening the log. Even ordinary log recovery
   // can repair a torn tail or remove an obsolete segment.

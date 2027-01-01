@@ -358,6 +358,23 @@ with raft.TransferPool(
     south.share_snapshot_transfers(pool)
 ```
 
+In Java, use `org.quorumkit.raft.TransferPool` with at least six packet
+copies. Count both bridge frames, the outgoing array, the TLS queue,
+the native call buffer and the socket write. Use one clock for all
+replicas on a pool. The first attachment selects live time or the
+simulation timeline.
+
+```java
+try (var pool = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500))) {
+  north.shareSnapshotTransfers(pool);
+  south.shareSnapshotTransfers(pool);
+}
+```
+
+A custom Java transport must complete every send after releasing the
+packet, including on failure and close. A replica can give up on a
+reply before that happens. An unfinished send still costs a slot.
+
 In Rust, `TransferPool::new` takes `TransferLimits`. Use `jobs: 1`,
 `memory_bytes: 204 << 20`, `packet_copies: 2`,
 `turn: Duration::from_millis(500)` and `shared_origin: None` for the

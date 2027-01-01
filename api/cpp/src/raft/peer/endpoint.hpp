@@ -79,6 +79,8 @@ class Endpoint final {
   const ReplicaConfig& config() const { return config_; }
   const std::string& Format() const { return store_->Format(); }
   Driver& driver();
+  // Drop the open owner while a simulation keeps the disk for restart.
+  void Stop() noexcept;
   void Restart(TimeMs now);
 
   // Set once per open. One sender bucket covers every destination and

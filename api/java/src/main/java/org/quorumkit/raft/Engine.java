@@ -51,6 +51,7 @@ final class Engine<S, C, R> {
   private volatile Diagnostics diagnostics;
   final NativeDriver.Reports reports;
   private long voterChange;
+  private boolean sharedTransfers;
 
   /// Replay the store before binding the network route. A simulation can pass the same native
   /// handle across a restart because it owns the disk outside the lifetime of this engine.
@@ -181,7 +182,8 @@ final class Engine<S, C, R> {
           kind == RequestKind.SNAPSHOT
               ? Math.addExact(started, config.installMillis)
               : Math.addExact(loop.now(), 300);
-      new Exchange(id, peer, deadline).send(packet);
+      new Exchange(id, peer, deadline)
+          .send(packet, sharedTransfers && kind == RequestKind.SNAPSHOT);
     }
 
     events.end();
@@ -279,33 +281,41 @@ final class Engine<S, C, R> {
       this.deadline = deadline;
     }
 
-    void send(byte[] request) {
+    void send(byte[] request, boolean pooled) {
       cancel = loop.schedule(deadline, () -> complete(new byte[0]));
       if (loop.now() >= deadline) {
         return;
       }
 
-      // Post even an immediate reply. A nested driver event would interrupt publication.
+      // The exchange alarm settles the Raft ticket. Only the transport
+      // knows when it has finished with the packet, even after close.
+      Runnable release = pooled ? driver.holdTransfer(id) : () -> {};
       try {
-        config
-            .transport
-            .orElseThrow()
-            .send(config.group, config.peer, peer, request)
-            .whenComplete((bytes, failure) -> {
-              if (!closing.get()) {
-                // Settle the original ticket on the owner. Keep an oversized
-                // reply out of the event queue even if the owner has paused.
-                var reply =
-                    failure == null
-                            && bytes != null
-                            && bytes.length <= NativeDriver.MAX_PACKET_BYTES
-                        ? bytes
-                        : new byte[0];
-                loop.post(() -> complete(reply));
-              }
-            });
+        var link = config.transport.orElseThrow();
+        var sent =
+            pooled && link instanceof SimulatedNetwork.Channel channel
+                ? channel.offer(config.peer, peer, request, release)
+                : link.send(config.group, config.peer, peer, request);
+
+        // Post even an immediate reply. A nested driver event would interrupt publication.
+        sent.whenComplete((bytes, failure) -> {
+          release.run();
+          if (!closing.get()) {
+            // Settle the original ticket on the owner. Keep an oversized
+            // reply out of the event queue even if the owner has paused.
+            var reply =
+                failure == null && bytes != null && bytes.length <= NativeDriver.MAX_PACKET_BYTES
+                    ? bytes
+                    : new byte[0];
+            loop.post(() -> complete(reply));
+          }
+        });
       } catch (RuntimeException unavailable) {
+        release.run();
         loop.post(() -> complete(new byte[0]));
+      } catch (Error failure) {
+        release.run();
+        throw failure;
       }
     }
 
@@ -608,6 +618,29 @@ final class Engine<S, C, R> {
       stop(failure);
       throw failure;
     }
+  }
+
+  void shareSnapshotTransfers(TransferPool pool) throws InterruptedException {
+    Objects.requireNonNull(pool);
+    ask(
+        config.timeout,
+        pending -> {
+          if (machine.snapshots().isEmpty()) {
+            throw new IllegalStateException("Configure a snapshot codec");
+          }
+          pending.admit(loop.now());
+          try {
+            pool.attach(driver, loop);
+            sharedTransfers = true;
+          } catch (IllegalArgumentException | RejectedException refused) {
+            pending.admitted = false;
+            throw refused;
+          } catch (IllegalStateException failure) {
+            stop(failure);
+            throw failure;
+          }
+          return () -> Optional.of(true);
+        });
   }
 
   void paceSnapshotTransfers(SnapshotPool.Rate rate) throws InterruptedException {
@@ -941,7 +974,9 @@ final class Engine<S, C, R> {
     try {
       registration.close();
     } finally {
-      if (!simulated) {
+      if (simulated) {
+        driver.stopOwner();
+      } else {
         driver.close();
         // A file voter releases its lease here. A shared timeline belongs
         // to the host and can still have work for the other voters.
