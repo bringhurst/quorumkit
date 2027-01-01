@@ -87,6 +87,11 @@ set_target_properties(installed_c PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_c PRIVATE QuorumKit::RaftC)
 add_test(NAME installed_c COMMAND installed_c)
 
+add_executable(installed_raft_policy ../c/raft/policy.c)
+set_target_properties(installed_raft_policy PROPERTIES C_STANDARD 11)
+target_link_libraries(installed_raft_policy PRIVATE QuorumKit::RaftC)
+add_test(NAME installed_raft_policy COMMAND installed_raft_policy)
+
 add_executable(installed_raft_simulation ../c/raft/simulation.c)
 set_target_properties(installed_raft_simulation PROPERTIES C_STANDARD 11)
 target_link_libraries(installed_raft_simulation PRIVATE QuorumKit::RaftSimulation)
@@ -201,7 +206,7 @@ target_link_libraries(installed_takeover PRIVATE QuorumKit::Paxos)
 add_test(NAME installed_takeover COMMAND installed_takeover)
 set_tests_properties(installed_takeover PROPERTIES PASS_REGULAR_EXPRESSION "Receipts at A: 0[\r\n]+Slot 1: Steve[\r\n]+Bob reads: Steve")
 
-set(installed_tests vote correction_c correction_cpp installed_c
+set(installed_tests vote correction_c correction_cpp installed_c installed_raft_policy
     installed_history_c installed_history_cpp readings_c readings_cpp election lost_reply
     installed_sharding_c installed_sharding_cpp route_c route_cpp check_lookup
     installed_abd_c installed_abd_peer installed_abd installed_abd_rollback installed_sign

@@ -148,6 +148,7 @@ std::error_code ReplicaState::InstallSnapshot(uint64_t id, const StagedInstall* 
     terms_.erase(terms_.begin(), terms_.begin() + count);
   } else {
     terms_.clear();
+    recovered_through_ = 0;
   }
 
   options_.snapshot = position;

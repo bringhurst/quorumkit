@@ -73,6 +73,11 @@ set_target_properties(vote_c PROPERTIES C_STANDARD 11)
 target_link_libraries(vote_c PRIVATE QuorumKit::RaftC)
 add_test(NAME vote_c COMMAND vote_c)
 
+add_executable(raft_policy c/raft/policy.c)
+set_target_properties(raft_policy PROPERTIES C_STANDARD 11)
+target_link_libraries(raft_policy PRIVATE QuorumKit::RaftC)
+add_test(NAME raft_policy COMMAND raft_policy)
+
 add_executable(raft_simulation c/raft/simulation.c)
 set_target_properties(raft_simulation PROPERTIES C_STANDARD 11)
 target_compile_options(raft_simulation PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -437,7 +442,7 @@ target_include_directories(revision_simulation PRIVATE ../api/cpp/examples/recip
 target_link_libraries(revision_simulation PRIVATE QuorumKit::Raft quorumkit_test_support)
 add_test(NAME revision_simulation COMMAND revision_simulation)
 
-foreach(target vote_c paxos_c paxos_grid_c fast_paxos_c ring_paxos_c paxos_cpp
+foreach(target vote_c raft_policy paxos_c paxos_grid_c fast_paxos_c ring_paxos_c paxos_cpp
                vote_cpp append_cpp commit_cpp election_cpp snapshot_cpp threads_cpp
                ${driver_tests} paxos_oracle paxos_simulation revision_simulation)
   target_compile_options(${target} PRIVATE -UNDEBUG -Wall -Wextra -Werror)

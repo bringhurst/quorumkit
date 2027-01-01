@@ -77,6 +77,7 @@ add_library(quorumkit_native SHARED
   src/paxos/journal.c
   src/paxos/fast.c
   src/paxos/ring.c
+  src/raft/policy.c
   src/raft/replica.c
   src/sharding/ring.c
 )

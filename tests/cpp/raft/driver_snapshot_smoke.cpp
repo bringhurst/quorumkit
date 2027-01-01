@@ -558,6 +558,83 @@ void ReopenAfterSecondSnapshotLoadFailure() {
   assert(state == (std::vector<std::string>{"one", "two", "three", "new four", "five"}));
 }
 
+// The old disk holds two uncommitted fees. A new leader replaces the
+// suffix before committing it. Only the surviving old record has an
+// unknown application age. A fresh record can start at clock tick zero.
+void OldestChange(bool keep_first) {
+  Disk disk;
+  disk.term_vote = {.term = 1, .voted_for = "b"};
+  disk.log = {{.term = 1, .kind = EntryKind::kData, .data = "7", .voters = {}},
+              {.term = 1, .kind = EntryKind::kData, .data = "2", .voters = {}}};
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, LogEntry) { return std::error_code{}; }, ec);
+  LogUsage usage;
+  assert(driver && !ec && !driver->GetLogUsage(usage) && !usage.changes && usage.waiting.entries == 2);
+
+  const LogPosition previous = keep_first ? LogPosition{1, 1} : LogPosition{};
+  protocol::AppendHeader append{.route = {.group = "g", .from = "b", .to = "a"},
+                                .term = 2,
+                                .previous = previous,
+                                .leader_commit = previous.index + 1};
+  protocol::AppendResponse reply;
+  const LogEntryView fee{.term = 2, .kind = EntryKind::kData, .data = "9"};
+  assert(!driver->ReceiveAppend(0, append, {&fee, 1}, reply) && reply.success);
+  assert(!driver->GetLogUsage(usage) && usage.changes.value().latest_index == append.leader_commit);
+  const auto oldest = keep_first ? std::optional<TimeMs>{} : std::optional<TimeMs>{0};
+  assert(usage.changes->oldest_ms == oldest);
+
+  // The replacement starts at tick zero. A surviving fee has no clock
+  // from this open. Ask for an early cut instead of guessing its age.
+  const SnapshotPolicy policy{.max_log_bytes = 52, .max_age_ms = 10, .min_gap = 5};
+  SnapshotPlan plan;
+  using Action = SnapshotPlan::Action;
+  const auto timer = driver->NextDeadline();
+  assert(!driver->PlanSnapshot(9, policy, SnapshotCheck::kRoutine, plan));
+  assert(plan.usage.applied == usage.applied && plan.Due() == keep_first);
+  assert(plan.action == (keep_first ? Action::kRecovered : Action::kMissingBytes));
+  assert(plan.deadline_ms == (keep_first ? std::nullopt : std::optional<TimeMs>{10}));
+  assert(!driver->PlanSnapshot(10, policy, SnapshotCheck::kRoutine, plan));
+  assert(plan.Due() && plan.action == (keep_first ? Action::kRecovered : Action::kAge));
+  assert(!plan.deadline_ms && driver->NextDeadline() == timer);
+
+  append.previous = usage.tip;
+  ++append.leader_commit;
+  assert(!driver->ReceiveAppend(10, append, {&fee, 1}, reply) && reply.success);
+  assert(!driver->GetLogUsage(usage) && usage.changes.value().oldest_ms == oldest);
+  assert(usage.changes->latest_index == append.leader_commit);
+
+  const auto fail = [](const auto&) {
+    return SnapshotPublication{.error = std::make_error_code(std::errc::no_space_on_device)};
+  };
+  assert(driver->SaveSnapshot(11, fail) == std::errc::no_space_on_device);
+  assert(!driver->GetLogUsage(usage) && usage.changes.value().oldest_ms == oldest);
+  assert(!driver->SaveSnapshot(12, [](const auto&) { return SnapshotPublication{.error = {}, .published = true}; }));
+  assert(!driver->GetLogUsage(usage) && !usage.changes);
+  assert(!driver->PlanSnapshot(12, policy, SnapshotCheck::kPressure, plan));
+  assert(!plan.Due() && plan.action == Action::kUnchanged);
+
+  // A configuration changes the next image even when the host has no
+  // command to apply. A later no-op must leave the original time alone.
+  const auto voters = Config().initial_voters.peers;
+  const LogEntryView config{.term = 2, .kind = EntryKind::kConfiguration, .voters = voters};
+  append.previous = usage.tip;
+  ++append.leader_commit;
+  assert(!driver->ReceiveAppend(14, append, {&config, 1}, reply) && reply.success);
+  assert(!driver->GetLogUsage(usage) && usage.changes.value().oldest_ms == 14);
+  const LogEntryView noop{.term = 2, .kind = EntryKind::kNoOp};
+  append.previous = usage.tip;
+  ++append.leader_commit;
+  assert(!driver->ReceiveAppend(27, append, {&noop, 1}, reply) && reply.success);
+  assert(!driver->GetLogUsage(usage) && usage.changes.value().oldest_ms == 14);
+  assert(usage.changes->latest_index + 1 == usage.applied && usage.since_snapshot.entries == 2);
+  assert(!driver->PlanSnapshot(27, policy, SnapshotCheck::kRoutine, plan));
+  assert(plan.action == Action::kAge && plan.Due());
+  assert(driver->PlanSnapshot(26, policy, SnapshotCheck::kRoutine, plan) == std::errc::invalid_argument);
+  assert(plan.action == Action::kAge && plan.Due());
+}
+
 void CaptureUpdatesSnapshotPosition() {
   Disk disk;
   std::error_code ec;
@@ -569,6 +646,8 @@ void CaptureUpdatesSnapshotPosition() {
   ReplicaView view;
   assert(!driver->GetView(view) && view.snapshot.index == 0 && view.snapshot.term == 0 && view.applied == 1);
   assert(view.configuration_index == 0);
+  LogUsage usage;
+  assert(!driver->GetLogUsage(usage) && !usage.changes && usage.since_snapshot.entries == 1);
   const LogPosition position{.term = view.term, .index = view.applied};
 
   ReadQuorum before;
@@ -602,5 +681,7 @@ int main() {
   quorumkit::raft::test::CheckQuorumAfterSlowSnapshot(55, false);
   quorumkit::raft::test::IgnoreSnapshotDownloadFromClosedDriver();
   quorumkit::raft::test::ReopenAfterSecondSnapshotLoadFailure();
+  quorumkit::raft::test::OldestChange(false);
+  quorumkit::raft::test::OldestChange(true);
   quorumkit::raft::test::CaptureUpdatesSnapshotPosition();
 }

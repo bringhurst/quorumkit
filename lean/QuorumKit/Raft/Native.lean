@@ -1,4 +1,5 @@
 import QuorumKit.Raft.Snapshot
+import QuorumKit.Raft.Capture
 import QuorumKit.Raft.AppendProbe
 
 /-!
@@ -108,6 +109,50 @@ def snapshotState (result : ReplicaState × UInt8) : ReplicaState := result.1
 
 @[export quorumkit_lean_snapshot_edit]
 def snapshotEdit (result : ReplicaState × UInt8) : UInt8 := result.2
+
+/-- An enabled zero still reaches the policy check. Keep a measured zero
+separate from a missing byte index. -/
+def optionalCount (enabled : Bool) (value : UInt64) : Option Nat :=
+  if enabled then some value.toNat else none
+
+/-- Interpret one call to `quorumkit_raft_plan_snapshot`. Unknown change
+and request tags cannot select a capture. -/
+@[export quorumkit_lean_snapshot_plan]
+def snapshotPlan (entries bytes age gap base applied size oldest now : UInt64)
+    (byCount bySize byAge known : Bool) (change request : UInt8) : Capture.Decision := Id.run do
+  let p : Capture.Policy := ⟨optionalCount byCount entries, optionalCount bySize bytes,
+    optionalCount byAge age, gap.toNat⟩
+  let changed : Capture.Change ← match change with
+    | 0 => pure .quiet
+    | 1 => pure .recovered
+    | 2 => pure (.since oldest.toNat)
+    | _ => return .invalid
+  let sample : Capture.Sample := ⟨base.toNat, applied.toNat, optionalCount known size, changed, now.toNat⟩
+  return match request with
+    | 0 => Capture.choose p sample .routine
+    | 1 => Capture.choose p sample .manual
+    | 2 => Capture.choose p sample .pressure
+    | _ => .invalid
+
+@[export quorumkit_lean_snapshot_action]
+def snapshotAction : Capture.Decision → UInt8
+  | .invalid => 0
+  | .unchanged => 1
+  | .clockLimit => 2
+  | .wait _ false => 3
+  | .wait _ true => 4
+  | .capture .manual => 5
+  | .capture .pressure => 6
+  | .capture .recovered => 7
+  | .capture .age => 8
+  | .capture .entries => 9
+  | .capture .bytes => 10
+
+/-- A scheduled deadline is strictly in the future. Zero means no alarm. -/
+@[export quorumkit_lean_snapshot_deadline]
+def snapshotDeadline : Capture.Decision → UInt64
+  | .wait (some tick) _ => tick.toUInt64
+  | _ => 0
 
 @[export quorumkit_lean_append_local]
 def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState × Bool :=

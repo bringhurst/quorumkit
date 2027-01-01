@@ -81,6 +81,41 @@ records move into `since_snapshot` for a total of 52 bytes. A custom
 store can implement `LogStorage::BytesThrough` using its own index.
 Without that index the byte counts are absent.
 
+### When should the owner freeze the next image?
+
+Set `SnapshotPolicy::max_log_bytes` to 52 and `min_gap` to 2. At the
+first four-byte fee after a cut, `Driver::PlanSnapshot` sees 28 bytes
+and one applied entry. A routine check returns `kWait`. After the
+opening no-op takes the count to 52 bytes and two entries, it returns
+`kBytes`. The plan includes the `LogUsage` sample that explains it.
+
+`max_log_entries` and `max_log_bytes` are independent triggers. Either
+one needs the minimum gap. `max_age_ms` starts at the first applied
+command or voter change. A no-op leaves that clock alone. If the
+oldest change reached the driver at 30 ms and the age limit is 10 ms,
+the alarm is due at 40 ms even if the gap still needs another entry.
+A surviving entry from a previous open has no trustworthy time. An age
+policy requests an early cut with `kRecovered` when that entry applies.
+
+Use the driver's monotone millisecond clock. Pass `SnapshotCheck::kRoutine`
+on an ordinary event. If `Due()` is false, check `deadline_ms` before
+scheduling another visit. `kMissingBytes` can still carry an age alarm.
+`kClockLimit` means the next deadline would overflow. A manual or pressure
+check can bypass the gap. Every capture still needs a new applied index.
+The default policy has no automatic triggers.
+
+The query uses [the same rule][trigger] as `quorumkit_raft_plan_snapshot`
+in `<quorumkit/raft/policy.h>`. It does no work on the disk and starts no
+timer. Reserve space and finish applying through the sampled position
+before calling `SaveSnapshot`. If another event runs first, check again.
+The [proof][trigger-proof] checks that every requested cut leaves a
+representable successor and that each alarm lies in the future.
+
+[trigger]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Capture.lean
+[trigger-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/Capture.lean
+
+### Install on a follower
+
 Suppose the ferry (C) has been offline since entry 6. The leader may
 have discarded the entries C needs, so it offers an image instead. On the sending side,
 publish or open a reader for the requested image. On the receiving side:

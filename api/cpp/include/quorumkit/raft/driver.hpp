@@ -146,11 +146,54 @@ struct LogUsage {
     std::optional<uint64_t> bytes;  // Absent if the store has no encoded size.
   };
 
+  struct Changes {
+    uint64_t latest_index;  // Last applied command or voter entry above the cut.
+    // First such application on the owner clock. A recovered prefix can
+    // have an unknown age. Never use a timestamp from another open.
+    std::optional<TimeMs> oldest_ms;
+  };
+
   LogPosition snapshot{};
   uint64_t applied = 0;
   LogPosition tip{};
-  Size since_snapshot;  // (snapshot.index, applied]
-  Size waiting;         // (applied, tip.index]
+  Size since_snapshot;               // (snapshot.index, applied]
+  Size waiting;                      // (applied, tip.index]
+  std::optional<Changes> changes{};  // Empty for a quiet prefix of no-ops.
+};
+
+// A missing threshold disables that trigger. Enabled limits and the
+// minimum entry gap must be positive. Manual capture is the default.
+struct SnapshotPolicy {
+  std::optional<uint64_t> max_log_entries{};
+  std::optional<uint64_t> max_log_bytes{};
+  std::optional<TimeMs> max_age_ms{};
+  uint64_t min_gap = 1;
+};
+
+enum class SnapshotCheck : uint8_t { kRoutine, kManual, kPressure };
+
+struct SnapshotPlan {
+  enum class Action : uint8_t {
+    kUnchanged = 1,
+    kClockLimit,
+    kWait,
+    kMissingBytes,
+    kManual,
+    kPressure,
+    kRecovered,
+    kAge,
+    kEntries,
+    kBytes,
+  };
+
+  LogUsage usage;
+  Action action = Action::kUnchanged;
+  std::optional<TimeMs> deadline_ms;  // Next age check, even if bytes are missing.
+
+  [[nodiscard]] bool Due() const {
+    return action == Action::kManual || action == Action::kPressure || action == Action::kRecovered ||
+           action == Action::kAge || action == Action::kEntries || action == Action::kBytes;
+  }
 };
 
 struct ReplicaView {
@@ -304,6 +347,13 @@ class Driver final {
   [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
                                                         protocol::SnapshotResponse& reply,
                                                         InstallProgress* progress = nullptr);
+
+  // Inspect one sample without advancing the clock or starting work. A
+  // due plan asks the host to reserve space and freeze usage.applied.
+  // Sample again after another event. On error leave plan untouched.
+  [[nodiscard]] std::error_code PlanSnapshot(TimeMs now, const SnapshotPolicy& policy, SnapshotCheck request,
+                                             SnapshotPlan& plan) const;
+
   // The cut includes the last applied entry. At INT64_MAX the next log
   // index would not fit on disk. Refuse that cut before calling capture.
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const CaptureSnapshot& capture);
@@ -454,6 +504,8 @@ class Driver final {
   std::optional<TimeMs> quorum_deadline_;
   uint64_t quorum_configuration_index_ = 0;
   uint64_t applied_;
+  uint64_t first_change_ = 0;
+  LogUsage::Changes changes_{};
   uint64_t leader_barrier_ = 0;
   uint64_t random_state_;
   uint64_t transfer_id_ = 0;

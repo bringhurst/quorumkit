@@ -62,6 +62,7 @@ class ReplicaState final {
   [[nodiscard]] bool HasReadLease(TimeMs now, uint32_t window_ms) const;
   [[nodiscard]] uint64_t ReplicationSequence() const { return replication_id_; }
   [[nodiscard]] uint64_t CommitIndex() const;
+  [[nodiscard]] bool FromReopen(uint64_t index) const { return index <= recovered_through_; }
   [[nodiscard]] LogPosition SnapshotPosition() const { return options_.snapshot; }
   [[nodiscard]] std::optional<uint64_t> BytesThrough(uint64_t index) const { return storage_->BytesThrough(index); }
   [[nodiscard]] const VoterConfiguration& SnapshotVoters() const { return options_.snapshot_voters; }
@@ -225,6 +226,7 @@ class ReplicaState final {
   Replica replica_;
   std::shared_ptr<Storage> storage_;
   std::vector<uint64_t> terms_;
+  uint64_t recovered_through_ = 0;  // Last surviving entry from the opening log.
   std::vector<std::string> peer_ids_;
   VoterConfiguration voters_;
   uint64_t configuration_index_;
