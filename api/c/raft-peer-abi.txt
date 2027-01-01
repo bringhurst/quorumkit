@@ -12,6 +12,7 @@ quorumkit_raft_peer_close
 quorumkit_raft_peer_complete
 quorumkit_raft_peer_connect
 quorumkit_raft_peer_deliver
+quorumkit_raft_peer_diagnostics
 quorumkit_raft_peer_inspect
 quorumkit_raft_peer_leadership
 quorumkit_raft_peer_next

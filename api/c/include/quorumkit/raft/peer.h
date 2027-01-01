@@ -76,6 +76,42 @@ typedef struct {
   quorumkit_raft_log_position last_update;
 } quorumkit_raft_application_progress;
 
+// A checked file can still be waiting for the application. Keep an
+// incoming install separate from the image found on an ordinary reopen.
+enum {
+  QUORUMKIT_RAFT_IMAGE_IDLE,
+  QUORUMKIT_RAFT_IMAGE_CHECK_REOPEN,
+  QUORUMKIT_RAFT_IMAGE_CHECK_INSTALL,
+  QUORUMKIT_RAFT_IMAGE_ACTIVATE_REOPEN,
+  QUORUMKIT_RAFT_IMAGE_ACTIVATE_INSTALL,
+  QUORUMKIT_RAFT_IMAGE_REOPEN_FAILED,
+  QUORUMKIT_RAFT_IMAGE_INSTALL_FAILED
+};
+
+// Last complete driver view in this open. Each index includes the
+// entry at that position. first_index names the first visible suffix
+// position, one past the snapshot, even when the suffix is empty.
+typedef struct {
+  quorumkit_raft_log_position snapshot;
+  quorumkit_raft_log_position tip;
+  uint64_t first_index;
+  uint64_t committed;
+  uint64_t applied;  // Includes no-ops and updates still waiting on the host.
+} quorumkit_raft_log_progress;
+
+// This copy owns no pointers. Zero positions mean no such update on
+// this open. A failure can leave the disk ahead of the last known view.
+typedef struct {
+  bool stopped;
+  bool needs_drain;
+  bool has_log;        // False until reopen passes the application check.
+  uint8_t image_step;  // QUORUMKIT_RAFT_IMAGE_*
+  quorumkit_raft_log_progress log;
+  quorumkit_raft_log_position image;  // Candidate for the indicated step, zero when idle.
+  quorumkit_raft_log_position last_restore;
+  quorumkit_raft_log_position last_update;
+} quorumkit_raft_diagnostics;
+
 typedef struct {
   const char* const* names;
   size_t count;
@@ -170,6 +206,12 @@ quorumkit_raft_peer_result quorumkit_raft_peer_next(quorumkit_raft_peer* peer, q
 // the peer. Close without requesting a reply.
 quorumkit_raft_peer_result quorumkit_raft_peer_prepared(quorumkit_raft_peer* peer, quorumkit_raft_ticket ticket);
 quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer, quorumkit_raft_peer_view* out);
+
+// Copy local progress on the opening thread, including during a drain
+// and after STOPPED. This cannot acknowledge an effect or release a
+// reply. A read of this view gives no authority to serve a client.
+quorumkit_raft_peer_result quorumkit_raft_peer_diagnostics(const quorumkit_raft_peer* peer,
+                                                           quorumkit_raft_diagnostics* out);
 
 // For failure reports. Copy the group before close. This call works after
 // STOPPED and during a drain. Asking for the next effect confirms the
