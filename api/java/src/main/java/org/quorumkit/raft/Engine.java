@@ -741,7 +741,7 @@ final class Engine<S, C, R> {
   void close() {
     loop.checkBlocking();
     if (closing.compareAndSet(/* expectedValue= */ false, /* newValue= */ true)) {
-      loop.post(() -> stop(new IllegalStateException("Replica closed")));
+      loop.postStop(() -> stop(new IllegalStateException("Replica closed")));
     }
 
     loop.awaitStop(stopped);
