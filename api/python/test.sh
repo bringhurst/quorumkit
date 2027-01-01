@@ -30,7 +30,7 @@ cp examples/*.py tests/*.py ../../tests/interop/raft/voters.py "${work}"
 # environment so they can only find the client through the installed wheel.
 UV_PROJECT_ENVIRONMENT="${work}/checks" uv sync --locked --only-group types --project ../..
 cd "${work}"
-examples=(one.py peer.py doors.py printer.py route.py readings.py last_update.py)
+examples=(one.py peer.py doors.py printer.py route.py readings.py last_update.py freeze.py)
 checks/bin/mypy --strict --python-executable "${python}" "${examples[@]}"
 checks/bin/ty check --error all --error-on-warning --python "${python}" "${examples[@]}"
 
@@ -52,6 +52,9 @@ if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" ]]; then
     "${python}" -I -Werror last_update.py "${action}" "${work}/a"
   done | tee actual.txt
   diff -u last_update.text actual.txt
+
+  "${python}" -I -Werror freeze.py "${work}/fees" | tee actual.txt
+  diff -u freeze.text actual.txt
 fi
 
 if [[ -f "${library}/libquorumkit_raft_peer.${suffix}" &&

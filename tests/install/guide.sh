@@ -15,7 +15,7 @@ lessons=(
 case "${language}" in
   python)
     extension=py
-    lessons+=("raft/last-update:last_update:1")
+    lessons+=("raft/last-update:last_update:1" "raft/freeze:freeze:1")
     ;;
   rust) extension=rs ;;
   *) exit 2 ;;
