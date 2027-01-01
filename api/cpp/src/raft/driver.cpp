@@ -169,6 +169,12 @@ std::error_code Driver::GetLogUsage(LogUsage& usage) const {
   LogUsage next{.snapshot = base, .applied = applied_, .tip = tip, .since_snapshot = {}, .waiting = {}};
   next.since_snapshot.entries = applied_ - base.index;
   next.waiting.entries = tip.index - applied_;
+  if (changes_.latest_index > base.index) {
+    next.changes = changes_;
+    // A delayed cut may cover the first change and leave a later one.
+    // Its age is unknown once the timestamp's own entry is gone.
+    if (first_change_ <= base.index) next.changes->oldest_ms.reset();
+  }
 
   // A published image can lead the physical prefix during recovery.
   // Subtract the store's count at the cut before charging applied bytes.
@@ -374,6 +380,7 @@ std::error_code Driver::ApplyCommitted() {
     LogEntry record;
 
     auto ec = replica_->ReadCommitted(index, record);
+    const auto kind = record.kind;
     if (!ec) {
       ec = apply_(index, std::move(record));
     }
@@ -384,6 +391,15 @@ std::error_code Driver::ApplyCommitted() {
       return ec;
     }
 
+    // A voter change affects the next snapshot even when no command
+    // reached the application. A no-op leaves the age clock alone.
+    if (kind != EntryKind::kNoOp) {
+      if (changes_.latest_index <= replica_->SnapshotPosition().index) {
+        first_change_ = index;
+        changes_.oldest_ms = replica_->FromReopen(index) ? std::nullopt : std::optional{now_};
+      }
+      changes_.latest_index = index;
+    }
     applied_ = index;
   }
 

@@ -110,10 +110,11 @@ void ChargeBytes(const fs::path& path) {
     assert(a.TakeUpdates().size() == 1);
     const auto before = usage(a);
     assert(before.since_snapshot.bytes == 52 && before.waiting.bytes == 0);
+    assert(before.changes.value().oldest_ms == now && before.changes->latest_index == first.index);
 
     assert(!a.SaveSnapshot(now, "7/41:7"));
     const auto saved = usage(a);
-    assert(saved.snapshot.index == first.index && saved.since_snapshot.bytes == 0);
+    assert(saved.snapshot.index == first.index && saved.since_snapshot.bytes == 0 && !saved.changes);
     assert(!a.driver().Submit(now, term, "42:2", second));
     assert(a.TakeUpdates().size() == 1 && usage(a).since_snapshot.bytes == 28);
   }
@@ -123,13 +124,14 @@ void ChargeBytes(const fs::path& path) {
   assert(a.TakeUpdates().at(0).position.index == first.index);
   const auto reopened = usage(a);
   assert(reopened.applied == first.index && reopened.tip.index == second.index);
-  assert(reopened.since_snapshot.bytes == 0 && reopened.waiting.bytes == 28);
+  assert(reopened.since_snapshot.bytes == 0 && reopened.waiting.bytes == 28 && !reopened.changes);
 
   assert(!a.driver().Tick(a.driver().NextDeadline().value()));
   assert(a.TakeUpdates().at(0).position.index == second.index);
   const auto elected = usage(a);
   assert(elected.applied == second.index + 1 && elected.since_snapshot.entries == 2);
   assert(elected.since_snapshot.bytes == 52 && elected.waiting.bytes == 0);
+  assert(elected.changes.value().latest_index == second.index && !elected.changes->oldest_ms);
 }
 
 void Export(const fs::path& path) {

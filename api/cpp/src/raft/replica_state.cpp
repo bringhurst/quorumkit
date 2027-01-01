@@ -88,6 +88,7 @@ std::unique_ptr<ReplicaState> ReplicaState::Open(ReplicaOptions options, std::un
       std::unique_ptr<ReplicaState>{new ReplicaState(std::move(options), std::move(recovered->term_vote),
                                                      std::move(*replica), std::move(storage), std::move(peer_ids))};
   receiver->terms_ = std::move(recovered->log_terms);
+  receiver->recovered_through_ = recovered->last_log.index;
 
   ec = receiver->RecoverVoters();
   if (ec) {
@@ -321,6 +322,9 @@ std::error_code ReplicaState::FinishReceiveAppend(const protocol::AppendHeader& 
   }
 
   if (!plan.suffix_terms.empty()) {
+    // A replacement can reuse the same index. Only the prefix kept by
+    // the completed disk write can still come from the opening log.
+    recovered_through_ = std::min(recovered_through_, plan.writes.keep);
     terms_.resize(plan.keep_terms);
     terms_.insert(terms_.end(), plan.suffix_terms.begin(), plan.suffix_terms.end());
     if (plan.recover_voters) {

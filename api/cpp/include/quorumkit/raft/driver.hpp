@@ -146,11 +146,19 @@ struct LogUsage {
     std::optional<uint64_t> bytes;  // Absent if the store has no encoded size.
   };
 
+  struct Changes {
+    uint64_t latest_index;  // Last applied command or voter entry above the cut.
+    // First such application on the owner clock. A recovered prefix can
+    // have an unknown age. Never use a timestamp from another open.
+    std::optional<TimeMs> oldest_ms;
+  };
+
   LogPosition snapshot{};
   uint64_t applied = 0;
   LogPosition tip{};
-  Size since_snapshot;  // (snapshot.index, applied]
-  Size waiting;         // (applied, tip.index]
+  Size since_snapshot;               // (snapshot.index, applied]
+  Size waiting;                      // (applied, tip.index]
+  std::optional<Changes> changes{};  // Empty for a quiet prefix of no-ops.
 };
 
 struct ReplicaView {
@@ -454,6 +462,8 @@ class Driver final {
   std::optional<TimeMs> quorum_deadline_;
   uint64_t quorum_configuration_index_ = 0;
   uint64_t applied_;
+  uint64_t first_change_ = 0;
+  LogUsage::Changes changes_{};
   uint64_t leader_barrier_ = 0;
   uint64_t random_state_;
   uint64_t transfer_id_ = 0;
