@@ -101,6 +101,12 @@ static void* OtherThread(void* peer) {
   quorumkit_raft_diagnostics copy = {.image_step = 99};
   assert(quorumkit_raft_peer_diagnostics(peer, &copy) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(copy.image_step == 99);
+
+  quorumkit_raft_snapshot_save last = {.result = 99};
+  quorumkit_raft_snapshot_saves saves = {.count = 99};
+  assert(quorumkit_raft_peer_latest_save(peer, &last) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_take_saves(peer, &saves) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(last.result == 99 && saves.count == 99);
   assert(quorumkit_raft_peer_tick(peer, 5000) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_connect(peer, "missing", 1000) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_wait(peer, 5000, 0) == QUORUMKIT_RAFT_PEER_INVALID);
@@ -170,20 +176,41 @@ static void SnapshotSizes(void) {
   Position last;
   const uint8_t one = 1;
   const Bytes fee = {&one, 1};
+  quorumkit_raft_snapshot_save latest = {.result = 99};
+  assert(quorumkit_raft_peer_latest_save(a, &latest) == QUORUMKIT_RAFT_PEER_EMPTY && latest.result == 99);
+  assert(quorumkit_raft_peer_latest_save(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
   for (unsigned total = 0; total < 4; ++total) {
     memset(state, total, sizes[total]);
     const Bytes image = {state, sizes[total]};
     assert(quorumkit_raft_peer_snapshot(a, now, image) == QUORUMKIT_RAFT_PEER_OK);
     assert(quorumkit_raft_peer_submit(a, now, term, fee, &last) == QUORUMKIT_RAFT_PEER_OK);
     assert(Take(a, QUORUMKIT_RAFT_APPLY).bytes.data[0] == 1);
+    assert(quorumkit_raft_peer_latest_save(a, &latest) == QUORUMKIT_RAFT_PEER_OK);
+    assert(latest.result == QUORUMKIT_RAFT_SAVE_COMPLETE && latest.state_bytes == sizes[total]);
+    assert(latest.cut.index == total + 1 && latest.cut.term == term && latest.owner_ms == now);
+    assert(latest.image_bytes > latest.state_bytes && latest.elapsed_ns >= latest.publish_ns + latest.encode_ns);
+    assert(quorumkit_raft_peer_snapshot(a, now, image) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
     Drained(a);
   }
 
   for (unsigned i = 0; i < 2; ++i) {
     const Bytes image = {state, refused[i]};
     assert(quorumkit_raft_peer_snapshot(a, now, image) == QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE);
+    assert(quorumkit_raft_peer_latest_save(a, &latest) == QUORUMKIT_RAFT_PEER_OK);
+    assert(latest.result == QUORUMKIT_RAFT_SAVE_TOO_LARGE && latest.state_bytes == refused[i]);
+    assert(!latest.cut.index && !latest.image_bytes);
     Progress(a, "fees", last);
   }
+
+  quorumkit_raft_snapshot_saves saves;
+  assert(quorumkit_raft_peer_take_saves(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_take_saves(a, &saves) == QUORUMKIT_RAFT_PEER_OK);
+  assert(saves.count == 6 && !saves.dropped);
+  for (unsigned i = 0; i < 4; ++i) {
+    assert(saves.records[i].cut.index == i + 1 && saves.records[i].state_bytes == sizes[i]);
+  }
+  assert(saves.records[4].state_bytes == refused[0] && saves.records[5].state_bytes == refused[1]);
+  assert(quorumkit_raft_peer_take_saves(a, &saves) == QUORUMKIT_RAFT_PEER_OK && !saves.count);
   assert(quorumkit_raft_peer_submit(a, now, term, fee, &last) == QUORUMKIT_RAFT_PEER_OK);
   assert(Take(a, QUORUMKIT_RAFT_APPLY).position.index == 6);
   Drained(a);
@@ -192,6 +219,8 @@ static void SnapshotSizes(void) {
   // Both later fees are above the last legal image at index 4.
   assert(Reopen("fees", "a", "sizes", now, &a) == QUORUMKIT_RAFT_PEER_OK);
   const Effect saved = Take(a, QUORUMKIT_RAFT_PREPARE_IMAGE);
+  assert(quorumkit_raft_peer_latest_save(a, &latest) == QUORUMKIT_RAFT_PEER_EMPTY);
+  assert(quorumkit_raft_peer_take_saves(a, &saves) == QUORUMKIT_RAFT_PEER_OK && !saves.count);
   assert(saved.bytes.size == limit && memcmp(saved.bytes.data, state, limit) == 0);
   free(state);
   assert(quorumkit_raft_peer_prepared(a, saved.ticket) == QUORUMKIT_RAFT_PEER_OK);
@@ -332,6 +361,12 @@ static void One(void) {
 static void FailedSave(void) {
   Peer* a;
   assert(Create("registry", "a", "fault", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+
+  // Fill the report before writing the fee. Even a dropped final event
+  // must leave its result available to the caller after STOPPED.
+  for (size_t i = 0; i < QUORUMKIT_RAFT_SAVE_CAPACITY + 2; ++i) {
+    assert(quorumkit_raft_peer_snapshot(a, 0, empty) == QUORUMKIT_RAFT_PEER_INVALID);
+  }
   const uint64_t now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
 
@@ -348,6 +383,16 @@ static void FailedSave(void) {
   Progress(a, "registry", position);
   const quorumkit_raft_diagnostics failed = Diagnostics(a);
   assert(failed.stopped && failed.has_log && !failed.log.snapshot.index && failed.log.applied == position.index);
+
+  quorumkit_raft_snapshot_saves saves;
+  assert(quorumkit_raft_peer_take_saves(a, &saves) == QUORUMKIT_RAFT_PEER_OK);
+  assert(saves.count == QUORUMKIT_RAFT_SAVE_CAPACITY && saves.dropped == 3);
+  for (size_t i = 0; i < saves.count; ++i) assert(saves.records[i].result == QUORUMKIT_RAFT_SAVE_REFUSED);
+  assert(quorumkit_raft_peer_take_saves(a, &saves) == QUORUMKIT_RAFT_PEER_OK && !saves.count && !saves.dropped);
+
+  quorumkit_raft_snapshot_save latest;
+  assert(quorumkit_raft_peer_latest_save(a, &latest) == QUORUMKIT_RAFT_PEER_OK);
+  assert(latest.result == QUORUMKIT_RAFT_SAVE_UNCHANGED && latest.cut.index == position.index);
   quorumkit_raft_peer_close(a);
 }
 

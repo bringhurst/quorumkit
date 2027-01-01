@@ -9,20 +9,21 @@
 #include <optional>
 #include <utility>
 
+#include "quorumkit/raft/peer.h"
 #include "quorumkit/raft/snapshot.hpp"
 
 namespace quorumkit::raft::peer {
 
 enum class SaveResult : uint8_t {
-  kSaved,
-  kNoReader,
-  kTooLarge,
-  kRefused,
-  kSelectionFailed,
-  kEncodingFailed,
-  kUnchanged,
-  kUncertain,
-  kPublishedIncomplete,
+  kSaved = QUORUMKIT_RAFT_SAVE_COMPLETE,
+  kNoReader = QUORUMKIT_RAFT_SAVE_NO_READER,
+  kTooLarge = QUORUMKIT_RAFT_SAVE_TOO_LARGE,
+  kRefused = QUORUMKIT_RAFT_SAVE_REFUSED,
+  kSelectionFailed = QUORUMKIT_RAFT_SAVE_SELECTION_FAILED,
+  kEncodingFailed = QUORUMKIT_RAFT_SAVE_ENCODING_FAILED,
+  kUnchanged = QUORUMKIT_RAFT_SAVE_UNCHANGED,
+  kUncertain = QUORUMKIT_RAFT_SAVE_UNCERTAIN,
+  kPublishedIncomplete = QUORUMKIT_RAFT_SAVE_PUBLISHED_INCOMPLETE,
 };
 
 // owner_ms belongs to the event clock. The elapsed times measure real
@@ -41,7 +42,7 @@ struct SnapshotSave {
 // One owner writes and drains. Preserve the first records in a full
 // batch and count every later attempt, including the last failed save.
 struct SaveBatch {
-  std::array<SnapshotSave, 16> records{};
+  std::array<SnapshotSave, QUORUMKIT_RAFT_SAVE_CAPACITY> records{};
   std::size_t count = 0;
   uint64_t dropped = 0;
 };

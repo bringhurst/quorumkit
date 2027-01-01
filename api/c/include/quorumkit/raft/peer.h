@@ -350,6 +350,52 @@ quorumkit_raft_peer_result quorumkit_raft_peer_take_reply(quorumkit_raft_peer* p
 quorumkit_raft_peer_result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
                                                         quorumkit_raft_ticket ticket, quorumkit_raft_bytes reply);
 
+// One outcome for each local snapshot request that reached the owner.
+// Caller errors such as a stale clock or an unfinished drain do not count.
+enum {
+  QUORUMKIT_RAFT_SAVE_COMPLETE = 1,  // Published and finished the prefix edit.
+  QUORUMKIT_RAFT_SAVE_NO_READER,
+  QUORUMKIT_RAFT_SAVE_TOO_LARGE,
+  QUORUMKIT_RAFT_SAVE_REFUSED,  // No new cut available.
+  QUORUMKIT_RAFT_SAVE_SELECTION_FAILED,
+  QUORUMKIT_RAFT_SAVE_ENCODING_FAILED,
+  QUORUMKIT_RAFT_SAVE_UNCHANGED,            // The new name did not reach disk.
+  QUORUMKIT_RAFT_SAVE_UNCERTAIN,            // Either image may survive.
+  QUORUMKIT_RAFT_SAVE_PUBLISHED_INCOMPLETE  // The image is durable. Check the log on reopen.
+};
+
+// The owner clock can be virtual. Durations are elapsed host nanoseconds.
+// Encoding and publication are parts of elapsed_ns. A step that never
+// started has zero duration. A successful step can also take zero ticks.
+typedef struct {
+  uint8_t result;                   // QUORUMKIT_RAFT_SAVE_*
+  quorumkit_raft_log_position cut;  // Zero until the driver selects a cut.
+  uint64_t owner_ms;
+  uint64_t state_bytes;
+  uint64_t image_bytes;  // Encoded image before file framing. Zero if absent.
+  uint64_t elapsed_ns;
+  uint64_t encode_ns;
+  uint64_t publish_ns;
+} quorumkit_raft_snapshot_save;
+
+#define QUORUMKIT_RAFT_SAVE_CAPACITY 16
+
+typedef struct {
+  size_t count;
+  uint64_t dropped;  // Later attempts since the previous take. Stops at UINT64_MAX.
+  quorumkit_raft_snapshot_save records[QUORUMKIT_RAFT_SAVE_CAPACITY];
+} quorumkit_raft_snapshot_saves;
+
+// Read the last attempt on this open even after STOPPED or overflow.
+// EMPTY leaves out alone. Neither call advances the application cursor.
+quorumkit_raft_peer_result quorumkit_raft_peer_latest_save(const quorumkit_raft_peer* peer,
+                                                           quorumkit_raft_snapshot_save* out);
+
+// Copy and clear the pending records and drop count on the opening thread.
+// The latest save stays available. OK with count zero means no new work.
+quorumkit_raft_peer_result quorumkit_raft_peer_take_saves(quorumkit_raft_peer* peer,
+                                                          quorumkit_raft_snapshot_saves* out);
+
 #define QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES (64u * 1024u * 1024u)
 
 // Capture the application state through the last applied entry. Borrow
