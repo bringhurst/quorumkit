@@ -115,6 +115,20 @@ class ReplicaTest {
   }
 
   @Test
+  void rejectOversizedCommandBeforeAdmission() throws InterruptedException {
+    var codec = Codec.<Integer>of(size -> new byte[size], bytes -> bytes.length);
+    var totals = StateMachine.returningNewState(0, codec, Integer::sum);
+    try (var a = Raft.inMemory("fees").open(totals)) {
+      long before = a.status().lastIndex();
+      var failure = assertThrows(RejectedException.class, () -> a.submit(64 * 1024 * 1024 + 1));
+      assertEquals("Raft command: 67108865 bytes, limit 67108864", failure.getMessage());
+      assertEquals(before, a.status().lastIndex());
+      assertEquals(7, a.submit(7));
+      assertEquals(before + 1, a.status().lastIndex());
+    }
+  }
+
+  @Test
   void snapshotStateSizes(@TempDir Path data) throws InterruptedException {
     int limit = 64 * 1024 * 1024;
     var bytes = new AtomicInteger();

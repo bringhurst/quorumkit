@@ -115,18 +115,20 @@ public record Seed(
     // import without publishing a voter or authorizing another creation.
     try (var job = NativeHandle.raftSeed()) {
       var source = new NativeDriver.Cursor(job.call(0, 0, request(format)));
-      if (!verify.test(Check.SOURCE, codec.decode(source.bytes()))) {
+      if (!verify.test(Check.SOURCE, codec.decode(source.snapshot()))) {
         throw new IllegalStateException("Application refused the recovery source");
       }
 
       var candidate =
           new NativeDriver.Cursor(job.call(1, mode == Mode.CREATE ? 1 : 2, new byte[0]));
-      if (!verify.test(Check.REOPENED, codec.decode(candidate.bytes()))) {
+      if (!verify.test(Check.REOPENED, codec.decode(candidate.snapshot()))) {
         throw new IllegalStateException("Application refused the reopened seed");
       }
 
       var result = new NativeDriver.Cursor(job.call(2, 0, new byte[0]));
-      return new Receipt(position(result), position(result));
+      var receipt = new Receipt(position(result), position(result));
+      result.end();
+      return receipt;
     }
   }
 }

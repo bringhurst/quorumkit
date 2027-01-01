@@ -2,6 +2,7 @@
 #include <variant>
 
 #include "endpoint.hpp"
+#include "frame.hpp"
 #include "handle.hpp"
 #include "quorumkit/raft.h"
 
@@ -156,7 +157,13 @@ class Bridge final : public quorumkit::java::Handle {
     output.Bytes(reply);
     WriteView(view);
 
-    for (const auto& update : endpoint_->TakeUpdates()) {
+    // Check the whole turn before copying any command or packet into
+    // the Java reply. A per-field limit alone misses large fan-outs.
+    const auto updates = endpoint_->TakeUpdates();
+    const auto requests = endpoint_->TakeRequests();
+    const auto size = ReplyBytes(output.data.size(), updates, requests);
+    output.data.reserve(size);
+    for (const auto& update : updates) {
       output.Byte(static_cast<uint8_t>(update.kind));
       output.Position(update.position);
       // Java already owns the decoded image. Only commands need bytes.
@@ -166,7 +173,6 @@ class Bridge final : public quorumkit::java::Handle {
     }
     output.Byte(0);
 
-    auto requests = endpoint_->TakeRequests();
     output.Count(requests.size());
     for (const auto& request : requests) {
       output.Long(request.id);
@@ -176,6 +182,8 @@ class Bridge final : public quorumkit::java::Handle {
       output.Bytes(request.peer);
       output.Bytes(request.packet);
     }
+
+    if (output.data.size() != size) throw std::logic_error("Inconsistent Raft reply size");
   }
 
   std::error_code Event(Op op, TimeMs now, Reader input, uint64_t& index, std::string& reply) {
