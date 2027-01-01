@@ -48,7 +48,10 @@ theorem Session.rows (run : Session start d sent) :
     obtain ⟨input, _, rfl⟩ := Option.map_eq_some_iff.mp accepted
     obtain ⟨f, rows, seen⟩ := ih
     refine ⟨input.update now ∘ f, ?_, fun row => (seen row).update input now⟩
-    simp only [finish, rows, List.map_map]
+
+    -- The first list holds every updated row. Compose this event's
+    -- update with the one that led from the start to the previous row.
+    simp only [finish, Input.refresh, rows, List.map_map]
 
 private theorem pending_answer {p : Peer} {now : Nat} {id : Probe} {via : Option Node}
     {a : Attempt} (active : (p.answer now id via).next.pending = some a) :

@@ -25,7 +25,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libbenchmark-dev
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DQUORUMKIT_BUILD_BENCHMARKS=ON
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DQUORUMKIT_BUILD_BENCHMARKS=ON -DQUORUMKIT_BUILD_SWIM=ON
           cmake --build build --target quorumkit_benchmarks paxos_disk --parallel 4
 
       - name: Measure five runs per input size

@@ -118,6 +118,45 @@ def Input.update (input : Input) (now : Nat) (row : View) : View :=
   | none => checked
   | some token => checked.expire now token
 
+/-- Return every row in roster order and the changes in that same order.
+Two reports can compete for the last space in a packet. -/
+def Input.refresh (input : Input) (now : Nat) (rows : List View) : List View × List View :=
+  let next := rows.map (input.update now)
+  let changed := (rows.zip next).filterMap fun (before, after) =>
+    if before.report = after.report then none else some after
+  (next, changed)
+
+-- Compare a row while we still have its old report. Building a second
+-- list of pairs would allocate one pair per peer on every timer tick.
+private def scan (input : Input) (now : Nat) (rows changed : List View) :
+    List View → List View × List View
+  | [] => (rows.reverse, changed.reverse)
+  | before :: rest =>
+    let after := input.update now before
+    let changes := if before.report = after.report then changed else after :: changed
+    scan input now (after :: rows) changes rest
+
+private def refreshRows (input : Input) (now : Nat) (rows : List View) :=
+  scan input now [] [] rows
+
+/-- Compile the two passes as one. Both accumulators hold the prefix
+already visited in reverse order. Only a changed report enters both. -/
+@[csimp] private theorem refresh_eq : Input.refresh = refreshRows := by
+  funext input now rows
+  have loop (rest seen changes : List View) :
+      scan input now seen changes rest =
+        (seen.reverse ++ (input.refresh now rest).1, changes.reverse ++ (input.refresh now rest).2) := by
+    induction rest generalizing seen changes with
+    | nil => simp [scan, Input.refresh]
+    | cons row rest ih =>
+      -- The head of the zip pairs this row with its own update. The
+      -- suffix starts at the next row in both lists.
+      rw [scan, ih]
+      by_cases same : row.report = (input.update now row).report <;>
+        simp [Input.refresh, same]
+
+  simpa [refreshRows] using (loop rows [] []).symm
+
 /-- Each helper gets its own packet. Charge the reports on the first
 packet before deciding what fits on the second. -/
 def pack (room : Nat) (g : Gossip) : List Packet → Gossip × List Datagram
@@ -138,9 +177,7 @@ structure Result where
 on the very ACK it sends back to B. -/
 def finish (d : Detector) (now : Nat) (input : Input) : Result :=
   let owner := input.reports.foldl Owner.refute d.owner
-  let rows := d.rows.map (input.update now)
-  let changed := (d.rows.zip rows).filterMap fun (before, after) =>
-    if before.report = after.report then none else some after
+  let (rows, changed) := input.refresh now d.rows
 
   let gossip := if owner = d.owner then d.gossip else d.gossip.record owner.report
   let ready := changed.foldl (fun g row => g.record row.report) gossip
