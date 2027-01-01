@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
@@ -109,6 +110,28 @@ final class Resize {
         });
   }
 
+  private static void checkImage(Diagnostics view, long term, boolean transfer, boolean restored) {
+    long cut = transfer ? 2 : 20;
+    long gus = transfer ? 6 : 21;
+    var log = view.log();
+    var snapshot = new Diagnostics.Position(term, cut);
+    var activation =
+        restored ? Optional.of(new CommitPosition("registry", term, cut)) : Optional.empty();
+
+    if (view.stopped()
+        || view.needsDrain()
+        || view.image().isPresent()
+        || !log.snapshot().orElseThrow().equals(snapshot)
+        || log.firstIndex() != cut + 1
+        || log.tip().orElseThrow().index() < log.committed()
+        || log.committed() < log.applied()
+        || log.applied() < gus
+        || !view.lastRestore().equals(activation)
+        || !view.lastUpdate().orElseThrow().equals(new CommitPosition("registry", term, gus))) {
+      throw new AssertionError(view);
+    }
+  }
+
   public static void main(String[] args) throws IOException, InterruptedException {
     boolean replay = args[0].equals("replay");
     boolean transfer = replay || args[0].equals("transfer");
@@ -128,8 +151,11 @@ final class Resize {
     if (!local.equals("a") && !reopen) {
       try (var learner = group.joinAsLearner().open(edits)) {
         learner.awaitAppliedAfter(transfer ? 5 : 10, WAIT);
-        if (transfer && restores.get() != 1) {
-          throw new AssertionError("Missing restore");
+        if (transfer) {
+          if (restores.get() != 1) {
+            throw new AssertionError("Missing restore");
+          }
+          checkImage(learner.diagnostics(), 2, /* transfer= */ true, /* restored= */ true);
         }
         serve(Path.of(args[4]), learner.readLocal());
       }
@@ -140,6 +166,9 @@ final class Resize {
       if (reopen) {
         var last = new CommitPosition(args[5], Long.parseLong(args[6]), Long.parseLong(args[7]));
         var state = replica.readAtLeast(last, WAIT);
+        if (restore) {
+          checkImage(replica.diagnostics(), last.term(), transfer, /* restored= */ true);
+        }
         if (replay) {
           if (restores.get() != 1) {
             throw new AssertionError("Missing restore on reopen");
@@ -160,7 +189,10 @@ final class Resize {
         leader.submit("Shirley", WAIT);
         change(leader, List.of("b"), /* add= */ true);
         membership(leader);
-        serve(Path.of(args[4]), leader.submit("Gus", WAIT));
+        var state = leader.submit("Gus", WAIT);
+        checkImage(
+            replica.diagnostics(), leader.term(), /* transfer= */ true, /* restored= */ false);
+        serve(Path.of(args[4]), state);
         return;
       }
 
@@ -172,7 +204,12 @@ final class Resize {
           replica.saveSnapshot();
         }
 
-        report(leader.submit("Gus", WAIT));
+        var state = leader.submit("Gus", WAIT);
+        if (snapshot) {
+          checkImage(
+              replica.diagnostics(), leader.term(), /* transfer= */ false, /* restored= */ false);
+        }
+        report(state);
         return;
       }
 

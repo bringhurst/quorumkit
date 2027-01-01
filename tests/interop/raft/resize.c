@@ -73,6 +73,20 @@ static void Drain(struct Registry* registry, quorumkit_raft_peer_result status) 
   assert(status == QUORUMKIT_RAFT_PEER_OK);
 }
 
+// A local save leaves the application in place. A learner and a new
+// owner must activate the same cut before replaying Gus.
+static void CheckImage(const struct Registry* registry, uint64_t term, bool restored) {
+  const uint64_t cut = registry->transfer ? 2 : 20;
+  const uint64_t gus = registry->transfer ? 6 : 21;
+  quorumkit_raft_diagnostics view;
+  assert(quorumkit_raft_peer_diagnostics(registry->peer, &view) == QUORUMKIT_RAFT_PEER_OK);
+  assert(view.has_log && !view.stopped && !view.needs_drain && view.image_step == QUORUMKIT_RAFT_IMAGE_IDLE);
+  assert(view.log.snapshot.term == term && view.log.snapshot.index == cut && view.log.first_index == cut + 1);
+  assert(view.log.tip.index >= view.log.committed && view.log.committed >= view.log.applied && view.log.applied >= gus);
+  assert(view.last_restore.index == (restored ? cut : 0) && view.last_restore.term == (restored ? term : 0));
+  assert(view.last_update.index == gus && view.last_update.term == term);
+}
+
 static void Step(struct Registry* registry) {
   assert(quorumkit_raft_peer_wait(registry->peer, Now(), 50) == QUORUMKIT_RAFT_PEER_OK);
   Drain(registry, quorumkit_raft_peer_step(registry->peer, Now()));
@@ -175,6 +189,7 @@ int main(int argc, char** argv) {
     }
 
     assert(result == QUORUMKIT_RAFT_PEER_OK);
+    if (restore) CheckImage(&registry, last.position.term, true);
     puts(registry.edits);
     if (restore) {
       while (replay && access(argv[5], F_OK) == 0) {
@@ -229,6 +244,7 @@ int main(int argc, char** argv) {
     Step(&registry);
   }
 
+  if (transfer || snapshot) CheckImage(&registry, transfer ? 2 : registry.term, !leader);
   puts(registry.edits);
 
   if (!reopen) {
