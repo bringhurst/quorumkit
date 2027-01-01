@@ -3,6 +3,7 @@
 #pragma once
 
 #include "capture_pool.hpp"
+#include "quorumkit/raft/policy.h"
 #include "quorumkit/raft/policy.hpp"
 
 namespace quorumkit::raft::peer {
@@ -26,6 +27,22 @@ struct CaptureRequest {
   std::optional<TimeMs> pool_ms{};  // Same instant on the shared rate clock.
 };
 
+// One target per caller. The owner remembers only the greatest target
+// until a complete image and prefix edit cover it.
+struct CaptureInterest {
+  enum class Place : uint8_t {
+    kBehind = QUORUMKIT_RAFT_DEMAND_BEHIND,
+    kCovered = QUORUMKIT_RAFT_DEMAND_COVERED,
+    kJoin = QUORUMKIT_RAFT_DEMAND_JOIN,
+    kDefer = QUORUMKIT_RAFT_DEMAND_DEFER,
+    kReady = QUORUMKIT_RAFT_DEMAND_READY,
+  };
+  Place place;
+  LogPosition base;  // Actual durable cut, including on a deferral.
+  uint64_t target;   // Keep this minimum on the same open when checking again.
+  uint64_t wanted;   // Greatest outstanding minimum. Zero means idle.
+};
+
 class Endpoint;
 
 // A lease can move to a worker with the frozen application bytes. Only
@@ -37,9 +54,9 @@ class CaptureLease final {
   CaptureLease(const CaptureLease&) = delete;
   CaptureLease& operator=(const CaptureLease&) = delete;
 
-  const SnapshotPlan& Plan() const { return plan_; }
-  uint64_t Limit() const { return limit_; }
-  TimeMs Deadline() const { return deadline_; }
+  const SnapshotPlan& Plan() const { return job_->plan; }
+  uint64_t Limit() const { return job_->limit; }
+  TimeMs Deadline() const { return job_->deadline; }
 
   // A host can own the input longer than the right to publish it.
   // Keep this reference with the buffers until the last one is gone.
@@ -47,17 +64,20 @@ class CaptureLease final {
 
  private:
   friend class Endpoint;
+  struct Job {
+    SnapshotPlan plan;
+    uint64_t limit;
+    TimeMs started;
+    TimeMs deadline;
+  };
+
   CaptureLease(SnapshotPlan plan, TimeMs now, const CaptureRequest& request, CapturePool::Permit permit)
-      : plan_(std::move(plan)),
-        limit_(request.profile.max_state_bytes),
-        started_(now),
-        deadline_(request.deadline),
+      : job_(std::make_shared<const Job>(Job{std::move(plan), request.profile.max_state_bytes, now, request.deadline})),
         permit_(std::make_shared<CapturePool::Permit>(std::move(permit))) {}
 
-  SnapshotPlan plan_;
-  uint64_t limit_;
-  TimeMs started_;
-  TimeMs deadline_;
+  // Spending the job ends joins. The worker can still hold memory credit
+  // until it frees the last buffer, including on a different thread.
+  std::shared_ptr<const Job> job_;
   std::shared_ptr<CapturePool::Permit> permit_;
 };
 
