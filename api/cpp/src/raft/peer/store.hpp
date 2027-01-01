@@ -32,8 +32,12 @@ class Store {
   virtual std::unique_ptr<Storage> OpenLog(LogPosition cut) = 0;
   // Distinguish a failed private write from a switch that may have
   // reached disk. An uncertain switch ends this storage session.
-  [[nodiscard]] virtual SnapshotPublication Publish(std::string_view image) = 0;
-  std::optional<Generation> Pin() const;
+  [[nodiscard]] SnapshotPublication Publish(std::string_view image);
+  std::optional<Generation> Pin();
+
+  // On the owner thread, charge this many bytes before a transfer reads
+  // the image. A fresh open learns the length on its first checked pin.
+  std::optional<size_t> ImageBytes() const { return image_bytes_; }
 
  protected:
   Store(std::string group, std::string format) : group_(std::move(group)), format_(std::move(format)) {}
@@ -41,7 +45,9 @@ class Store {
  private:
   static std::unique_ptr<Store> OpenFiles(const std::string& path, bool create, ReplicaConfig& config,
                                           std::string format);
-  virtual std::shared_ptr<const std::string> Image() const = 0;
+  virtual SnapshotPublication Write(std::string_view image) = 0;
+  virtual std::shared_ptr<const std::string> Image(size_t limit) const = 0;
+  std::optional<size_t> image_bytes_;
   std::string group_;
   std::string format_;
 };

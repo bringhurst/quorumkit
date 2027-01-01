@@ -13,13 +13,13 @@ class MemorySession final : public Store {
 
   std::unique_ptr<Storage> OpenLog(LogPosition) override { return std::make_unique<VolatileStorage>(disk_); }
 
-  SnapshotPublication Publish(std::string_view image) override {
+ private:
+  SnapshotPublication Write(std::string_view image) override {
     image_ = std::make_shared<const std::string>(image);
     return {.error = {}, .published = true};
   }
 
- private:
-  std::shared_ptr<const std::string> Image() const override { return image_; }
+  std::shared_ptr<const std::string> Image(size_t) const override { return image_; }
 
   MemoryDisk disk_;
   std::shared_ptr<const std::string> image_;
@@ -46,16 +46,34 @@ std::unique_ptr<Store> Store::Open(const std::string& path, bool create, Replica
   return OpenFiles(path, create, config, std::move(format));
 }
 
-std::optional<Generation> Store::Pin() const {
-  auto record = Image();
-  if (!record) {
-    return std::nullopt;
+SnapshotPublication Store::Publish(std::string_view image) {
+  if (image.empty() || image.size() > kImage) {
+    return {.error = std::make_error_code(std::errc::message_size)};
   }
+
+  const auto result = Write(image);
+  if (result.published) {
+    // A failed parent sync leaves the name uncertain. This session
+    // cannot authorize another read. Reopen to learn which file won.
+    image_bytes_ = result.error ? std::nullopt : std::optional{image.size()};
+  }
+  return result;
+}
+
+std::optional<Generation> Store::Pin() {
+  // A single writer owns the directory. Only Publish can change the
+  // length. Limit the read before allocating and reject a short record
+  // even when its internal length and checksum agree.
+  auto record = Image(image_bytes_.value_or(kImage));
+  if (image_bytes_ && (!record || record->size() != *image_bytes_)) throw InvalidPacket();
+  if (!record) return std::nullopt;
 
   auto view = ReadImage(*record);
   if (view.group != group_ || view.format != format_) {
     throw InvalidPacket();
   }
+
+  image_bytes_ = record->size();
   return Generation{std::move(record), std::move(view)};
 }
 

@@ -53,11 +53,11 @@ class FileSession final : public Store {
   static bool Retire(const std::string& path, const std::string& local, const MembershipView& current);
 
   std::unique_ptr<Storage> OpenLog(LogPosition cut) override;
-  SnapshotPublication Publish(std::string_view image) override;
 
  private:
   FileSession() : Store({}, {}) {}
-  std::shared_ptr<const std::string> Image() const override;
+  SnapshotPublication Write(std::string_view image) override;
+  std::shared_ptr<const std::string> Image(size_t limit) const override;
   void Lock(const std::string& path, bool create);
 
   braft::FollowerOptions options_;
@@ -135,7 +135,7 @@ bool FileSession::Retire(const std::string& path, const std::string& local, cons
     // A published snapshot can lead the log after a crash during install.
     // Retirement has no application decoder. Check the whole record
     // and group before comparing the cut to the operator's view.
-    if (const auto image = store.Image()) {
+    if (const auto image = store.Image(kImage)) {
       const auto saved = ReadImage(*image);
       if (saved.group != current.group || current.configuration_index < saved.snapshot.position.index) {
         return false;
@@ -177,7 +177,7 @@ std::unique_ptr<Storage> FileSession::OpenLog(LogPosition cut) {
   return log;
 }
 
-SnapshotPublication FileSession::Publish(std::string_view image) {
+SnapshotPublication FileSession::Write(std::string_view image) {
   if (reopen_) return {.error = reopen_, .published = true};
 
   const auto write = files::WriteProtoFile(options_.data_directory, "image", image);
@@ -187,12 +187,14 @@ SnapshotPublication FileSession::Publish(std::string_view image) {
   return {.error = write.error, .published = write.state != files::Publication::kUnchanged};
 }
 
-std::shared_ptr<const std::string> FileSession::Image() const {
+std::shared_ptr<const std::string> FileSession::Image(size_t limit) const {
   CheckDriver(reopen_);
 
   // Read the named file once. The next publication replaces that name.
   std::optional<std::string> bytes;
-  CheckDriver(files::ReadProtoFile(options_.data_directory, "image", kImage, bytes));
+  const auto error = files::ReadProtoFile(options_.data_directory, "image", limit, bytes);
+  if (ImageBytes() && error == std::errc::illegal_byte_sequence) throw InvalidPacket();
+  CheckDriver(error);
   return bytes ? std::make_shared<const std::string>(std::move(*bytes)) : nullptr;
 }
 

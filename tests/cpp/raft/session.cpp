@@ -26,7 +26,7 @@ void CheckVote(const Storage& log) {
 void TwoImages(const fs::path& path) {
   ReplicaConfig config{"fees", "a", {{"a", "b", "c"}, {}}};
   auto session = Store::Open(path, true, config, "book/1");
-  assert(!session->Pin());
+  assert(!session->Pin() && !session->ImageBytes());
   auto log = session->OpenLog({});
   assert(log->FirstIndex() == 1 && log->LastIndex() == 0);
   assert(!log->SaveTermVote({3, "a"}));
@@ -38,6 +38,10 @@ void TwoImages(const fs::path& path) {
   const auto before = WriteImage("fees", "book/1", first, "7/41:7");
   const auto initial = session->Publish(before);
   assert(!initial.error && initial.published);
+  assert(session->ImageBytes() == before.size());
+  const auto refused = session->Publish({});
+  assert(refused.error == std::errc::message_size && !refused.published);
+  assert(session->ImageBytes() == before.size());
   auto reader = session->Pin();
   assert(reader && !log->CompactPrefix(3));
   log.reset();
@@ -63,6 +67,7 @@ void TwoImages(const fs::path& path) {
   const auto after = WriteImage("fees", "book/1", second, "9/41:7/42:9");
   const auto next = session->Publish(after);
   assert(!next.error && next.published);
+  assert(session->ImageBytes() == after.size());
   assert(!log->CompactPrefix(4));
   auto latest = session->Pin();
   assert(latest && *latest->record == after);
@@ -198,6 +203,10 @@ void Export(const fs::path& path) {
         assert(std::filesystem::file_size(image) == file.data.size());
       }
     };
+    // The driver still names the right term, position and voters. A
+    // different payload length cannot spend the original offer's credit.
+    refuse(WriteImage("fees", "book/1", second->view.snapshot, "9"));
+    refuse(WriteImage("fees", "book/1", second->view.snapshot, "9/41:7/42:9/43:10"));
     refuse(*first->record);
     for (const auto& voters : {VoterConfiguration{{"b"}, {}}, VoterConfiguration{{"a"}, {"b"}}}) {
       refuse(WriteImage("fees", "book/1", {fee, voters}, second->view.state));
@@ -211,8 +220,10 @@ void Export(const fs::path& path) {
 void Reopen(const fs::path& path) {
   ReplicaConfig config{"fees", "a", {}};
   auto session = Store::Open(path, false, config, "book/1");
+  assert(!session->ImageBytes());
   const auto pin = session->Pin();
-  assert(pin && pin->view.group == "fees" && pin->view.format == "book/1");
+  assert(pin && session->ImageBytes() == pin->record->size());
+  assert(pin->view.group == "fees" && pin->view.format == "book/1");
   assert(pin->view.state == "9/41:7/42:9" && pin->view.snapshot.voters.peers == config.initial_voters.peers);
   auto log = session->OpenLog(pin->view.snapshot.position);
   CheckVote(*log);
