@@ -709,6 +709,7 @@ static void StopDuringRestore(void) {
   assert(quorumkit_raft_peer_share_snapshot_transfers(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_share_snapshot_transfers(a, pool) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_share_snapshot_transfers(a, pool) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_share_snapshot_installs(a, pool) == QUORUMKIT_RAFT_PEER_INVALID);
   quorumkit_raft_transfer_pool_close(pool);
 
   uint64_t now = Inspect(a).deadline_ms;
@@ -728,6 +729,12 @@ static void StopDuringRestore(void) {
   const quorumkit_raft_peer_options learner = {"snapshot", "b",     "target", QUORUMKIT_RAFT_JOIN_AS_LEARNER,
                                                {0},        "sign/1"};
   assert(quorumkit_raft_peer_open(&learner, now, &b) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_transfer_pool_open(&limits, &pool) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_share_snapshot_installs(b, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_share_snapshot_installs(b, pool) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_share_snapshot_installs(b, pool) == QUORUMKIT_RAFT_PEER_INVALID);
+  quorumkit_raft_transfer_pool_close(pool);
+
   Read read;
   Membership current;
   Change add;

@@ -727,6 +727,7 @@ void ReplayGrace(const std::filesystem::path& path) {
     const Transfers pool({1, 204 << 20, 2, 500, true});
     a.ShareSnapshotTransfers(pool);
     Refuses<std::invalid_argument>([&] { a.ShareSnapshotTransfers(pool); });
+    Refuses<std::invalid_argument>([&] { a.ShareSnapshotInstalls(pool); });
   }
 
   Refuses<std::invalid_argument>([&] { a.PaceSnapshotTransfers({4096, 4096}); });
@@ -737,6 +738,7 @@ void ReplayGrace(const std::filesystem::path& path) {
   const auto edit = a.Propose(term, "Steve", now);
 
   auto b = Peer::JoinAsLearner({"registry", "b", path / "b", ignore, Sign(ignore), "sign/1"}, now);
+  b.ShareSnapshotInstalls(Transfers({1, 204 << 20, 2, 500, true}));
   const auto membership = a.CheckMembership(a.ReadMembership(term, now)).value();
   const auto add = a.AddVoter("b", membership, now);
   Exchange(a, b, now);

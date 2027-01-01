@@ -953,6 +953,12 @@ Result quorumkit_raft_peer_share_snapshot_transfers(quorumkit_raft_peer* peer,
   return ConfigureTransfers(peer, [&](Endpoint& voter) { voter.ShareTransfers(pool->pool); });
 }
 
+Result quorumkit_raft_peer_share_snapshot_installs(quorumkit_raft_peer* peer,
+                                                   const quorumkit_raft_transfer_pool* pool) {
+  if (!pool) return QUORUMKIT_RAFT_PEER_INVALID;
+  return ConfigureTransfers(peer, [&](Endpoint& voter) { voter.ShareInstalls(pool->pool); });
+}
+
 Result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer, uint64_t bytes_per_second,
                                                    uint64_t burst_bytes) {
   return ConfigureTransfers(peer, [&](Endpoint& voter) { voter.PaceTransfers({bytes_per_second, burst_bytes}); });
