@@ -68,6 +68,72 @@ class ApplicationProgress:
     last_update: LogPosition | None
 
 
+class ImageStep(Enum):
+    """Which image check or activation is still waiting on this owner?"""
+
+    IDLE = 0
+    CHECK_REOPEN = 1
+    CHECK_INSTALL = 2
+    ACTIVATE_REOPEN = 3
+    ACTIVATE_INSTALL = 4
+    REOPEN_FAILED = 5
+    INSTALL_FAILED = 6
+
+
+@dataclass(frozen=True, slots=True)
+class LogProgress:
+    """Last complete driver view. Each index includes its entry.
+
+    first_index starts the visible suffix, even when it is empty.
+    applied includes no-ops and commands waiting on the application.
+    """
+
+    snapshot: LogPosition | None
+    tip: LogPosition | None
+    first_index: int
+    committed: int
+    applied: int
+
+
+@dataclass(frozen=True, slots=True)
+class Diagnostics:
+    """Local evidence on one open. A failed save can leave disk ahead."""
+
+    stopped: bool
+    needs_drain: bool
+    image_step: ImageStep
+    log: LogProgress | None
+    image: LogPosition | None
+    last_restore: LogPosition | None
+    last_update: LogPosition | None
+
+
+def _position(value: native.Position) -> LogPosition | None:
+    return LogPosition(value.term, value.index) if value.index else None
+
+
+def _diagnostics(view: native.Diagnostics) -> Diagnostics:
+    log = None
+    if view.has_log:
+        log = LogProgress(
+            _position(view.log.snapshot),
+            _position(view.log.tip),
+            view.log.first_index,
+            view.log.committed,
+            view.log.applied,
+        )
+
+    return Diagnostics(
+        view.stopped,
+        view.needs_drain,
+        ImageStep(view.image_step),
+        log,
+        _position(view.image),
+        _position(view.last_restore),
+        _position(view.last_update),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class QuorumRead:
     """One application read on the peer that started it."""
@@ -303,8 +369,23 @@ class Peer(Session):
         clock_ms: Callable[[], int] = _now,
     ) -> None:
         lib = native.library()
-        super().__init__(lib.quorumkit_raft_peer_close)
+        final = native.Diagnostics()
+
+        def close(handle: ctypes.c_void_p) -> None:
+            # Session has detached the handle. Keep the unfinished callback
+            # visible after releasing the lease, even during an exception.
+            try:
+                if (
+                    lib.quorumkit_raft_peer_diagnostics(handle, final)
+                    == native.OK
+                ):
+                    final.stopped = True
+            finally:
+                lib.quorumkit_raft_peer_close(handle)
+
+        super().__init__(close)
         self._lib = lib
+        self._final = final
         self._group = _name(group)
         self._last_update: LogPosition | None = None
         self._local = _name(local)
@@ -489,6 +570,23 @@ class Peer(Session):
             raise WriteCancelledError(
                 "The write was cancelled before admission"
             )
+
+    @property
+    def diagnostics(self) -> Diagnostics:
+        """Copy the log and application positions, even after a stop.
+
+        A read here cannot acknowledge an update or release a reply.
+        A failed reopen can leave the log view unavailable.
+        """
+        self._check_owner()
+        if self._final.stopped:
+            return _diagnostics(self._final)
+
+        with self._call():
+            view = native.Diagnostics()
+            if self._lib.quorumkit_raft_peer_diagnostics(self._handle, view):
+                raise RuntimeError("Cannot read Raft diagnostics")
+            return _diagnostics(view)
 
     @property
     def progress(self) -> ApplicationProgress:

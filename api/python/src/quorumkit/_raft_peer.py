@@ -124,6 +124,29 @@ class Effect(ctypes.Structure):
     ]
 
 
+class LogProgress(ctypes.Structure):
+    _fields_ = [
+        ("snapshot", Position),
+        ("tip", Position),
+        ("first_index", _word),
+        ("committed", _word),
+        ("applied", _word),
+    ]
+
+
+class Diagnostics(ctypes.Structure):
+    _fields_ = [
+        ("stopped", ctypes.c_bool),
+        ("needs_drain", ctypes.c_bool),
+        ("has_log", ctypes.c_bool),
+        ("image_step", ctypes.c_uint8),
+        ("log", LogProgress),
+        ("image", Position),
+        ("last_restore", Position),
+        ("last_update", Position),
+    ]
+
+
 class View(ctypes.Structure):
     _fields_ = [
         ("term", _word),
@@ -191,6 +214,10 @@ def library() -> ctypes.CDLL:
     lib.quorumkit_raft_peer_next.argtypes = [_handle, ctypes.POINTER(Effect)]
     lib.quorumkit_raft_peer_prepared.argtypes = [_handle, Ticket]
     lib.quorumkit_raft_peer_inspect.argtypes = [_handle, ctypes.POINTER(View)]
+    lib.quorumkit_raft_peer_diagnostics.argtypes = [
+        _handle,
+        ctypes.POINTER(Diagnostics),
+    ]
     lib.quorumkit_raft_peer_leadership.argtypes = [
         _handle,
         ctypes.POINTER(_name),
