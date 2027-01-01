@@ -122,7 +122,8 @@ final class Resize {
         8 << 20,
         4096,
         index,
-        OptionalLong.of(free));
+        OptionalLong.of(free),
+        Optional.empty());
   }
 
   // The same two volume readings reach every host. Only the second

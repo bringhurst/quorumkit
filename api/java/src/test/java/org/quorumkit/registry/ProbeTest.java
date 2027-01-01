@@ -214,7 +214,15 @@ final class ProbeTest {
             OptionalLong.empty(), OptionalLong.empty(), Optional.of(Duration.ofMillis(4)), 3);
     var request =
         new SnapshotPool.Request(
-            policy, SnapshotPolicy.Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.of(1 << 20));
+            policy,
+            SnapshotPolicy.Check.ROUTINE,
+            8,
+            256,
+            4096,
+            4096,
+            0,
+            OptionalLong.of(1 << 20),
+            Optional.empty());
     var warnings = new ArrayList<Hint>();
     try (var pool = new SnapshotPool(1, 1 << 20, 1 << 20, 4096, Optional.empty());
         var group = plan.openOn(clock.network(), book);

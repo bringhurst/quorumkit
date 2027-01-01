@@ -40,7 +40,15 @@ class SnapshotTimerTest {
 
   private static SnapshotPool.Request request(SnapshotPolicy policy, long free) {
     return new SnapshotPool.Request(
-        policy, SnapshotPolicy.Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.of(free));
+        policy,
+        SnapshotPolicy.Check.ROUTINE,
+        8,
+        256,
+        4096,
+        4096,
+        0,
+        OptionalLong.of(free),
+        Optional.empty());
   }
 
   @Test

@@ -228,6 +228,11 @@ final class Engine<S, C, R> {
       if (before.appliedIndex() != response.status.appliedIndex()
           || before.snapshotIndex() != response.status.snapshotIndex()) {
         snapshots.changed();
+      } else if (before.lastIndex() != response.status.lastIndex()
+          || before.role() != response.status.role()
+          || before.changingVoters() != response.status.changingVoters()
+          || op == Op.COMPLETE) {
+        snapshots.replayProgress();
       }
       return response;
     } catch (Throwable failure) {
@@ -916,7 +921,11 @@ final class Engine<S, C, R> {
     } finally {
       if (!simulated) {
         driver.close();
-        loop.shutdown();
+        // A file voter releases its lease here. A shared timeline belongs
+        // to the host and can still have work for the other voters.
+        if (!(loop instanceof Timeline)) {
+          loop.shutdown();
+        }
       }
       stopped.complete(true);
     }

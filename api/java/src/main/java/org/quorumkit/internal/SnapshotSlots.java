@@ -59,7 +59,7 @@ public final class SnapshotSlots implements AutoCloseable {
   /// @param outcome local reservation result
   /// @param trigger scheduling rule for a new job
   /// @param index inclusive cut or current base
-  /// @param retryMillis age or pacing alarm, zero when absent
+  /// @param retryMillis next scheduling alarm, zero when absent
   public record Offer(int outcome, int trigger, long index, long retryMillis) {}
 
   Offer reserve(MemorySegment voter, long now, byte[] request) {

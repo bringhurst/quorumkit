@@ -53,6 +53,15 @@ final class SnapshotTimer {
     cancel = () -> {};
   }
 
+  // A new entry can spend the log allowance before commit. A reply
+  // can finish replay without moving the leader's applied index.
+  void replayProgress() {
+    if (view.last().orElse(null) instanceof SnapshotPool.Skipped skip
+        && skip.reason() == SnapshotPool.Reason.REPLAY) {
+      changed();
+    }
+  }
+
   // Queue after application and reply processing. A check can itself
   // publish a cut. Do not recurse or rearm for that same publication.
   void changed() {
@@ -129,7 +138,7 @@ final class SnapshotTimer {
     private void next(long now, SnapshotPool.Skipped skipped) {
       switch (skipped.reason()) {
         case UNCHANGED -> {}
-        case WAIT, MISSING_BYTES ->
+        case WAIT, MISSING_BYTES, REPLAY ->
             skipped.retryAfter().ifPresent(delay -> arm(Math.addExact(now, delay.toMillis())));
         case CONTENDED, FULL, RUNNING, MEMORY, STAGING, PACED, BACKOFF -> {
           // Another applied fee cannot refill the rate bucket or release

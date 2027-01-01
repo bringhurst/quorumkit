@@ -11,6 +11,7 @@ import static org.quorumkit.raft.ReplicaTest.WAIT;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
@@ -38,7 +39,8 @@ class SnapshotPoolTest {
   private static final SnapshotPolicy TWO =
       new SnapshotPolicy(OptionalLong.of(2), OptionalLong.empty(), Optional.empty(), 1);
   private static final Request REQUEST =
-      new Request(TWO, Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.of(MIB));
+      new Request(
+          TWO, Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.of(MIB), Optional.empty());
 
   private static SnapshotPool slots() {
     return new SnapshotPool(1, MIB, MIB, 4096, Optional.empty());
@@ -65,13 +67,23 @@ class SnapshotPoolTest {
           Reason.WAIT,
           assertInstanceOf(Skipped.class, a.saveSnapshot(pool, REQUEST, WAIT)).reason());
       first = leader.submitWithPosition(7L).position();
-      var unknown = new Request(TWO, Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.empty());
+      var unknown =
+          new Request(
+              TWO, Check.ROUTINE, 8, 256, 4096, 4096, 0, OptionalLong.empty(), Optional.empty());
       assertEquals(
           Reason.UNKNOWN_SPACE,
           assertInstanceOf(Skipped.class, a.saveSnapshot(pool, unknown, WAIT)).reason());
       var behind =
           new Request(
-              TWO, Check.MANUAL, 8, 256, 4096, 4096, first.index() + 1, OptionalLong.of(MIB));
+              TWO,
+              Check.MANUAL,
+              8,
+              256,
+              4096,
+              4096,
+              first.index() + 1,
+              OptionalLong.of(MIB),
+              Optional.empty());
       assertEquals(
           Reason.BEHIND,
           assertInstanceOf(Skipped.class, a.saveSnapshot(pool, behind, WAIT)).reason());
@@ -82,7 +94,16 @@ class SnapshotPoolTest {
       assertEquals(covered, a.saveSnapshot(pool, REQUEST, WAIT));
       later = leader.submitWithPosition(2L).position();
       var old =
-          new Request(TWO, Check.MANUAL, 8, 256, 4096, 4096, first.index(), OptionalLong.of(MIB));
+          new Request(
+              TWO,
+              Check.MANUAL,
+              8,
+              256,
+              4096,
+              4096,
+              first.index(),
+              OptionalLong.of(MIB),
+              Optional.empty());
       assertEquals(covered, a.saveSnapshot(pool, old, WAIT));
       assertEquals(1, calls.get());
       assertEquals(1, a.takeSnapshotSaves().records().size());
@@ -121,7 +142,8 @@ class SnapshotPoolTest {
               4096,
               4096,
               waiting.wanted().orElseThrow(),
-              OptionalLong.of(MIB));
+              OptionalLong.of(MIB),
+              Optional.empty());
       assertEquals(new Saved(later, Action.MANUAL), a.saveSnapshot(pool, request, WAIT));
       for (var pending : new SnapshotInterest.Wait[] {bob, carol}) {
         var done = a.checkSnapshot(pending);
@@ -137,6 +159,15 @@ class SnapshotPoolTest {
       assertThrows(IllegalArgumentException.class, () -> back.checkSnapshot(bob));
       assertEquals(later, back.requestSnapshot(first.index()).base().orElseThrow());
     }
+  }
+
+  @Test
+  void rejectInvalidReplayLimits() {
+    for (var delay :
+        new Duration[] {Duration.ZERO, Duration.ofNanos(1), Duration.ofSeconds(Long.MAX_VALUE)}) {
+      assertThrows(IllegalArgumentException.class, () -> new SnapshotPool.Grace(delay, 4096));
+    }
+    assertThrows(IllegalArgumentException.class, () -> new SnapshotPool.Grace(WAIT, 0));
   }
 
   @Test
@@ -230,7 +261,9 @@ class SnapshotPoolTest {
   void shareTheRateAcrossRestart() throws InterruptedException {
     long stage = 66 * 4096;
     var pace = new SnapshotPool.Rate(stage, stage);
-    var manual = new Request(TWO, Check.MANUAL, 8, 256, 4096, 4096, 0, OptionalLong.of(MIB));
+    var manual =
+        new Request(
+            TWO, Check.MANUAL, 8, 256, 4096, 4096, 0, OptionalLong.of(MIB), Optional.empty());
     try (var pool = new SnapshotPool(1, MIB, MIB, 4096, Optional.of(pace));
         var group = Simulation.group("fees").voters("a").open(SUMS);
         var other = Simulation.group("printer").voters("a").open(SUMS)) {
