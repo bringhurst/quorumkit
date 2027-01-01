@@ -249,13 +249,13 @@ void PaxosNamedReplace(benchmark::State& state) { Replace(state, Named); }
 
 // Reopening an 8 MiB base can take thousands of times as long as the
 // vote. Calibrating on the vote alone would spend hours reopening it.
-void Sample(benchmark::internal::Benchmark* cases) { cases->Iterations(100)->UseManualTime(); }
+constexpr auto Sample = [](auto* cases) { cases->Iterations(100)->UseManualTime(); };
 
 // Vary the number of live votes, then the cut, then the checkpoint size.
-void Images(benchmark::internal::Benchmark* cases) {
+constexpr auto Images = [](auto* cases) {
   cases->Args({0, 0, 0})->Args({8, 0, 0})->Args({1024, 0, 0})->Args({kMaxSlots - 1, 0, 0});
   cases->Args({8, 8, 64})->Args({8, 1024, 64})->Args({8, 1024, kMaxStateBytes});
-}
+};
 
 BENCHMARK(PaxosPromise)->Apply(Images)->Apply(Sample);
 BENCHMARK(PaxosVote)->Apply(Images)->Apply(Sample);
