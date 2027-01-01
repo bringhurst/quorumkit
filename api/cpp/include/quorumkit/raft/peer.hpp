@@ -926,6 +926,10 @@ class Peer final {
     quorumkit_raft_peer_snapshot_transfers(handle_.get(), &final_transfers_);
     quorumkit_raft_peer_latest_save(handle_.get(), &final_save_);
     quorumkit_raft_peer_take_saves(handle_.get(), &final_saves_);
+
+    // The transport cannot collect unsent packets after a stop. Give
+    // back those slots even if the caller keeps the diagnostics.
+    requests_.clear();
     handle_.reset();
   }
 

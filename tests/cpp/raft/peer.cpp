@@ -667,6 +667,7 @@ void LastPacket(const std::filesystem::path& path) {
     const auto term = a.GetStatus().term;
     assert(a.Propose(term, kEdit, 2000).index == 2);
     a.Snapshot(kEdit, 2000);
+    assert(a.Propose(term, "Shirley", 2000).index == 3);
 
     auto b = Peer::JoinAsLearner({group, "b", path / group / "b", ignore, Sign(ignore), "sign/1"}, 2000);
     const auto members = a.CheckMembership(a.ReadMembership(term, 2000)).value();
@@ -695,7 +696,21 @@ void LastPacket(const std::filesystem::path& path) {
   std::thread sender([calls = std::move(copy)] { assert(!calls.front().data.empty()); });
   sender.join();
   other.Tick(2200);
-  assert(other.TakeRequests().size() == 1 && other.GetSnapshotTransfers().encoded == 1);
+  assert(other.GetSnapshotTransfers().encoded == 1);
+
+  // South stops before the transport takes its packet. Keep the stopped
+  // object for diagnostics. It must give back the unused slot now.
+  const auto image = path / "south/a/quorumkit/image";
+  std::filesystem::rename(image, path / "previous");
+  assert(std::filesystem::create_directory(image));
+  Refuses<Peer::Stopped>([&] { other.Snapshot("Shirley", 2200); });
+  Refuses<Peer::Stopped>([&] { (void)other.TakeRequests(); });
+
+  auto east = Peer::Create({"east", "a", path / "east/a", ignore, Sign(ignore), "sign/1"}, {"a"}, 0);
+  prepare(east, "east");
+  east.Tick(2300);
+  assert(east.TakeRequests().size() == 1 && east.GetSnapshotTransfers().encoded == 1);
+  assert(other.GetDiagnostics().stopped);
 }
 
 // B installed the image. Its next request needs the first entry above it.
