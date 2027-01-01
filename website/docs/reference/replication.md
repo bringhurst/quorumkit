@@ -116,6 +116,98 @@ that the learner will join.
 [fees]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_guard_smoke.cpp
 [learner]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Membership/Learner.lean
 
+### Can the ferry catch up?
+
+In [the ferry experiment][ferry], A and C keep the fee book. B joins as
+a learner. A saves one fee at index 2 and offers B a 60 MiB image. Give
+B a 5 MiB/s link. The payload alone takes 12 seconds. Allow 18 more
+seconds for staging and activation. At ten new 1 MiB fees per second,
+how much of the log will B still need?
+
+From the checkout root with CMake, a C++20 compiler, protobuf and the
+[build tools](../how-to/build-and-test.md), run:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DQUORUMKIT_BUILD_RAFT_PEER=ON
+cmake --build build --target raft_ferry --parallel 4
+ctest --test-dir build -V -R '^raft_ferry$'
+./build/api/cpp/src/raft/peer/raft_ferry --full
+```
+
+The short run uses 4 KiB per unit. `--full` uses 1 MiB. Give the full
+run at least 4 GiB free under `/tmp`. Each run starts three file stores
+in a temporary directory and removes it after closing the voters. The
+clock is virtual. A and C communicate immediately. The host serializes
+one call to B at a time. It charges payload time in half-second steps.
+The election timeout is 45 seconds and the learner gets 120 seconds.
+A checks for a local cut every 20 seconds.
+
+| Run | Fees behind at 30 s | Fees behind at 40 s | What A sees |
+| --- | ---: | ---: | --- |
+| Continuous writes | 300 | 400 | Third image in flight at 60 s |
+| Stop writes at 20 s | 200 | 150 | Final list committed at 70.5 s |
+| Same burst, lose the first install reply | 200 | 200 | One covered retry, final list at 100.5 s |
+| Keep writing, heal the link at 40 s | 300 | 350 | Final list at 74.5 s |
+
+In the first run every cut passes B's next entry. The host cancels the
+third offer. `abandoned` counts its entire packet. The other three runs
+allow a [replay delay](../raft/freeze.md#can-b-finish-before-a-cuts-again)
+of 80 seconds and 900 units of encoded log bytes. Reaching either
+limit lets A cut through entries B still needs.
+
+The last run prints `warning: B fell another 50 fees behind`. B has
+applied 50 fees during ten seconds while A took 100 more. Raise B's
+rate to 20 MiB/s. At ten MiB/s of net progress, allow about 35 seconds
+for those 350 MiB. The last batch before promotion arrives in a quiet
+half second. In this run A commits both configuration entries while B
+still has two entries to apply. Look for `behind=0 entries=2`.
+
+`sent` counts request bytes queued for B from the first offer through
+that sample. `peak` counts the largest such packet. `held` counts local
+checks that deferred capture. The application stores the highest payment
+number. Every payment adds one, so that number determines all earlier
+results. Each successful run reopens B, checks the last receipt and
+follows two further cuts. The last line reads
+`reopened fees=733 through=736 cuts=2`.
+
+These times describe the schedule. They give no disk latency or live
+joining deadline. The packet sizes exclude bridge copies, application
+state and the filesystem cache.
+
+[ferry]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/ferry.cpp
+
+### What happens to the second learner after an election?
+
+In [the second run][turn], B and D both need A's image of 7. A offers
+it to B first. A and C then record 2 more. B loads 7 and its reply
+gets lost. At 123 ms D gets the next offer. Does waiting for D give
+A more time to keep the old image?
+
+From the same checkout and build directory, run:
+
+```sh
+cmake --build build --target raft_ferry_turn --parallel 4
+ctest --test-dir build -V -R '^raft_ferry_turn$'
+```
+
+Expect one passing case. A starts a 500 ms delay at 113 ms. Both
+learners share the alarm at 613 ms. At 224 ms A checks its contacts
+after a pause and steps down. C wins the election with A's vote.
+The reservation ends. C saves 9 and asks to add B and D again.
+
+Deliver A's packet to D just after C's probe. D has seen the new term
+and refuses A's offer. D loads only C's image. B loads 9 after its
+earlier 7. The final list has all four voters.
+
+Now add B alone. Keep its successful install reply from 113 ms until
+just before the learner deadline at 122 ms. `HeldReply` delivers the
+same reply twice at 121, 122 and 123 ms in separate runs. Only 121
+starts the joint change. At 122 A expires the reservation first. Even
+121 fails to start the change if A cancels or restarts at 114 ms.
+B still has 7 in every run.
+
+[turn]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/ferry_turn.cpp
+
 ### When does the change finish?
 
 Keep ticking once D catches up. The first tick after the joint write
