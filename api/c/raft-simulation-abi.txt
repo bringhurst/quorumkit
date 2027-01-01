@@ -23,4 +23,4 @@ quorumkit_raft_timeline_leave
 quorumkit_raft_timeline_next
 quorumkit_raft_timeline_open
 quorumkit_raft_timeline_schedule
-quorumkit_raft_timeline_send
+quorumkit_raft_timeline_transmit

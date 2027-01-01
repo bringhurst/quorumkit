@@ -52,6 +52,30 @@ times, delivery order for events at the same time, dropped packets,
 failed writes, crashes and restarts. Compare the first event where the
 two runs differ.
 
+## How long does the ferry occupy the link?
+
+A sends D a snapshot of the fee book. The state takes 1 MiB. The
+checked image and route add 99 bytes in [this group][ferry]. At
+3 MiB/s, when is the link free for another packet?
+
+The host rounds transmission time up to **334 virtual milliseconds**.
+It passes that time to `quorumkit_raft_timeline_transmit`. Each group
+has a separate link in each direction. The [clock][link] queues the
+next packet behind those 334 ms. Add another 1 to 14 ms for each
+packet to arrive. D can use the reverse link while A sends. The clock
+checks each link again at delivery. A still waits for the install
+reply before sending D the suffix.
+
+In `chargeOnlyTheMatchingSnapshot`, all three voters apply 7 before
+the leader saves its book. Only the new learner D needs the image.
+The leader already knows which call carries the snapshot. The run
+charges that request at the exact packet size. Raise the threshold
+by a byte and the trace matches the run with the rule off. D installs
+once, applies the next fee of 2 and recovers 9 after a restart.
+
+[ferry]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/raft/SimulationTest.java
+[link]: https://github.com/bringhurst/quorumkit/blob/master/api/cpp/src/raft/simulation/timeline.cpp
+
 ## Can a test find a choice nobody learned?
 
 [Run a Paxos takeover](../paxos/takeover.md#replay-a-failure). The test reads

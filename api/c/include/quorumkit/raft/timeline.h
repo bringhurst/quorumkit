@@ -49,12 +49,15 @@ quorumkit_raft_sim_status quorumkit_raft_timeline_heal(quorumkit_raft_timeline* 
 quorumkit_raft_sim_status quorumkit_raft_timeline_schedule(quorumkit_raft_timeline* clock, uint64_t at_ms,
                                                            uint64_t* ticket);
 
-// Send a packet with a delay of 1 to 14 ms. A broken link returns EMPTY
-// immediately. Allow room for 14 ms before UINT64_MAX. Check the
-// destination's current process only at delivery.
-// A reply needs its own send in the opposite direction.
-quorumkit_raft_sim_status quorumkit_raft_timeline_send(quorumkit_raft_timeline* clock, uint64_t group, const char* from,
-                                                       const char* to, uint64_t* ticket);
+// Reserve this directed link in this group for transmission_ms. Zero
+// adds no work. Each packet waits for earlier transmissions, then takes
+// another 1 to 14 ms to arrive. Allow room for all 14 ms before UINT64_MAX.
+// A link cut at send returns EMPTY without spending credit or randomness.
+// A later cut or cancellation cannot give back time on the link. Check
+// the destination's current process on delivery. Replies travel separately.
+quorumkit_raft_sim_status quorumkit_raft_timeline_transmit(quorumkit_raft_timeline* clock, uint64_t group,
+                                                           const char* from, const char* to, uint64_t transmission_ms,
+                                                           uint64_t* ticket);
 
 // Count packets queued in just this group, including any that a link
 // failure will drop on delivery. Timers and canceled packets do not count.

@@ -15,7 +15,7 @@ static uint64_t Join(Clock* clock, const char* name) {
 
 static uint64_t Send(Clock* clock, uint64_t group, const char* from, const char* to) {
   uint64_t ticket;
-  assert(quorumkit_raft_timeline_send(clock, group, from, to, &ticket) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_timeline_transmit(clock, group, from, to, 0, &ticket) == QUORUMKIT_RAFT_SIM_OK);
   return ticket;
 }
 
@@ -71,11 +71,11 @@ static void SameNames(void) {
   Expect(clock, 110, timer, false);
 
   uint64_t blocked = 0;
-  assert(quorumkit_raft_timeline_send(clock, fees, "south", "north", &blocked) == QUORUMKIT_RAFT_SIM_EMPTY);
-  assert(quorumkit_raft_timeline_send(clock, fees, "north", "south", &blocked) == QUORUMKIT_RAFT_SIM_EMPTY);
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "south", "north", 70, &blocked) == QUORUMKIT_RAFT_SIM_EMPTY);
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "north", "south", 90, &blocked) == QUORUMKIT_RAFT_SIM_EMPTY);
   assert(quorumkit_raft_timeline_heal(clock, fees) == QUORUMKIT_RAFT_SIM_OK);
   assert(quorumkit_raft_timeline_cut(clock, fees, "north", "south") == QUORUMKIT_RAFT_SIM_OK);
-  assert(quorumkit_raft_timeline_send(clock, fees, "north", "south", &blocked) == QUORUMKIT_RAFT_SIM_EMPTY);
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "north", "south", 0, &blocked) == QUORUMKIT_RAFT_SIM_EMPTY);
   assert(blocked == 0);
 
   // Blocked sends used none of the delay stream. The reply takes 1 ms.
@@ -122,6 +122,42 @@ static void CancelPacket(void) {
   quorumkit_raft_timeline_close(clock);
 }
 
+// Two packets take 20 and 12 ms to send. A reply and a second group
+// can still use the same names while both packets wait on the ferry.
+static void LinkTime(void) {
+  Clock* clock;
+  assert(quorumkit_raft_timeline_open(100, &clock) == QUORUMKIT_RAFT_SIM_OK);
+  const uint64_t fees = Join(clock, "fees");
+  const uint64_t prints = Join(clock, "prints");
+  uint64_t image, next, alarm;
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "a", "b", 20, &image) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_timeline_schedule(clock, 130, &alarm) == QUORUMKIT_RAFT_SIM_OK);
+  uint64_t invalid = 0;
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "a", "b", UINT64_MAX - 120, &invalid) ==
+         QUORUMKIT_RAFT_SIM_INVALID);
+  assert(invalid == 0);
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "a", "b", 12, &next) == QUORUMKIT_RAFT_SIM_OK);
+  const uint64_t reply = Send(clock, fees, "b", "a");
+  const uint64_t print = Send(clock, prints, "a", "b");
+
+  // The first three draws are 10, 1 and 8 ms. The bad duration used
+  // neither a ticket nor a draw. The timer loses the tie with the image.
+  assert(next == alarm + 1);
+  Expect(clock, 108, reply, false);
+  Expect(clock, 110, print, false);
+  Expect(clock, 130, image, false);
+  Expect(clock, 130, alarm, false);
+  assert(quorumkit_raft_timeline_cut(clock, fees, "a", "b") == QUORUMKIT_RAFT_SIM_OK);
+  Expect(clock, 133, next, true);
+
+  assert(quorumkit_raft_timeline_heal(clock, fees) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "a", "b", 50, &image) == QUORUMKIT_RAFT_SIM_OK);
+  assert(quorumkit_raft_timeline_cancel(clock, image) == QUORUMKIT_RAFT_SIM_OK);
+  const uint64_t retry = Send(clock, fees, "a", "b");
+  Expect(clock, 188, retry, false);
+  quorumkit_raft_timeline_close(clock);
+}
+
 static void Replay(void) {
   // Replay the original Java packet clock with one packet in flight.
   // The next send starts at the previous packet's delivery time.
@@ -146,7 +182,7 @@ static void Limits(void) {
   uint64_t ticket = 0;
   assert(quorumkit_raft_timeline_join(clock, "", 1, &ticket) == QUORUMKIT_RAFT_SIM_INVALID);
   const uint64_t fees = Join(clock, "fees");
-  assert(quorumkit_raft_timeline_send(clock, fees, "a", "b", &ticket) == QUORUMKIT_RAFT_SIM_INVALID);
+  assert(quorumkit_raft_timeline_transmit(clock, fees, "a", "b", 0, &ticket) == QUORUMKIT_RAFT_SIM_INVALID);
   assert(quorumkit_raft_timeline_cut(clock, fees, NULL, "b") == QUORUMKIT_RAFT_SIM_INVALID);
   assert(quorumkit_raft_timeline_schedule(NULL, 0, &ticket) == QUORUMKIT_RAFT_SIM_INVALID);
   assert(quorumkit_raft_timeline_schedule(clock, 0, NULL) == QUORUMKIT_RAFT_SIM_INVALID);
@@ -167,6 +203,7 @@ int main(void) {
   SameNames();
   NewHistory();
   CancelPacket();
+  LinkTime();
   Replay();
   Limits();
   return 0;
