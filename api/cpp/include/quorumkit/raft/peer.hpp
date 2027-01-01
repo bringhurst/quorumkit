@@ -131,6 +131,7 @@ class Peer final {
   // measure elapsed host time. The image size excludes file framing.
   struct SnapshotSave {
     SaveResult result;
+    SnapshotPlan::Action trigger;  // Reason at admission, including on failure.
     std::optional<LogPosition> cut;
     uint64_t owner_ms;
     uint64_t state_bytes;
@@ -807,6 +808,7 @@ class Peer final {
   static SnapshotSave Copy(const quorumkit_raft_snapshot_save& save) {
     using std::chrono::nanoseconds;
     return {static_cast<SaveResult>(save.result),
+            static_cast<SnapshotPlan::Action>(save.trigger),
             Position(save.cut),
             save.owner_ms,
             save.state_bytes,

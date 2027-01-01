@@ -315,10 +315,9 @@ fn failed_publication() -> Result<(), PeerError> {
         job.publish(&mut a, now, b"Steve"),
         Err(PeerError::Stopped)
     ));
-    assert_eq!(
-        a.latest_snapshot_save()?.unwrap().result,
-        SaveResult::Unchanged
-    );
+    let save = a.latest_snapshot_save()?.unwrap();
+    assert_eq!(save.result, SaveResult::Unchanged);
+    assert_eq!(save.trigger, SnapshotAction::Entries);
     assert!(a.diagnostics()?.stopped);
     Ok(())
 }

@@ -51,6 +51,7 @@ from quorumkit._raft_progress import (
     LogProgress,
     OfferOutcome,
     SaveResult,
+    SnapshotAction,
     SnapshotSave,
     SnapshotSaves,
     SuffixDecision,
@@ -67,7 +68,6 @@ from quorumkit._simulation import timeout as _timeout
 from quorumkit._snapshot_policy import (
     LogSize,
     LogUsage,
-    SnapshotAction,
     SnapshotCheck,
     SnapshotPlan,
     SnapshotPolicy,

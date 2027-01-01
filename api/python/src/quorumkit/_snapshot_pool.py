@@ -15,13 +15,9 @@ from typing import Self
 from quorumkit import _raft_peer as native
 from quorumkit._live import BusyError, Peer
 from quorumkit._native import uint64
-from quorumkit._raft_progress import LogPosition, _position
+from quorumkit._raft_progress import LogPosition, SnapshotAction, _position
 from quorumkit._session import Session
-from quorumkit._snapshot_policy import (
-    SnapshotAction,
-    SnapshotCheck,
-    SnapshotPolicy,
-)
+from quorumkit._snapshot_policy import SnapshotCheck, SnapshotPolicy
 
 if sys.version_info >= (3, 12):
     from typing import override

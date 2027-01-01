@@ -90,6 +90,7 @@ void SnapshotSizes(const std::filesystem::path& path) {
     assert(!batch.dropped && batch.records.size() == 6 && a.TakeSnapshotSaves().records.empty());
     const auto& saved = batch.records.at(3);
     assert(saved.result == Peer::SaveResult::kComplete && saved.cut.value().index == 4);
+    assert(saved.trigger == quorumkit::raft::SnapshotPlan::Action::kManual);
     assert(saved.owner_ms == now && saved.state_bytes == limit && saved.image_bytes > limit);
     assert(saved.elapsed >= saved.encode + saved.publish);
     assert(a.LatestSnapshotSave().value().result == Peer::SaveResult::kTooLarge);

@@ -93,6 +93,7 @@ class Bridge final : public quorumkit::java::Handle {
     const auto& save = batch.records.front();
     output.Byte(stopped);
     output.Byte(static_cast<uint8_t>(save.result));
+    output.Byte(static_cast<uint8_t>(save.trigger));
     output.Position(save.cut);
     output.Long(save.owner_ms);
     output.Long(save.state_bytes);

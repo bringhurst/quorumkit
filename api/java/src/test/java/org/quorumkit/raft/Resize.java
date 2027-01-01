@@ -221,6 +221,7 @@ final class Resize {
     if (!restored) {
       var save = batch.records().getFirst();
       if (save.result() != SnapshotSave.Result.COMPLETE
+          || save.trigger() != SnapshotPlan.Action.ENTRIES
           || !save.cut().orElseThrow().equals(snapshot)
           || save.stateBytes() != (transfer ? IMAGE_SIZE : 12)
           || save.imageBytes() != (transfer ? IMAGE_SIZE + 66 : 77)) {

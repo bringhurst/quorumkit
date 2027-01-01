@@ -228,6 +228,7 @@ class SnapshotBytes(ctypes.Structure):
 class SnapshotSave(ctypes.Structure):
     _fields_ = [
         ("result", ctypes.c_uint8),
+        ("trigger", ctypes.c_uint8),
         ("cut", Position),
         ("owner_ms", _word),
         ("state_bytes", _word),

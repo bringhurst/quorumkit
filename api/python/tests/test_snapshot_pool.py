@@ -304,3 +304,4 @@ def test_bad_inputs(book: Book, pool: raft.SnapshotPool) -> None:
         assert a.diagnostics.stopped
         assert a.latest_snapshot_save is not None
         assert a.latest_snapshot_save.result is raft.SaveResult.UNCHANGED
+        assert a.latest_snapshot_save.trigger is raft.SnapshotAction.ENTRIES

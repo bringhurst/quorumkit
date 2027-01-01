@@ -181,6 +181,31 @@ void Waiting() {
   assert(a.Saves().Take().count == 1);
 }
 
+// The age alarm falls during encoding. The save belongs to the entry
+// trigger that reserved the worker before that alarm.
+void OriginalTrigger() {
+  Endpoint a({"fees", "a", {{"a"}, {}}}, {}, "", true, "total/1", 0);
+  const auto now = a.driver().NextDeadline().value();
+  assert(!a.driver().Tick(now));
+  ReplicaView view;
+  assert(!a.driver().GetView(view) && view.leader_ready);
+  LogPosition fee;
+  assert(!a.driver().Submit(now, view.term, "7", fee));
+  assert(a.TakeUpdates().at(0).position.index == fee.index);
+
+  const CapturePool pool({1, kMib, kMib, 4096});
+  auto request = Routine(now + 100);
+  request.policy.max_age_ms = 10;
+  auto writer = std::get<CaptureLease>(a.ReserveCapture(pool, now, request));
+  assert(writer.Plan().action == SnapshotPlan::Action::kEntries);
+  SnapshotPlan later;
+  assert(!a.driver().PlanSnapshot(now + 10, request.policy, request.check, later));
+  assert(later.action == SnapshotPlan::Action::kAge);
+  assert(!a.PublishCapture(now + 10, std::move(writer), "7"));
+  assert(a.Saves().Latest()->trigger == SnapshotPlan::Action::kEntries);
+  assert(a.Saves().Take().records[0].trigger == SnapshotPlan::Action::kEntries);
+}
+
 void SamePosition() {
   Endpoint b({"fees", "b", {{"a", "b"}, {}}}, {}, "", true, "total/1", 0);
   protocol::AppendHeader call{
@@ -226,5 +251,6 @@ int main() {
   SaveBook(directory);
   std::filesystem::remove_all(directory);
   Waiting();
+  OriginalTrigger();
   SamePosition();
 }

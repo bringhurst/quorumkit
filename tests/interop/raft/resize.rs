@@ -177,6 +177,7 @@ fn check_image<const PADDED: bool>(
     assert_eq!(peer.latest_snapshot_save()?, batch.records.first().copied());
     if let Some(save) = batch.records.first() {
         assert_eq!(save.result, SaveResult::Complete);
+        assert_eq!(save.trigger, SnapshotAction::Entries);
         assert_eq!(save.cut, Some(cut));
         assert_eq!(
             save.state_bytes,

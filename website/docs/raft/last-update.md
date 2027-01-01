@@ -119,6 +119,13 @@ The latest save stays available even after overflow or a failed save.
 Read it before releasing the owner. In Java a second thread can take
 the batch first.
 
+`trigger` records why the writer started. A direct save reports
+`MANUAL`. A [reserved save](./freeze.md) keeps the trigger from its
+ticket. Suppose entry 20 reaches the count limit and the age alarm
+fires while Alice encodes the book. The save still reports `ENTRIES`,
+even if the disk write fails. Look at the reservation result for a
+check that skipped the writer.
+
 `owner_ms` uses the event clock, which is virtual here. Encoding and
 publication times are parts of the elapsed host time. The native timer
 starts after the application has encoded its state. The report omits
@@ -131,7 +138,7 @@ outcome first.
 | `COMPLETE` | Check the reported cut. Publication and the prefix edit both finished. |
 | `REFUSED`, `NO_READER`, `TOO_LARGE` | Check for new applied entries, a compatible reader and the 64 MiB limit. The old cut stays in place. |
 | `SELECTION_FAILED`, `ENCODING_FAILED` | Check the owner error and the state format. No new image reached the writer. |
-| `UNCHANGED` | The writer failed before switching the file. Preserve the store and reopen with a fresh owner. |
+| `UNCHANGED` | The writer failed before switching the file. For a [full private stage](./freeze.md#what-if-the-stage-fills-the-disk) on a running voter, check space at the retry alarm. Preserve a stopped store for a fresh open. |
 | `UNCERTAIN` | The rename or directory sync failed. Stop and inspect both the image and log. Either cut can survive. |
 | `PUBLISHED_INCOMPLETE` | The image reached disk. Check the log marker on a fresh open. Recovery may still need to finish the cut. |
 

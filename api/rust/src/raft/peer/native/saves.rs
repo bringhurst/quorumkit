@@ -1,6 +1,7 @@
 //! Did the image reach disk before the save failed? Keep the final
 //! attempt even if a full batch has dropped the record.
 
+use super::policy::{SnapshotAction, action};
 use super::{EMPTY, Handle, check};
 use crate::raft::{LogPosition, PeerError};
 use std::ffi::{c_int, c_void};
@@ -35,6 +36,8 @@ pub enum SaveResult {
 pub struct SnapshotSave {
     /// The last step reached by the writer.
     pub result: SaveResult,
+    /// Reason selected at admission. Direct saves use `Manual`.
+    pub trigger: SnapshotAction,
     /// Inclusive position if the driver selected a cut.
     pub cut: Option<LogPosition>,
     /// Time of the event in milliseconds since opening the voter.
@@ -63,6 +66,7 @@ pub struct SnapshotSaves {
 #[repr(C)]
 struct Save {
     result: u8,
+    trigger: u8,
     cut: LogPosition,
     owner_ms: u64,
     state_bytes: u64,
@@ -89,6 +93,7 @@ impl Save {
 
         Ok(SnapshotSave {
             result,
+            trigger: action(self.trigger)?,
             cut: (self.cut.index != 0).then_some(self.cut),
             owner_ms: self.owner_ms,
             state_bytes: self.state_bytes,

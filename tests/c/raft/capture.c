@@ -180,6 +180,7 @@ static void TwoBooks(void) {
   quorumkit_raft_snapshot_saves saves;
   assert(quorumkit_raft_peer_take_saves(fees, &saves) == QUORUMKIT_RAFT_PEER_OK);
   assert(saves.count == 1 && saves.records[0].cut.index == cut.index && !saves.dropped);
+  assert(saves.records[0].trigger == QUORUMKIT_RAFT_PLAN_ENTRIES);
   quorumkit_raft_peer_close(fees);
 
   // The ticket outlives both handles. Even a new owner of the same disk
@@ -289,6 +290,7 @@ static void FailedPublication(void) {
   quorumkit_raft_snapshot_saves saves;
   assert(quorumkit_raft_peer_take_saves(a, &saves) == QUORUMKIT_RAFT_PEER_OK);
   assert(saves.count == 1 && saves.records[0].result == QUORUMKIT_RAFT_SAVE_UNCHANGED);
+  assert(saves.records[0].trigger == QUORUMKIT_RAFT_PLAN_MANUAL);
   assert(saves.records[0].cut.index == edit.index && cut.index == 99);
   quorumkit_raft_diagnostics report;
   assert(quorumkit_raft_peer_diagnostics(a, &report) == QUORUMKIT_RAFT_PEER_OK);

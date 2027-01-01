@@ -197,7 +197,9 @@ std::error_code Endpoint::PublishCapture(TimeMs now, CaptureLease&& lease, std::
     return std::make_error_code(std::errc::operation_canceled);
   }
   try {
-    return WriteSnapshot(now, data);
+    // The age alarm can fire while the worker encodes an entry-triggered
+    // snapshot. Record the reason that actually started this job.
+    return WriteSnapshot(now, data, job->plan.action);
   } catch (const ImageWriteError& failure) {
     // A failed directory sync can report the same ENOSPC after rename.
     // Keep that failure fatal. Never retry a required prefix edit here.

@@ -5,7 +5,7 @@ from enum import Enum
 
 from quorumkit import _raft_peer as native
 from quorumkit._native import uint64
-from quorumkit._raft_progress import LogPosition, _position
+from quorumkit._raft_progress import LogPosition, SnapshotAction, _position
 
 
 def _limit(value: int | None) -> native.Threshold:
@@ -40,21 +40,6 @@ class SnapshotCheck(Enum):
     ROUTINE = 0
     MANUAL = 1
     PRESSURE = 2
-
-
-class SnapshotAction(Enum):
-    """Reason to wait or request a new local snapshot."""
-
-    UNCHANGED = 1
-    CLOCK_LIMIT = 2
-    WAIT = 3
-    MISSING_BYTES = 4
-    MANUAL = 5
-    PRESSURE = 6
-    RECOVERED = 7
-    AGE = 8
-    ENTRIES = 9
-    BYTES = 10
 
 
 @dataclass(frozen=True, slots=True)

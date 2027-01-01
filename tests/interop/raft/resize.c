@@ -159,6 +159,7 @@ static void CheckImage(const struct Registry* registry, uint64_t term, bool rest
   assert(status == (restored ? QUORUMKIT_RAFT_PEER_EMPTY : QUORUMKIT_RAFT_PEER_OK));
   if (!restored) {
     assert(last.result == QUORUMKIT_RAFT_SAVE_COMPLETE && last.cut.term == term && last.cut.index == cut);
+    assert(last.trigger == QUORUMKIT_RAFT_PLAN_ENTRIES && last.trigger == batch.records[0].trigger);
     assert(last.state_bytes == (registry->transfer ? kImageSize : 12));
     assert(last.image_bytes == (registry->transfer ? kImageSize + 66 : 77));
     assert(last.image_bytes == batch.records[0].image_bytes);

@@ -451,6 +451,7 @@ enum {
 // started has zero duration. A successful step can also take zero ticks.
 typedef struct {
   uint8_t result;                   // QUORUMKIT_RAFT_SAVE_*
+  uint8_t trigger;                  // QUORUMKIT_RAFT_PLAN_* at admission. Direct saves use MANUAL.
   quorumkit_raft_log_position cut;  // Zero until the driver selects a cut.
   uint64_t owner_ms;
   uint64_t state_bytes;
