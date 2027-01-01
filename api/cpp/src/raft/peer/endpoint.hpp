@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <system_error>
 
+#include "capture_lease.hpp"
 #include "installations.hpp"
 #include "snapshot_events.hpp"
 #include "store.hpp"
@@ -65,6 +66,11 @@ class Endpoint final {
   const SnapshotSaves& Saves() const noexcept { return saves_; }
   const Installations& Installs() const noexcept { return installs_; }
 
+  // Drain application work before reservation. All owners sharing a
+  // pool use one monotone millisecond clock. Publish on this open only.
+  [[nodiscard]] CaptureAdmission ReserveCapture(const CapturePool& pool, TimeMs now, const CaptureRequest& request);
+  [[nodiscard]] std::error_code PublishCapture(TimeMs now, CaptureLease&& lease, std::string_view data);
+
   // The owner drains application work before export. No image means
   // the current published cut has yet to reach the requested index.
   std::optional<Generation> PinSnapshot(uint64_t minimum_index);
@@ -86,6 +92,8 @@ class Endpoint final {
   std::vector<Update> updates_;
   SnapshotSaves saves_;
   Installations installs_;
+  uint64_t capture_owner_ = 0;
+  std::weak_ptr<CapturePool::Permit> capture_;
   std::optional<Candidate> candidate_;
   uint64_t sequence_ = 0;
   std::map<uint64_t, RequestToken> calls_;
