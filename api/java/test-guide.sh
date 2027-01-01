@@ -239,6 +239,7 @@ main() {
   check checkout CertifiedCopy
   check_receipt_type
   check restart Lunch "${WORK_DIR}/lunch"
+  check snapshot-age Alarm
   check membership Voters
   check groups Groups
   check placement Drain

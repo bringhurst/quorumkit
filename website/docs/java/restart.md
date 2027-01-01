@@ -71,7 +71,8 @@ if you add saved results for retries or change how you encode a name.
 
 Configure the snapshot codec on every peer before taking a snapshot.
 A peer catching up can receive the whole image in one packet. Leave room
-for it in your transport and on the heap.
+for it in your transport and on the heap. To set an age limit and
+check space before encoding, [wake a quiet book](./snapshot-age.md).
 
 ## How long can B take to install the image?
 
