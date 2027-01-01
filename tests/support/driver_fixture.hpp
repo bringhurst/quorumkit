@@ -39,11 +39,9 @@ inline void ElectWithFollower(Driver& leader, Driver& follower, TimeMs now) {
   }
 }
 
-inline void ReplicateToFollower(Driver& leader, Driver& follower, TimeMs receive, TimeMs complete) {
-  const auto requests = leader.TakeRequests();
-  assert(requests.size() == 1);
-
-  const auto& append = std::get<protocol::AppendRequest>(requests.front().request);
+// Keep the call alive until the follower finishes borrowing the entries.
+inline protocol::AppendResponse ReceiveBatch(Driver& follower, const OutboundRequest& call, TimeMs receive) {
+  const auto& append = std::get<protocol::AppendRequest>(call.request);
   std::vector<LogEntryView> views;
   for (const auto& entry : append.entries) {
     views.push_back({.term = entry.term,
@@ -54,7 +52,15 @@ inline void ReplicateToFollower(Driver& leader, Driver& follower, TimeMs receive
   }
 
   protocol::AppendResponse response;
-  assert(!follower.ReceiveAppend(receive, append.header, views, response) && response.success);
+  assert(!follower.ReceiveAppend(receive, append.header, views, response));
+  return response;
+}
+
+inline void ReplicateToFollower(Driver& leader, Driver& follower, TimeMs receive, TimeMs complete) {
+  const auto requests = leader.TakeRequests();
+  assert(requests.size() == 1);
+  const auto response = ReceiveBatch(follower, requests.front(), receive);
+  assert(response.success);
 
   const Reply reply = response;
   assert(!leader.Complete(complete, requests.front().token, &reply));
