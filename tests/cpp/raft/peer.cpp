@@ -83,11 +83,19 @@ void SnapshotSizes(const std::filesystem::path& path) {
       assert(total == 4 && a.Progress().last_update.value().index == 5);
     }
     assert(a.Propose(term, "1", now).index == 6 && total == 5);
+
+    const auto batch = a.TakeSnapshotSaves();
+    assert(!batch.dropped && batch.records.size() == 6 && a.TakeSnapshotSaves().records.empty());
+    const auto& saved = batch.records.at(3);
+    assert(saved.result == Peer::SaveResult::kComplete && saved.cut.value().index == 4);
+    assert(saved.owner_ms == now && saved.state_bytes == limit && saved.image_bytes > limit);
+    assert(saved.elapsed >= saved.encode + saved.publish);
+    assert(a.LatestSnapshotSave().value().result == Peer::SaveResult::kTooLarge);
   }
 
   total = 0;
   auto a = Peer::Reopen(options, 0);
-  assert(total == 3);
+  assert(total == 3 && !a.LatestSnapshotSave());
   a.Tick(a.GetStatus().deadline_ms);
   assert(total == 5 && a.Progress().last_update.value().index == 6);
   const auto replayed = a.GetDiagnostics();
@@ -661,6 +669,11 @@ void FailedSave(const std::filesystem::path& path) {
   const auto failed = a.GetDiagnostics();
   assert(failed.stopped && !failed.log.value().snapshot && failed.log->tip.value().index == edit.index);
   assert(failed.last_update.value().index == edit.index && !failed.last_restore);
+  const auto batch = a.TakeSnapshotSaves();
+  assert(batch.records.size() == 1 && !batch.dropped && a.TakeSnapshotSaves().records.empty());
+  assert(batch.records.at(0).result == Peer::SaveResult::kUnchanged);
+  const auto saved = a.LatestSnapshotSave().value();
+  assert(saved.cut.value().index == edit.index && saved.result == Peer::SaveResult::kUnchanged);
   Refuses<Peer::Stopped>([&] { (void)a.GetStatus(); });
   Refuses<Peer::Stopped>([&] { (void)a.TakeRequests(); });
 }
@@ -678,6 +691,7 @@ void Reentry(const std::filesystem::path& path) {
     Refuses<std::logic_error>([&] { (void)a.ReadMembership(1, now); });
     Refuses<std::logic_error>([&] { (void)a.Progress(); });
     Refuses<std::logic_error>([&] { (void)a.GetDiagnostics(); });
+    Refuses<std::logic_error>([&] { (void)a.TakeSnapshotSaves(); });
   };
   assert(a.Propose(a.GetStatus().term, kEdit, now).index == 2);
   Refuses<std::logic_error>([&] { a.Snapshot(kEdit, now); });

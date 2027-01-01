@@ -5,8 +5,8 @@
 mod native;
 
 pub use native::{
-    Backup, BackupError, BackupOptions, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
-    restore_seed,
+    Backup, BackupError, BackupOptions, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions,
+    SeedReceipt, SnapshotSave, SnapshotSaves, restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
@@ -350,6 +350,8 @@ pub struct Peer<M> {
     state: M,
     progress: ApplicationProgress,
     final_view: Option<Diagnostics>,
+    final_save: Option<SnapshotSave>,
+    final_batch: Option<native::Batch>,
     requests: Vec<Request>,
 }
 
@@ -362,14 +364,18 @@ struct Turn<'a, M> {
 
 impl<M> Drop for Turn<'_, M> {
     fn drop(&mut self) {
-        if let Some(handle) = &self.handle {
+        if let Some(handle) = &mut self.handle {
             self.peer.record_stop(handle);
         }
     }
 }
 
 impl<M> Peer<M> {
-    fn record_stop(&mut self, handle: &Handle) {
+    fn record_stop(&mut self, handle: &mut Handle) {
+        // Drop can run during an application panic. Copy only fixed
+        // fields here and allocate the vector when the caller asks.
+        self.final_save = handle.latest_save().ok().flatten();
+        self.final_batch = handle.take_saves().ok();
         self.final_view = handle.diagnostics().ok().map(|view| Diagnostics {
             stopped: true,
             ..view
@@ -377,8 +383,8 @@ impl<M> Peer<M> {
     }
 
     fn stop(&mut self) {
-        if let Some(handle) = self.handle.take() {
-            self.record_stop(&handle);
+        if let Some(mut handle) = self.handle.take() {
+            self.record_stop(&mut handle);
         }
     }
 }
@@ -453,6 +459,8 @@ impl<M: StateMachine> Peer<M> {
                 last_update: None,
             },
             final_view: None,
+            final_save: None,
+            final_batch: None,
             requests: Vec::new(),
         };
 
@@ -541,6 +549,28 @@ impl<M: StateMachine> Peer<M> {
         match &self.handle {
             Some(handle) => handle.diagnostics(),
             None => self.final_view.ok_or(PeerError::Stopped),
+        }
+    }
+
+    /// Copy the last local snapshot attempt even after a stop or a full batch.
+    pub fn latest_snapshot_save(&self) -> Result<Option<SnapshotSave>, PeerError> {
+        match &self.handle {
+            Some(handle) => handle.latest_save(),
+            None => Ok(self.final_save),
+        }
+    }
+
+    /// Take local snapshot saves and their loss count once per batch.
+    pub fn take_snapshot_saves(&mut self) -> Result<SnapshotSaves, PeerError> {
+        if let Some(handle) = &mut self.handle {
+            return handle.take_saves()?.copy();
+        }
+        match self.final_batch.take() {
+            Some(batch) => batch.copy(),
+            None => Ok(SnapshotSaves {
+                records: Vec::new(),
+                dropped: 0,
+            }),
         }
     }
 

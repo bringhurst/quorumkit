@@ -12,10 +12,10 @@ from quorumkit._live import (
     ApplicationError,
     BusyError,
     CommitPosition,
-    LogPosition,
     _directory,
 )
 from quorumkit._native import Bytes, uint64
+from quorumkit._raft_progress import LogPosition
 from quorumkit._voters import encode_name
 
 

@@ -21,6 +21,7 @@ STALE = 10
 PENDING = 11
 UNKNOWN = 12
 CANCELLED = 13
+SNAPSHOT_TOO_LARGE = 14
 
 APPLY = 0
 RESTORE = 1
@@ -124,6 +125,33 @@ class Effect(ctypes.Structure):
     ]
 
 
+class SnapshotBytes(ctypes.Structure):
+    # Only the input uses c_char_p to borrow immutable Python bytes.
+    # The native reader uses size, including bytes after the first zero.
+    _fields_ = [("data", ctypes.c_char_p), ("size", ctypes.c_size_t)]
+
+
+class SnapshotSave(ctypes.Structure):
+    _fields_ = [
+        ("result", ctypes.c_uint8),
+        ("cut", Position),
+        ("owner_ms", _word),
+        ("state_bytes", _word),
+        ("image_bytes", _word),
+        ("elapsed_ns", _word),
+        ("encode_ns", _word),
+        ("publish_ns", _word),
+    ]
+
+
+class SnapshotSaves(ctypes.Structure):
+    _fields_ = [
+        ("count", ctypes.c_size_t),
+        ("dropped", _word),
+        ("records", SnapshotSave * 16),
+    ]
+
+
 class LogProgress(ctypes.Structure):
     _fields_ = [
         ("snapshot", Position),
@@ -213,6 +241,14 @@ def library() -> ctypes.CDLL:
     # All other calls return a status with the default C int width.
     lib.quorumkit_raft_peer_next.argtypes = [_handle, ctypes.POINTER(Effect)]
     lib.quorumkit_raft_peer_prepared.argtypes = [_handle, Ticket]
+    lib.quorumkit_raft_peer_latest_save.argtypes = [
+        _handle,
+        ctypes.POINTER(SnapshotSave),
+    ]
+    lib.quorumkit_raft_peer_take_saves.argtypes = [
+        _handle,
+        ctypes.POINTER(SnapshotSaves),
+    ]
     lib.quorumkit_raft_peer_inspect.argtypes = [_handle, ctypes.POINTER(View)]
     lib.quorumkit_raft_peer_diagnostics.argtypes = [
         _handle,
@@ -307,5 +343,5 @@ def library() -> ctypes.CDLL:
         Ticket,
         Bytes,
     ]
-    lib.quorumkit_raft_peer_snapshot.argtypes = [_handle, _word, Bytes]
+    lib.quorumkit_raft_peer_snapshot.argtypes = [_handle, _word, SnapshotBytes]
     return lib

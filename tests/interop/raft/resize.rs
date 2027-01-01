@@ -1,7 +1,7 @@
 //! Can a new learner recover Steve and see Shirley with the other four?
 
 use quorumkit::raft::{
-    CommitPosition, Entry, LogPosition, Membership, Peer, PeerError, StateMachine,
+    CommitPosition, Entry, LogPosition, Membership, Peer, PeerError, SaveResult, StateMachine,
 };
 use std::error::Error;
 use std::path::Path;
@@ -49,7 +49,7 @@ impl<const PADDED: bool> StateMachine for Edits<PADDED> {
 }
 
 fn check_image<const PADDED: bool>(
-    peer: &Peer<Edits<PADDED>>,
+    peer: &mut Peer<Edits<PADDED>>,
     term: u64,
     restored: bool,
 ) -> Result<(), PeerError> {
@@ -70,6 +70,23 @@ fn check_image<const PADDED: bool>(
     assert!(log.applied >= gus.index);
     assert_eq!(view.last_restore, restored.then_some(cut));
     assert_eq!(view.last_update, Some(gus));
+
+    let batch = peer.take_snapshot_saves()?;
+    assert_eq!(batch.dropped, 0);
+    assert_eq!(batch.records.len(), usize::from(!restored));
+    assert_eq!(peer.latest_snapshot_save()?, batch.records.first().copied());
+    if let Some(save) = batch.records.first() {
+        assert_eq!(save.result, SaveResult::Complete);
+        assert_eq!(save.cut, Some(cut));
+        assert_eq!(
+            save.state_bytes,
+            if PADDED { IMAGE_SIZE as u64 } else { 12 }
+        );
+        assert_eq!(
+            save.image_bytes,
+            if PADDED { IMAGE_SIZE as u64 + 66 } else { 77 }
+        );
+    }
     Ok(())
 }
 
@@ -177,7 +194,7 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
             if let Some(state) = peer.read_at_least(&committed)? {
                 let edits = state.0.concat();
                 if matches!(phase.as_str(), "restore" | "replay") {
-                    check_image(&peer, committed.position.term, true)?;
+                    check_image(&mut peer, committed.position.term, true)?;
                 }
                 println!("{edits}");
                 if phase == "replay" {
@@ -231,7 +248,7 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
 
     if PADDED || phase == "snapshot" {
-        check_image(&peer, if PADDED { 2 } else { term }, !leader)?;
+        check_image(&mut peer, if PADDED { 2 } else { term }, !leader)?;
     }
     println!("{}", peer.state()?.0.concat());
     if reopen {

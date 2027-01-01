@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -80,8 +81,18 @@ final class NativeDriver implements AutoCloseable {
       Op op,
       Request request,
       Optional<Codec<S>> reader,
-      Consumer<Diagnostics.Image> progress) {
+      Consumer<Diagnostics.Image> progress,
+      Consumer<SnapshotSave> saves) {
     var buffer = handle.call(op.code, now, request.toByteArray());
+    if (op == Op.SNAPSHOT) {
+      var input = new Cursor(buffer);
+      boolean stopped = input.tag() != 0;
+      saves.accept(input.save());
+      if (stopped) {
+        throw new IllegalStateException(input.text());
+      }
+      return new Turn<>(new Response(buffer), Optional.empty());
+    }
     if (buffer.get(0) != 4) {
       return new Turn<>(new Response(buffer), Optional.empty());
     }
@@ -217,6 +228,33 @@ final class NativeDriver implements AutoCloseable {
           tag() != 0,
           peers(),
           peers());
+    }
+
+    // Match the outcome values in quorumkit/raft/peer.h. A zero cut
+    // means that selection never returned an application position.
+    private SnapshotSave save() {
+      var result =
+          switch (tag()) {
+            case 1 -> SnapshotSave.Result.COMPLETE;
+            case 2 -> SnapshotSave.Result.NO_READER;
+            case 3 -> SnapshotSave.Result.TOO_LARGE;
+            case 4 -> SnapshotSave.Result.REFUSED;
+            case 5 -> SnapshotSave.Result.SELECTION_FAILED;
+            case 6 -> SnapshotSave.Result.ENCODING_FAILED;
+            case 7 -> SnapshotSave.Result.UNCHANGED;
+            case 8 -> SnapshotSave.Result.UNCERTAIN;
+            case 9 -> SnapshotSave.Result.PUBLISHED_INCOMPLETE;
+            default -> throw new IllegalStateException("Unknown snapshot save outcome");
+          };
+      return new SnapshotSave(
+          result,
+          Response.position(number(), number()),
+          number(),
+          number(),
+          number(),
+          Duration.ofNanos(number()),
+          Duration.ofNanos(number()),
+          Duration.ofNanos(number()));
     }
 
     RequestKind kind() {

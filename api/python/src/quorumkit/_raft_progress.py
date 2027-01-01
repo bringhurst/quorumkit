@@ -1,0 +1,182 @@
+"""Which Raft positions reached the log and the application on this open?"""
+
+import ctypes
+from dataclasses import dataclass
+from enum import Enum
+
+from quorumkit import _raft_peer as native
+
+
+@dataclass(frozen=True, slots=True)
+class LogPosition:
+    """Where the leader put a command. It may still lose this entry."""
+
+    term: int
+    index: int
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationProgress:
+    """Last command or snapshot the application finished on this open."""
+
+    group: str
+    last_update: LogPosition | None
+
+
+class ImageStep(Enum):
+    """Which image check or activation is still waiting on this owner?"""
+
+    IDLE = 0
+    CHECK_REOPEN = 1
+    CHECK_INSTALL = 2
+    ACTIVATE_REOPEN = 3
+    ACTIVATE_INSTALL = 4
+    REOPEN_FAILED = 5
+    INSTALL_FAILED = 6
+
+
+@dataclass(frozen=True, slots=True)
+class LogProgress:
+    """Last complete driver view. Each index includes its entry.
+
+    first_index starts the visible suffix, even when it is empty.
+    applied includes no-ops and commands waiting on the application.
+    """
+
+    snapshot: LogPosition | None
+    tip: LogPosition | None
+    first_index: int
+    committed: int
+    applied: int
+
+
+@dataclass(frozen=True, slots=True)
+class Diagnostics:
+    """Local evidence on one open. A failed save can leave disk ahead."""
+
+    stopped: bool
+    needs_drain: bool
+    image_step: ImageStep
+    log: LogProgress | None
+    image: LogPosition | None
+    last_restore: LogPosition | None
+    last_update: LogPosition | None
+
+
+def _position(value: native.Position) -> LogPosition | None:
+    return LogPosition(value.term, value.index) if value.index else None
+
+
+class SaveResult(Enum):
+    """One local capture. An uncertain publication needs a fresh open."""
+
+    COMPLETE = 1
+    NO_READER = 2
+    TOO_LARGE = 3
+    REFUSED = 4
+    SELECTION_FAILED = 5
+    ENCODING_FAILED = 6
+    UNCHANGED = 7
+    UNCERTAIN = 8
+    PUBLISHED_INCOMPLETE = 9
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotSave:
+    """A local save at owner_ms. Host durations use nanoseconds.
+
+    cut is absent until the driver chooses a position. image_bytes
+    excludes file framing and is zero if encoding never finished.
+    """
+
+    result: SaveResult
+    cut: LogPosition | None
+    owner_ms: int
+    state_bytes: int
+    image_bytes: int
+    elapsed_ns: int
+    encode_ns: int
+    publish_ns: int
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotSaves:
+    """First 16 attempts since the last take and the count dropped after."""
+
+    records: tuple[SnapshotSave, ...]
+    dropped: int
+
+
+def _save(row: native.SnapshotSave) -> SnapshotSave:
+    return SnapshotSave(
+        SaveResult(row.result),
+        _position(row.cut),
+        row.owner_ms,
+        row.state_bytes,
+        row.image_bytes,
+        row.elapsed_ns,
+        row.encode_ns,
+        row.publish_ns,
+    )
+
+
+class SaveReports:
+    """Keep a final batch when an error releases the native handle."""
+
+    def __init__(self, lib: ctypes.CDLL) -> None:
+        self._lib = lib
+        self._last = native.SnapshotSave()
+        self._batch = native.SnapshotSaves()
+        self._final = native.SnapshotSaves()
+
+    def finish(self, handle: ctypes.c_void_p) -> None:
+        self._lib.quorumkit_raft_peer_latest_save(handle, self._last)
+        self._lib.quorumkit_raft_peer_take_saves(handle, self._final)
+
+    def latest(self, handle: ctypes.c_void_p) -> SnapshotSave | None:
+        if handle:
+            status = self._lib.quorumkit_raft_peer_latest_save(
+                handle, self._last
+            )
+            if status == native.EMPTY:
+                return None
+            if status != native.OK:
+                raise RuntimeError("Cannot read the last snapshot save")
+        return _save(self._last) if self._last.result else None
+
+    def take(self, handle: ctypes.c_void_p) -> SnapshotSaves:
+        batch = self._batch
+        # A failed tuple allocation must leave the original records for retry.
+        if not batch.count and not batch.dropped:
+            if not handle:
+                batch = self._final
+            elif self._lib.quorumkit_raft_peer_take_saves(handle, batch):
+                raise RuntimeError("Cannot read snapshot saves")
+
+        records = tuple(_save(batch.records[i]) for i in range(batch.count))
+        result = SnapshotSaves(records, batch.dropped)
+        batch.count = 0
+        batch.dropped = 0
+        return result
+
+
+def diagnostics(view: native.Diagnostics) -> Diagnostics:
+    log = None
+    if view.has_log:
+        log = LogProgress(
+            _position(view.log.snapshot),
+            _position(view.log.tip),
+            view.log.first_index,
+            view.log.committed,
+            view.log.applied,
+        )
+
+    return Diagnostics(
+        view.stopped,
+        view.needs_drain,
+        ImageStep(view.image_step),
+        log,
+        _position(view.image),
+        _position(view.last_restore),
+        _position(view.last_update),
+    )

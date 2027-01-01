@@ -5,7 +5,8 @@
 
 use quorumkit::raft::{
     Backup, BackupError, BackupOptions, CommitPosition, Entry, LogPosition, Peer, PeerError,
-    Request, SeedCheck, SeedError, SeedMode, SeedOptions, StateMachine, WriteOutcome, restore_seed,
+    Request, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, StateMachine, WriteOutcome,
+    restore_seed,
 };
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -222,10 +223,23 @@ fn snapshot_state_sizes() -> Result<(), PeerError> {
     let last = a.propose(now, term, b"1")?;
     assert_eq!(last.index, 6);
     assert_eq!(a.state()?.total, 5);
+    let batch = a.take_snapshot_saves()?;
+    assert_eq!(batch.records.len(), 6);
+    assert_eq!(batch.dropped, 0);
+    let saved = batch.records[3];
+    assert_eq!(saved.result, SaveResult::Complete);
+    assert_eq!(saved.cut, Some(LogPosition { term, index: 4 }));
+    assert_eq!(saved.state_bytes, LIMIT as u64);
+    assert!(saved.image_bytes > saved.state_bytes);
+    assert!(saved.elapsed >= saved.encode + saved.publish);
+    assert!(a.take_snapshot_saves()?.records.is_empty());
+    assert_eq!(a.latest_snapshot_save()?, Some(batch.records[5]));
+    assert_eq!(batch.records[5].result, SaveResult::TooLarge);
     drop(a);
 
     let mut back = Peer::reopen("fees", "a", &registry.0, Book::default(), now)?;
     assert_eq!(back.state()?.total, 3);
+    assert_eq!(back.latest_snapshot_save()?, None);
     back.tick(back.status()?.deadline)?;
     assert_eq!(back.state()?.total, 5);
     assert_eq!(back.progress().last_update, Some(last));
@@ -538,6 +552,12 @@ fn failed_snapshot_publication_stops_the_voter() -> Result<(), PeerError> {
     assert_eq!(a.progress().last_update, Some(edit));
     let failed = a.diagnostics()?;
     assert!(failed.stopped && failed.log.unwrap().snapshot.is_none());
+    let last = a.latest_snapshot_save()?.unwrap();
+    assert_eq!(last.result, SaveResult::Unchanged);
+    assert_eq!(last.cut, Some(edit));
+    assert_eq!(a.take_snapshot_saves()?.records, [last]);
+    assert!(a.take_snapshot_saves()?.records.is_empty());
+    assert_eq!(a.latest_snapshot_save()?, Some(last));
     assert_eq!(failed.last_update, Some(edit));
     assert!(matches!(a.tick(now), Err(PeerError::Stopped)));
     assert_eq!(a.diagnostics()?, failed);

@@ -69,6 +69,10 @@ def main() -> None:
         if args.action == "save":
             peer.propose(term, bytes([7]))
             peer.snapshot(bytes([total]))
+            saves = peer.take_snapshot_saves()
+            (saved,) = saves.records
+            print(f"save {saved.result.name} image bytes {saved.image_bytes}")
+
             peer.propose(term, bytes([2]))
             peer.propose(term, bytes([1]))
 

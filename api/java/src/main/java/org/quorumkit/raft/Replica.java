@@ -56,6 +56,22 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.diagnostics();
   }
 
+  /// Read the latest local save attempt without consuming a record. It remains available after
+  /// shutdown and when a full batch dropped the record.
+  ///
+  /// @return the last attempt on this open, empty before the first
+  public Optional<SnapshotSave> latestSnapshotSave() {
+    return engine.saves.latest();
+  }
+
+  /// Take completed saves and the drop count once per batch. A concurrent reader can take the batch
+  /// first. This call never enters the voter thread.
+  ///
+  /// @return immutable records in completion order, available after shutdown
+  public SnapshotSaves takeSnapshotSaves() {
+    return engine.saves.take();
+  }
+
   /// Inspect the last local observation without contacting other peers. A metrics callback can read
   /// this snapshot on its own thread. Use the same snapshot for every gauge in a sample. Two calls
   /// can straddle an election.

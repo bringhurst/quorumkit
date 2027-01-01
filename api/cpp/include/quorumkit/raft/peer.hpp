@@ -79,6 +79,36 @@ class Peer final {
     std::optional<LogPosition> last_update;
   };
 
+  enum class SaveResult : uint8_t {
+    kComplete = QUORUMKIT_RAFT_SAVE_COMPLETE,
+    kNoReader = QUORUMKIT_RAFT_SAVE_NO_READER,
+    kTooLarge = QUORUMKIT_RAFT_SAVE_TOO_LARGE,
+    kRefused = QUORUMKIT_RAFT_SAVE_REFUSED,
+    kSelectionFailed = QUORUMKIT_RAFT_SAVE_SELECTION_FAILED,
+    kEncodingFailed = QUORUMKIT_RAFT_SAVE_ENCODING_FAILED,
+    kUnchanged = QUORUMKIT_RAFT_SAVE_UNCHANGED,
+    kUncertain = QUORUMKIT_RAFT_SAVE_UNCERTAIN,
+    kPublishedIncomplete = QUORUMKIT_RAFT_SAVE_PUBLISHED_INCOMPLETE,
+  };
+
+  // One local save. The owner clock can be virtual. The three durations
+  // measure elapsed host time. The image size excludes file framing.
+  struct SnapshotSave {
+    SaveResult result;
+    std::optional<LogPosition> cut;
+    uint64_t owner_ms;
+    uint64_t state_bytes;
+    uint64_t image_bytes;
+    std::chrono::nanoseconds elapsed;
+    std::chrono::nanoseconds encode;
+    std::chrono::nanoseconds publish;
+  };
+
+  struct SnapshotSaves {
+    std::vector<SnapshotSave> records;
+    uint64_t dropped;
+  };
+
   struct Status {
     uint64_t term;
     uint64_t committed;
@@ -499,6 +529,37 @@ class Peer final {
     Finish(quorumkit_raft_peer_complete(Handle(), now_ms, Name(sender), ticket.value_, Borrow(reply)));
   }
 
+  // Read without consuming. A dropped save still updates this copy.
+  [[nodiscard]] std::optional<SnapshotSave> LatestSnapshotSave() const {
+    CheckOwner();
+    auto last = final_save_;
+    if (handle_) {
+      const auto result = quorumkit_raft_peer_latest_save(handle_.get(), &last);
+      if (result == QUORUMKIT_RAFT_PEER_EMPTY) return std::nullopt;
+      if (result != QUORUMKIT_RAFT_PEER_OK) throw Stopped();
+    }
+    if (!last.result) return std::nullopt;
+    return Copy(last);
+  }
+
+  // Drain the saves and loss count once, even after the owner stops.
+  [[nodiscard]] SnapshotSaves TakeSnapshotSaves() {
+    CheckOwner();
+    SnapshotSaves saves;
+    // Reserve before consuming so a failed allocation leaves the batch available.
+    saves.records.reserve(QUORUMKIT_RAFT_SAVE_CAPACITY);
+    quorumkit_raft_snapshot_saves batch;
+    if (!handle_) {
+      batch = std::exchange(final_saves_, {});
+    } else if (quorumkit_raft_peer_take_saves(handle_.get(), &batch) != QUORUMKIT_RAFT_PEER_OK) {
+      throw Stopped();
+    }
+
+    saves.dropped = batch.dropped;
+    for (size_t i = 0; i < batch.count; ++i) saves.records.push_back(Copy(batch.records[i]));
+    return saves;
+  }
+
   // Save up to 64 MiB of state through the last applied entry. Use the
   // same snapshot format and restore callback on every voter.
   void Snapshot(std::string_view state, uint64_t now_ms = Now()) {
@@ -635,10 +696,24 @@ class Peer final {
     return LogPosition{value.term, value.index};
   }
 
+  static SnapshotSave Copy(const quorumkit_raft_snapshot_save& save) {
+    using std::chrono::nanoseconds;
+    return {static_cast<SaveResult>(save.result),
+            Position(save.cut),
+            save.owner_ms,
+            save.state_bytes,
+            save.image_bytes,
+            nanoseconds(save.elapsed_ns),
+            nanoseconds(save.encode_ns),
+            nanoseconds(save.publish_ns)};
+  }
+
   void Stop() noexcept {
     // The application may already be unwinding. Copy only fixed fields
     // before releasing the lease. Never ask for the next effect here.
     quorumkit_raft_peer_diagnostics(handle_.get(), &final_);
+    quorumkit_raft_peer_latest_save(handle_.get(), &final_save_);
+    quorumkit_raft_peer_take_saves(handle_.get(), &final_saves_);
     handle_.reset();
   }
 
@@ -726,6 +801,8 @@ class Peer final {
   const std::thread::id owner_ = std::this_thread::get_id();
   ApplicationProgress progress_;
   quorumkit_raft_diagnostics final_{};
+  quorumkit_raft_snapshot_save final_save_{};
+  quorumkit_raft_snapshot_saves final_saves_{};
   std::function<void(AppliedData)> apply_;
   PrepareRestore restore_;
   Owner handle_{nullptr, quorumkit_raft_peer_close};

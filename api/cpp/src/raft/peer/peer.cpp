@@ -797,12 +797,55 @@ Result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now, con
   });
 }
 
+namespace {
+
+quorumkit_raft_snapshot_save Copy(const raft::peer::SnapshotSave& save) {
+  return {static_cast<uint8_t>(save.result),
+          {save.cut.term, save.cut.index},
+          save.owner_ms,
+          save.state_bytes,
+          save.image_bytes,
+          save.elapsed_ns,
+          save.encode_ns,
+          save.publish_ns};
+}
+
+}  // namespace
+
+Result quorumkit_raft_peer_latest_save(const quorumkit_raft_peer* peer, quorumkit_raft_snapshot_save* out) {
+  if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) return QUORUMKIT_RAFT_PEER_INVALID;
+  const auto& latest = peer->endpoint.Saves().Latest();
+  if (!latest) return QUORUMKIT_RAFT_PEER_EMPTY;
+
+  *out = Copy(*latest);
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
+Result quorumkit_raft_peer_take_saves(quorumkit_raft_peer* peer, quorumkit_raft_snapshot_saves* out) {
+  if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  // The batch owns its fixed records. Nothing below can allocate or
+  // run an application callback after removing them from the owner.
+  const auto batch = peer->endpoint.Saves().Take();
+  *out = {};
+  out->count = batch.count;
+  out->dropped = batch.dropped;
+  for (size_t i = 0; i < batch.count; ++i) out->records[i] = Copy(batch.records[i]);
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
 Result quorumkit_raft_peer_snapshot(quorumkit_raft_peer* peer, uint64_t now, quorumkit_raft_bytes state) {
   static_assert(QUORUMKIT_RAFT_MAX_SNAPSHOT_BYTES == raft::peer::kSnapshotState);
   if (!peer || (state.size && !state.data)) {
     return QUORUMKIT_RAFT_PEER_INVALID;
   }
   if (state.size > raft::peer::kSnapshotState) {
+    // Refuse before borrowing the buffer. An invalid owner or clock
+    // cannot change the observation, even through this fast path.
+    if (Ready(peer) == QUORUMKIT_RAFT_PEER_OK && now >= peer->now) {
+      raft::peer::SaveAttempt attempt(peer->endpoint.Saves(), now, state.size);
+      attempt.Result(raft::peer::SaveResult::kTooLarge);
+    }
     return QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE;
   }
 

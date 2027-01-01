@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <system_error>
 
+#include "snapshot_events.hpp"
 #include "store.hpp"
 
 namespace quorumkit::raft::peer {
@@ -59,6 +60,9 @@ class Endpoint final {
   const Candidate* Pending() const { return candidate_ ? &*candidate_ : nullptr; }
   std::string Prepared(TimeMs now, uint64_t ticket);
   std::error_code SaveSnapshot(TimeMs now, std::string_view data);
+  SnapshotSaves& Saves() noexcept { return saves_; }
+  const SnapshotSaves& Saves() const noexcept { return saves_; }
+
   // The owner drains application work before export. No image means
   // the current published cut has yet to reach the requested index.
   std::optional<Generation> PinSnapshot(uint64_t minimum_index);
@@ -78,6 +82,7 @@ class Endpoint final {
   // Destroy the driver and its log before releasing the voter lease.
   std::unique_ptr<Store> store_;
   std::vector<Update> updates_;
+  SnapshotSaves saves_;
   std::optional<Candidate> candidate_;
   uint64_t sequence_ = 0;
   std::map<uint64_t, RequestToken> calls_;

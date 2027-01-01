@@ -45,6 +45,7 @@ final class Engine<S, C, R> {
   private Runnable cancelTick = () -> {};
   private volatile View<S> view;
   private volatile Diagnostics diagnostics;
+  final SnapshotSaves.Log saves = new SnapshotSaves.Log();
   private long voterChange;
 
   /// Replay the store before binding the network route. A simulation can pass the same native
@@ -79,6 +80,7 @@ final class Engine<S, C, R> {
               restart.isPresent() ? Op.RESTART : Op.OPEN,
               request,
               machine.snapshots(),
+              ignored -> {},
               ignored -> {});
       var engine = new Engine<>(config, machine, loop, driver, simulated, first.response());
       engine.accept(first, started);
@@ -194,7 +196,8 @@ final class Engine<S, C, R> {
               op,
               request,
               machine.snapshots(),
-              image -> diagnostics = diagnostics.preparing(image));
+              image -> diagnostics = diagnostics.preparing(image),
+              saves::add);
       accept(turn, started);
       var response = turn.response();
 
@@ -569,6 +572,7 @@ final class Engine<S, C, R> {
           // may need this whole image after the leader compacts the log.
           var state = codec.encode(local());
           if (state.length > NativeDriver.MAX_SNAPSHOT_BYTES) {
+            saves.add(SnapshotSave.tooLarge(loop.now(), state.length));
             throw new RejectedException(
                 "Snapshot state: "
                     + state.length

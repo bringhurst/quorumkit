@@ -21,15 +21,10 @@ from quorumkit._backup import Backup
 from quorumkit._codec import BYTES, INT64, UTF8, Codec
 from quorumkit._live import (
     ApplicationError,
-    ApplicationProgress,
     Applied,
     BusyError,
     CommitPosition,
-    Diagnostics,
     Entry,
-    ImageStep,
-    LogPosition,
-    LogProgress,
     Membership,
     MembershipRead,
     NotLeaderError,
@@ -45,6 +40,16 @@ from quorumkit._live import (
     WriteOutcome,
 )
 from quorumkit._native import uint64
+from quorumkit._raft_progress import (
+    ApplicationProgress,
+    Diagnostics,
+    ImageStep,
+    LogPosition,
+    LogProgress,
+    SaveResult,
+    SnapshotSave,
+    SnapshotSaves,
+)
 from quorumkit._seed import (
     SeedCheck,
     SeedMode,
@@ -83,11 +88,14 @@ __all__ = [
     "QuorumRead",
     "Receipt",
     "Request",
+    "SaveResult",
     "SeedCheck",
     "SeedMode",
     "SeedOptions",
     "SeedReceipt",
     "Simulation",
+    "SnapshotSave",
+    "SnapshotSaves",
     "StaleMembershipError",
     "Status",
     "Transition",

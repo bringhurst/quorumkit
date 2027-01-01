@@ -253,6 +253,9 @@ void SnapshotSize(const fs::path& path) {
     assert(a.TakeUpdates().size() == 1);
     assert(!a.SaveSnapshot(now, std::string(size, '7')));
     assert(Same(View(a).snapshot, fee));
+    const auto saved = a.Saves().Latest().value();
+    assert(saved.result == raft::peer::SaveResult::kSaved && Same(saved.cut, fee));
+    assert(saved.state_bytes == size && saved.image_bytes == a.PinSnapshot(fee.index)->record->size());
   }
 
   const auto cut = fee;
@@ -261,11 +264,16 @@ void SnapshotSize(const fs::path& path) {
   for (size_t size : {kLimit + 1, size_t{68 * 1024 * 1024}}) {
     assert(a.SaveSnapshot(now, std::string(size, '9')) == std::errc::message_size);
     assert(Same(View(a).snapshot, cut) && View(a).applied == fee.index);
+    const auto refused = a.Saves().Latest().value();
+    assert(refused.result == raft::peer::SaveResult::kTooLarge && refused.state_bytes == size);
+    assert(!refused.cut.index && !refused.image_bytes && !refused.publish_ns);
   }
 
   assert(!a.driver().Submit(now, term, "1", fee));
   assert(fee.index == cut.index + 2 && a.TakeUpdates().size() == 1);
+  assert(a.Saves().Take().count == 6);
   a.Restart(now);
+  assert(!a.Saves().Latest() && !a.Saves().Take().count);
   assert(a.Pending() && a.Pending()->State() == std::string(kLimit, '7'));
   assert(a.Prepared(now, a.Pending()->ticket).empty());
   const auto restored = a.TakeUpdates();
