@@ -86,12 +86,21 @@ def main() -> None:
             if isinstance(job, raft.SnapshotSkipped):
                 raise RuntimeError(job.reason)
             frozen = check(replies)
+            bob = pool.ask(a).wait
             a.propose(term, bytes([2, 2]))
+            carol = pool.ask(a).wait
+            if bob is None or carol is None:
+                raise RuntimeError("Expected two pending requests")
             if job.publish(frozen) is not None:
                 raise RuntimeError("Published stale state")
             print(f"discard {frozen[-1]} at {job.index}")
             del frozen
 
+        wanted = pool.check(a, bob).wanted
+        if wanted is None:
+            raise RuntimeError("Missing request")
+        print(f"Bob {bob.target} Carol {carol.target} wanted {wanted}")
+        request = replace(request, minimum=wanted)
         with pool.reserve(a, request) as current:
             if isinstance(current, raft.SnapshotSkipped):
                 raise RuntimeError(current.reason)
@@ -101,6 +110,10 @@ def main() -> None:
             print(
                 f"save {replies[-1]} at {cut.index} by {current.trigger.name}"
             )
+        for caller in (bob, carol):
+            answer = pool.check(a, caller)
+            if answer.base != cut or answer.wanted is not None:
+                raise RuntimeError("Incomplete snapshot")
 
     replies = b""
     with voter(create=False) as back:

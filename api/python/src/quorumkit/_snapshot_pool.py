@@ -15,7 +15,7 @@ from typing import Self
 from quorumkit import _raft_peer as native
 from quorumkit._live import BusyError, Peer
 from quorumkit._native import uint64
-from quorumkit._raft_progress import LogPosition
+from quorumkit._raft_progress import LogPosition, _position
 from quorumkit._session import Session
 from quorumkit._snapshot_policy import (
     SnapshotAction,
@@ -106,6 +106,60 @@ class SnapshotSkipped:
     retry_ms: int | None = None
 
 
+class SnapshotPlace(Enum):
+    """Which request can proceed on this open voter?"""
+
+    BEHIND = 1
+    COVERED = 2
+    JOIN = 3
+    DEFER = 4
+    READY = 5
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotWait:
+    """An original target on one voter. Dropping it leaves the job alone."""
+
+    _instance: int
+    target: int
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotInterest:
+    """Current durable base and greatest pending minimum across all callers.
+
+    READY, JOIN and DEFER have a wait to check again. BEHIND means the
+    target has yet to apply. Only COVERED means the base covers it.
+    """
+
+    place: SnapshotPlace
+    base: LogPosition | None
+    wanted: int | None
+    wait: SnapshotWait | None
+
+
+def _check(peer: Peer, status: int) -> None:
+    if status == native.INVALID:
+        raise ValueError("Invalid snapshot request, clock or reader")
+    if status == native.STALE:
+        raise ValueError("Snapshot wait belongs to a different voter open")
+    if status == native.BUSY:
+        raise BusyError("Finish earlier Raft work first")
+    if status != native.OK:
+        peer._stop()
+        raise RuntimeError("Cannot check the Raft log")
+
+
+def _interest(out: native.CaptureInterest) -> SnapshotInterest:
+    wait = out.wait
+    return SnapshotInterest(
+        SnapshotPlace(out.place),
+        _position(out.base),
+        out.wanted or None,
+        SnapshotWait(wait.instance, wait.target) if wait.instance else None,
+    )
+
+
 class SnapshotPool(Session):
     """One process allowance for one volume and one monotone clock.
 
@@ -161,6 +215,37 @@ class SnapshotPool(Session):
         with self._lease:
             super()._stop()
 
+    @staticmethod
+    def ask(peer: Peer, minimum: int = 0) -> SnapshotInterest:
+        """Request a cut without starting a writer. Zero selects applied.
+
+        On READY try to reserve through wanted. A future minimum stays
+        with the caller until the owner has applied it.
+        """
+        with peer._call():
+            out = native.CaptureInterest()
+            status = peer._lib.quorumkit_raft_peer_request_capture(
+                peer._handle, uint64(peer._clock()), uint64(minimum), out
+            )
+            _check(peer, status)
+            return _interest(out)
+
+    @staticmethod
+    def check(peer: Peer, wait: SnapshotWait) -> SnapshotInterest:
+        """Check the same target after another event on the original voter."""
+        if type(wait) is not SnapshotWait:
+            raise TypeError("Pass a snapshot wait")
+        with peer._call():
+            out = native.CaptureInterest()
+            token = native.CaptureWait(
+                uint64(wait._instance), uint64(wait.target)
+            )
+            status = peer._lib.quorumkit_raft_peer_check_capture(
+                peer._handle, uint64(peer._clock()), token, out
+            )
+            _check(peer, status)
+            return _interest(out)
+
     def reserve(self, peer: Peer, request: SnapshotRequest) -> SnapshotTicket:
         """Use ``with pool.reserve(peer, request) as job`` on the voter.
 
@@ -191,13 +276,7 @@ class SnapshotPool(Session):
         finally:
             self._lease.release()
 
-        if status == native.INVALID:
-            raise ValueError("Invalid snapshot request, clock or reader")
-        if status == native.BUSY:
-            raise BusyError("Cannot reserve the snapshot slot")
-        if status != native.OK:
-            peer._stop()
-            raise RuntimeError("Cannot check the Raft log")
+        _check(peer, status)
 
 
 class SnapshotTicket(Session):

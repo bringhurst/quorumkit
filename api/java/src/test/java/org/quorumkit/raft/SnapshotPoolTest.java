@@ -95,6 +95,51 @@ class SnapshotPoolTest {
   }
 
   @Test
+  void carryTwoRequestsThroughOneSave() throws InterruptedException {
+    try (var pool = slots();
+        var group = Simulation.group("fees").voters("a").open(SUMS)) {
+      var a = group.awaitLeader();
+      var first = a.submitWithPosition(7L).position();
+      assertThrows(IllegalArgumentException.class, () -> a.requestSnapshot(-1));
+      assertEquals(SnapshotInterest.Place.BEHIND, a.requestSnapshot(first.index() + 1).place());
+      var bob = a.requestSnapshot(0).pending().orElseThrow();
+      assertEquals(first.index(), bob.target());
+      var later = a.submitWithPosition(2L).position();
+      var carol = a.requestSnapshot(later.index()).pending().orElseThrow();
+
+      var waiting = a.checkSnapshot(bob);
+      assertEquals(SnapshotInterest.Place.READY, waiting.place());
+      assertEquals(first.index(), waiting.pending().orElseThrow().target());
+      assertEquals(later.index(), waiting.wanted().orElseThrow());
+      assertTrue(a.latestSnapshotSave().isEmpty());
+      var request =
+          new Request(
+              TWO,
+              Check.MANUAL,
+              8,
+              256,
+              4096,
+              4096,
+              waiting.wanted().orElseThrow(),
+              OptionalLong.of(MIB));
+      assertEquals(new Saved(later, Action.MANUAL), a.saveSnapshot(pool, request, WAIT));
+      for (var pending : new SnapshotInterest.Wait[] {bob, carol}) {
+        var done = a.checkSnapshot(pending);
+        assertEquals(SnapshotInterest.Place.COVERED, done.place());
+        assertEquals(later, done.base().orElseThrow());
+        assertTrue(done.wanted().isEmpty() && done.pending().isEmpty());
+      }
+      assertEquals(1, a.takeSnapshotSaves().records().size());
+
+      // The simulator keeps the same disk handle. The owner has changed.
+      group.crash(a);
+      var back = group.restart("a");
+      assertThrows(IllegalArgumentException.class, () -> back.checkSnapshot(bob));
+      assertEquals(later, back.requestSnapshot(first.index()).base().orElseThrow());
+    }
+  }
+
+  @Test
   void chargeEveryBridgeCopy() throws InterruptedException {
     // Both largest voter lists, both name fields, the position, length,
     // eight bytes of state and the checksum. The file count is on disk.

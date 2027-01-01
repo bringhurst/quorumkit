@@ -78,6 +78,36 @@ quorumkit_raft_peer_result quorumkit_raft_capture_pool_open(const quorumkit_raft
                                                             quorumkit_raft_capture_pool** out);
 void quorumkit_raft_capture_pool_close(quorumkit_raft_capture_pool* pool);
 
+// Local to one open. Several callers can wait for the same target.
+// A wait conveys no right to publish and owns no resources.
+typedef struct {
+  uint64_t instance;
+  uint64_t target;  // Inclusive applied index selected on the first call.
+} quorumkit_raft_capture_wait;
+
+typedef struct {
+  uint8_t place;                     // QUORUMKIT_RAFT_DEMAND_* from policy.h
+  quorumkit_raft_log_position base;  // Current completed cut, zero before the first.
+  uint64_t wanted;                   // Greatest pending minimum across callers. Zero means idle.
+  quorumkit_raft_capture_wait wait;  // Present on READY, JOIN and DEFER.
+} quorumkit_raft_capture_interest;
+
+// Record a manual or backup request after draining the voter. Zero asks
+// for the current applied index. BEHIND leaves a future request with
+// the caller. COVERED means the current base already covers the target.
+// On READY the host can try reserving through wanted. JOIN and DEFER
+// leave the existing writer alone. No timer or encoder starts here.
+quorumkit_raft_peer_result quorumkit_raft_peer_request_capture(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                               uint64_t minimum, quorumkit_raft_capture_interest* out);
+
+// Recheck the original target on the same open after an event or worker
+// completion. Only COVERED establishes that the base has advanced far
+// enough. A waiter can leave without canceling work for other callers.
+// Both calls set out only on OK. A different open returns STALE.
+quorumkit_raft_peer_result quorumkit_raft_peer_check_capture(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                             quorumkit_raft_capture_wait wait,
+                                                             quorumkit_raft_capture_interest* out);
+
 // Call on the voter thread after draining the preceding event. Only OK
 // sets out. Only RESERVED allows encoding. Freeze the selected state on
 // this thread before letting the voter handle another event.

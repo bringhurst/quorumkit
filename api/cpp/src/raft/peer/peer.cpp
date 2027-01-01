@@ -897,6 +897,40 @@ Result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now
   return QUORUMKIT_RAFT_PEER_OK;
 }
 
+Result quorumkit_raft_peer_request_capture(quorumkit_raft_peer* peer, uint64_t now, uint64_t minimum,
+                                           quorumkit_raft_capture_interest* out) {
+  if (!out) return QUORUMKIT_RAFT_PEER_INVALID;
+  if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
+  if (now < peer->now) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  raft::peer::CaptureInterest order;
+  try {
+    const auto error = peer->endpoint.RequestCapture(now, minimum, order);
+    if (error == std::errc::invalid_argument) return QUORUMKIT_RAFT_PEER_INVALID;
+    if (error == std::errc::operation_in_progress) return QUORUMKIT_RAFT_PEER_BUSY;
+    raft::peer::CheckDriver(error);
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+
+  // Freeze the target once. A later check must never chase the moving
+  // application cursor or count a worker's return as a publication.
+  using Place = raft::peer::CaptureInterest::Place;
+  quorumkit_raft_capture_wait wait{};
+  if (order.place != Place::kBehind && order.place != Place::kCovered) wait = {peer->instance, order.target};
+  *out = {static_cast<uint8_t>(order.place), {order.base.term, order.base.index}, order.wanted, wait};
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
+Result quorumkit_raft_peer_check_capture(quorumkit_raft_peer* peer, uint64_t now, quorumkit_raft_capture_wait wait,
+                                         quorumkit_raft_capture_interest* out) {
+  if (!out || !wait.instance || !wait.target || wait.target >= INT64_MAX) return QUORUMKIT_RAFT_PEER_INVALID;
+  if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
+  if (wait.instance != peer->instance) return QUORUMKIT_RAFT_PEER_STALE;
+  return quorumkit_raft_peer_request_capture(peer, now, wait.target, out);
+}
+
 Result quorumkit_raft_peer_reserve_capture(quorumkit_raft_peer* peer, const quorumkit_raft_capture_pool* pool,
                                            uint64_t now, const quorumkit_raft_capture_request* request,
                                            quorumkit_raft_capture_admission* out) {

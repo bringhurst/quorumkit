@@ -7,9 +7,10 @@ mod native;
 pub use native::{
     Backup, BackupError, BackupOptions, InstallPublication, InstallStep, Installations, LogSize,
     LogUsage, OfferOutcome, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
-    SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotLimits, SnapshotPlan, SnapshotPolicy,
-    SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSave, SnapshotSaves, SnapshotSkip,
-    SnapshotTicket, SuffixDecision, restore_seed,
+    SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotInterest, SnapshotLimits,
+    SnapshotPlace, SnapshotPlan, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest,
+    SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotWait, SuffixDecision,
+    restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;

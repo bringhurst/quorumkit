@@ -153,6 +153,27 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.planSnapshot(policy, check);
   }
 
+  /// Combine a request with earlier work on this voter. On READY the owner can try to save through
+  /// the greatest pending minimum with [#saveSnapshot(SnapshotPool, SnapshotPool.Request,
+  /// Duration)]. This check starts no writer. BEHIND leaves a future request with the caller.
+  ///
+  /// @param minimum inclusive index, zero for the current applied position
+  /// @return the published cut and any pending work
+  /// @throws InterruptedException if interrupted while waiting for the check
+  public SnapshotInterest requestSnapshot(long minimum) throws InterruptedException {
+    return engine.requestSnapshot(minimum);
+  }
+
+  /// Check the original target after a save or another owner event.
+  ///
+  /// @param pending a wait issued by this open replica
+  /// @return the current cut and the disposition of this request
+  /// @throws IllegalArgumentException if the wait belongs to a different open
+  /// @throws InterruptedException if interrupted while waiting for the check
+  public SnapshotInterest checkSnapshot(SnapshotInterest.Wait pending) throws InterruptedException {
+    return engine.checkSnapshot(pending);
+  }
+
   /// Save the current state and compact the log through its applied index. Choose the snapshot
   /// format with [org.quorumkit.machine.StateMachine#snapshotsWith] before opening the replica. The
   /// encoded state can use up to 64 MiB. A refusal leaves the previous image and log intact.

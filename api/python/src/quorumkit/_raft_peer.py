@@ -166,6 +166,19 @@ class CaptureRequest(ctypes.Structure):
     ]
 
 
+class CaptureWait(ctypes.Structure):
+    _fields_ = [("instance", _word), ("target", _word)]
+
+
+class CaptureInterest(ctypes.Structure):
+    _fields_ = [
+        ("place", ctypes.c_uint8),
+        ("base", Position),
+        ("wanted", _word),
+        ("wait", CaptureWait),
+    ]
+
+
 class _CaptureTicket(ctypes.c_void_p):
     # Keep a view of the result field. Plain c_void_p reads as an int.
     pass
@@ -456,6 +469,18 @@ def library() -> ctypes.CDLL:
     ]
     lib.quorumkit_raft_capture_pool_close.argtypes = [_handle]
     lib.quorumkit_raft_capture_pool_close.restype = None
+    lib.quorumkit_raft_peer_request_capture.argtypes = [
+        _handle,
+        _word,
+        _word,
+        ctypes.POINTER(CaptureInterest),
+    ]
+    lib.quorumkit_raft_peer_check_capture.argtypes = [
+        _handle,
+        _word,
+        CaptureWait,
+        ctypes.POINTER(CaptureInterest),
+    ]
     lib.quorumkit_raft_peer_reserve_capture.argtypes = [
         _handle,
         _handle,

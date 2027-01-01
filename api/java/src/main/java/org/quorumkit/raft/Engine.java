@@ -39,6 +39,7 @@ final class Engine<S, C, R> {
   private final StateMachine<S, C, R> machine;
   private final EventLoop loop;
   private final List<Pending<?>> waiting = new ArrayList<>();
+  private final SnapshotInterest.Scope snapshotScope = new SnapshotInterest.Scope();
   private final Map<Long, Applied<R>> applied = new HashMap<>();
   private final AtomicBoolean closing = new AtomicBoolean();
   private final CompletableFuture<Boolean> stopped = new CompletableFuture<>();
@@ -608,6 +609,30 @@ final class Engine<S, C, R> {
           var plan = driver.planSnapshot(loop.now(), policy, check);
           return () -> Optional.of(plan);
         });
+  }
+
+  SnapshotInterest requestSnapshot(long minimum) throws InterruptedException {
+    if (minimum < 0 || minimum == Long.MAX_VALUE) {
+      throw new IllegalArgumentException("Leave room for the next Raft entry");
+    }
+    return ask(
+        config.timeout,
+        ignored -> {
+          if (machine.snapshots().isEmpty()) {
+            throw new IllegalStateException("Configure a snapshot codec");
+          }
+          try {
+            var interest = driver.requestCapture(loop.now(), minimum, config.group, snapshotScope);
+            return () -> Optional.of(interest);
+          } catch (IllegalStateException failure) {
+            stop(failure);
+            throw failure;
+          }
+        });
+  }
+
+  SnapshotInterest checkSnapshot(SnapshotInterest.Wait pending) throws InterruptedException {
+    return requestSnapshot(pending.targetOn(snapshotScope));
   }
 
   SnapshotPool.Result saveUnderPolicy(
