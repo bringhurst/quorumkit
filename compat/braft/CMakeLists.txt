@@ -456,7 +456,8 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   find_library(QUORUMKIT_STOCK_BRAFT_LIBRARY NAMES braft REQUIRED)
   find_library(QUORUMKIT_STOCK_LEVELDB_LIBRARY NAMES leveldb REQUIRED)
   add_executable(quorumkit_stock_braft
-    tests/stock_braft.cpp tests/stock_rpc.cpp tests/stock_snapshots.cpp tests/stock_handoff.cpp tests/node_handoff.cpp
+    tests/stock_braft.cpp tests/stock_rpc.cpp tests/shared_groups.cpp
+    tests/stock_snapshots.cpp tests/stock_handoff.cpp tests/node_handoff.cpp
   )
   target_include_directories(quorumkit_stock_braft SYSTEM PRIVATE "${QUORUMKIT_STOCK_BRAFT_INCLUDE}")
   target_link_libraries(quorumkit_stock_braft PRIVATE
@@ -524,6 +525,8 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   endif()
 
   add_test(NAME quorumkit-stock-braft COMMAND quorumkit_stock_braft)
+  add_test(NAME quorumkit-shared-groups COMMAND quorumkit_stock_braft shared-groups)
+  set_tests_properties(quorumkit-shared-groups PROPERTIES LABELS interop TIMEOUT 45)
   add_test(NAME quorumkit-stock-overlapping-appends COMMAND quorumkit_stock_braft overlap-appends)
   set_tests_properties(quorumkit-stock-overlapping-appends PROPERTIES LABELS interop TIMEOUT 60)
   add_test(NAME quorumkit-rolling-handoff COMMAND quorumkit_stock_braft rolling-handoff)

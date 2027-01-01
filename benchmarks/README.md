@@ -337,6 +337,114 @@ measures the cost of sharing the sync on one voter. The live runs show
 overlapping ranges for a lone call and for several comparisons with
 stock braft.
 
+### How long does a quiet district wait?
+
+The [districts](raft_live/groups.cpp) share one front desk and two branch
+offices. Each office runs a brpc listener with a pool of workers. Each
+district has its own three-voter group. They all use the same three
+peer IDs. A correction names the district and the call number so a voter
+can catch a request sent to the wrong group.
+
+Use the live build above. Run one process per sample.
+
+```sh
+cmake --build build-live --target raft_groups
+./build-live/benchmarks/raft_groups 8 2 total 25
+./build-live/benchmarks/raft_groups 8 2 each 25
+./build-live/benchmarks/raft_groups 8 2 hot 25
+```
+
+The first two numbers give the district count and workers per office
+(1 to 32 each). Each voter can queue 64 requests. After all three copies
+of every file show Dave, the front desk takes calls at 32 scheduled times.
+The fourth argument sets the interval in ms (1 to 1,000). At 25 ms:
+
+* `total` sends 40 calls/s across the districts in turn.
+* `each` sends 40 calls/s to every district.
+* `hot` sends the 17th call to the last district and the other 31 to
+  district 0. Check how long the one caller in district 7 waits.
+
+`elapsed_ms` includes all 32 intervals and the time to apply any remaining
+writes on every voter. `peak_kib` is the process high-water mark for
+resident memory. `growth_kib_per_group` divides the increase since listener
+startup by the group count. That includes the first connections and shared
+buffers. Compare fresh processes on the same OS.
+
+Read one line per district. The counters start after warm-up.
+
+* `peak_queue` counts calls posted to the front desk that have yet to
+  reach a worker. `max_wait_us` and `max_reply_us` run from scheduled
+  arrival to the worker and to application on the leader, respectively.
+* `events` counts worker reports across the three voters, including RPCs,
+  timers and local calls. `wakeups` counts timer callbacks on the replica
+  workers. `max_late_ms` measures the longest wait from a scheduled wakeup
+  to the worker starting it.
+* `appends` counts `AppendEntries` requests at the two branch listeners,
+  including empty heartbeats. `max_gap_us` is the longest silence at
+  either follower within the measurement window.
+* The leader sends a heartbeat after 50 ms of inactivity. A follower
+  starts a pre-vote after five seconds of silence. `election_timeouts`
+  counts new pre-vote rounds. A new leader or a failed write ends the run.
+
+Here are medians from seven runs per case on an M3 with APFS, Apple
+Clang 21, Lean 4.36.0 and `-O3 -DNDEBUG`. Each run used a fresh process.
+We shuffled the cases in each round, starting with seed 1042. The interval
+was 25 ms. For each run, take the largest wait, timer delay and queue
+depth across the groups. Count timer wakeups per group across all three
+offices. No voter started a pre-vote during measurement.
+
+| Groups | Workers per office | Calls | Growth (KiB/group) | Wakeups/group | Peak queue | Timer delay (ms) | Wait (ms) |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | total | 9,280 | 26.0 | 1 | 4 | 5.2 |
+| 4 | 2 | total | 2,588 | 17.8 | 1 | 6 | 6.6 |
+| 8 | 2 | total | 1,340 | 17.9 | 1 | 5 | 6.4 |
+| 4 | 2 | each | 2,656 | 18.5 | 3 | 57 | 57.7 |
+| 8 | 2 | each | 1,392 | 8.6 | 14 | 440 | 461.3 |
+| 8 | 4 | each | 1,558 | 11.0 | 10 | 300 | 314.4 |
+| 8 | 2 | hot | 1,352 | 17.6 | 1 | 5 | 5.3 |
+
+In the last row, the one caller in district 7 waited 5.0 ms for the
+worker and 15.0 ms for the reply (12.6 to 56.7 ms). At 40 calls/s in
+each of eight districts, moving from two workers to four cut the longest
+wait from 428–508 ms to 271–349 ms. A worker stuck in a save also runs
+fewer timers. Check timer delay alongside the wakeup count.
+
+### Can Alice write while another district saves a snapshot?
+
+Add a [second group](raft_live/neighbor.cpp) at the front desk. It has
+one voter. With one worker, both leaders run on the same thread. With
+two, each has its own thread. The groups share a listener and disk.
+
+```sh
+for workers in 1 2; do
+  for fault in snapshot apply queue disk; do
+    ./build-live/benchmarks/raft_groups 1 "$workers" total 25 "$fault"
+  done
+done
+```
+
+`neighbor` names the fault. Pause the second group while it writes a
+snapshot, applies a correction or holds a full queue. Release it when
+the ninth call is due, 200 ms into the run. The queue holds eight calls.
+Check that it refuses the ninth and drains all eight. For `disk`, move
+the open segment out of the way and wait for the write to fail before
+starting the clock. The neighbor stays stopped. The memory figure counts
+both groups. The timing line covers Alice’s three voters alone.
+
+These are the medians of the longest delays in the same seven rounds.
+The wait column includes the range. All times are in ms.
+
+| Neighbor | Workers | Wait | Reply | Gap between appends | Timer delay |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Snapshot | 1 | 222 (215–225) | 269 | 228 | 214 |
+| Snapshot | 2 | 5 (5–5) | 17 | 46 | 4 |
+| Apply | 1 | 204 (201–205) | 249 | 210 | 203 |
+| Apply | 2 | 5 (5–12) | 17 | 47 | 5 |
+| Full queue | 1 | 205 (202–205) | 249 | 211 | 198 |
+| Full queue | 2 | 5 (5–5) | 16 | 46 | 5 |
+| Missing segment | 1 | 5 (5–11) | 17 | 47 | 5 |
+| Missing segment | 2 | 5 (5–7) | 19 | 47 | 4 |
+
 ### When can Alice write again after a restart?
 
 Run the same disk program with a log full of corrections. The two

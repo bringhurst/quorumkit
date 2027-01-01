@@ -53,6 +53,12 @@ Recognizing a client leaves one question: what may it do? Authorize
   entry, pass its payload to `quorumkit::braft::DecodeConfiguration` in
   `quorumkit/braft/configuration_record.hpp`. A joint record has two lists.
 
+How long did a timer wait for the worker? Set `LiveReplica::Callbacks::timer`
+and subtract `scheduled` from `started`. Both are readings of the same
+monotonic clock in ms. A heartbeat can postpone an election while the
+original wakeup is still in the queue. Count the wakeup once. Check the
+voter's term and pre-vote round to see whether it started an election.
+
 A required write or apply failure stops the replica.
 [Reopen from disk](/docs/reference/storage) before serving again.
 

@@ -349,6 +349,9 @@ inline std::string ReserveDualStackAddress() {
   return butil::endpoint2str(listen).c_str();
 }
 
+// shared_groups.cpp
+void SharedGroups();
+
 // stock_rpc.cpp
 void AttachListener();
 void RouteSamePeerOnBothAddressFamilies();

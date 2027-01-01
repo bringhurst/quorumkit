@@ -279,7 +279,7 @@ void LiveReplica::Impl::AfterEvent() {
       [weak = weak_from_this(), due] {
         if (const auto self = weak.lock(); self && !self->stop_pending && self->timer == due) {
           self->timer.reset();
-          self->Tick();
+          self->Tick(*due);
         }
       },
       *due);
@@ -317,9 +317,16 @@ std::error_code LiveReplica::Impl::SaveSnapshot(TimeMs now, CaptureTrigger trigg
   return error;
 }
 
-void LiveReplica::Impl::Tick() {
+void LiveReplica::Impl::Tick(TimeMs scheduled) {
   const auto now = detail::LiveNow();
   (void)driver->Tick(now);
+
+  // Report the time the worker started this event. Saving a vote during
+  // the tick can take much longer than the wait for a worker.
+  if (callbacks.timer) {
+    callbacks.timer(scheduled, now);
+  }
+
   if (snapshot_due && now >= *snapshot_due) {
     snapshot_due = now + options.snapshot_interval_ms;
     (void)SaveSnapshot(now, CaptureTrigger::kPeriodic);

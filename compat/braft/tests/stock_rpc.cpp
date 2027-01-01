@@ -582,6 +582,7 @@ void CloseSnapshotBackendOnStop() {
   auto backend = std::make_shared<CaptureOnly>(index);
   std::weak_ptr owned = backend;
   Applied applied;
+  std::vector<std::pair<compat::TimeMs, compat::TimeMs>> wakeups;
   auto replica = compat::LiveReplica::Open(runtime,
                                            {.replica = {.data_directory = root.Path(),
                                                         .group_id = kGroup,
@@ -592,7 +593,8 @@ void CloseSnapshotBackendOnStop() {
                                                        .heartbeat_ms = 50,
                                                        .snapshot_backend = std::move(backend)}},
                                            {.apply = [](auto, const auto&) { return std::error_code{}; },
-                                            .view = [&](const auto& view) { applied.Observe(view); }},
+                                            .view = [&](const auto& view) { applied.Observe(view); },
+                                            .timer = [&](auto due, auto start) { wakeups.emplace_back(due, start); }},
                                            error);
   Check(error, "open a replica with its own image store");
   Submit(*replica, applied.WaitForLeader(), "before custom capture");
@@ -605,6 +607,13 @@ void CloseSnapshotBackendOnStop() {
 
   replica->Join();
   Require(owned.expired(), "release the image store on stop");
+
+  // The election needs at least one wakeup. Inspect the worker's notes
+  // after Join so a later heartbeat cannot race this read.
+  Require(!wakeups.empty(), "report the election timer");
+  for (const auto& [due, start] : wakeups) {
+    Require(due != 0 && due <= start, "run the timer at or after its deadline");
+  }
 }
 
 std::future<std::error_code> ChangeVoters(compat::LiveReplica& replica, uint64_t term, std::vector<std::string> peers) {
