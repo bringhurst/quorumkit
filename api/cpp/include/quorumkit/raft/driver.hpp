@@ -226,6 +226,10 @@ class AppendWrite {
   AppendWrite(AppendWrite&&) noexcept = default;
   AppendWrite& operator=(AppendWrite&&) noexcept = default;
 
+  // A heartbeat or duplicate append in the current term can often run
+  // inline. A higher term can require a save even with no new entries.
+  [[nodiscard]] bool NeedsStorage() const { return ticket_ && needs_storage_; }
+
   // Run once. Cancel can consume an unstarted job without writing to disk.
   [[nodiscard]] Completion Run() &&;
   [[nodiscard]] Completion Cancel() &&;
@@ -234,6 +238,7 @@ class AppendWrite {
   friend class Driver;
 
   std::shared_ptr<const Ticket> ticket_;
+  bool needs_storage_ = false;
   std::function<std::error_code()> run_;
 };
 

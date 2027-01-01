@@ -1,9 +1,11 @@
 #include "quorumkit/braft/driver.hpp"
 
 #include <algorithm>
+#include <new>
 #include <utility>
 
 #include "driver_access.hpp"
+#include "entry_kind.hpp"
 #include "packets.hpp"
 #include "peer_lists.hpp"
 #include "snapshot_payload.hpp"
@@ -221,6 +223,54 @@ std::error_code Driver::Receive(TimeMs now, RpcMethod method, const RpcPacket& r
   }
 
   return detail::ReceivePacket(*driver_, now, method, request, response, append_limits_);
+}
+
+std::error_code Driver::PrepareAppend(TimeMs now, const RpcPacket& request, raft::AppendWrite& write) {
+  raft::Status status;
+  if (auto ec = GetStatus(status)) {
+    return ec;
+  }
+
+  detail::DecodedAppend append;
+  if (auto ec = detail::DecodeAppend(request.body, request.attachment, append, append_limits_)) {
+    return ec;
+  }
+
+  // The decoder borrows the RPC attachment. Own each payload before the
+  // caller can drop the packet or pass the job to another thread.
+  raft::protocol::AppendRequest owned;
+  try {
+    std::vector<raft::LogEntry> entries;
+    entries.reserve(append.entries.size());
+    for (auto& entry : append.entries) {
+      entries.push_back({.term = static_cast<uint64_t>(entry.term),
+                         .kind = detail::ToEntryKind(entry.type),
+                         .data = std::string(entry.data),
+                         .voters = {std::move(entry.peers), std::move(entry.old_peers)}});
+    }
+
+    owned = {.header = std::move(append.header), .entries = std::move(entries)};
+  } catch (const std::bad_alloc&) {
+    return std::make_error_code(std::errc::not_enough_memory);
+  }
+
+  return driver_->PrepareAppend(now, std::move(owned), write);
+}
+
+std::error_code Driver::CompleteAppend(TimeMs now, const raft::AppendWrite::Completion& completion,
+                                       RpcPacket& response) {
+  raft::protocol::AppendResponse reply;
+  if (auto ec = driver_->CompleteAppend(now, completion, reply)) {
+    return ec;
+  }
+
+  RpcPacket packet;
+  if (auto ec = detail::EncodeAppendReply(reply, packet.body)) {
+    return ec;
+  }
+
+  response = std::move(packet);
+  return {};
 }
 
 std::error_code Driver::Complete(TimeMs now, const RequestToken& token, const std::optional<RpcPacket>& reply) {

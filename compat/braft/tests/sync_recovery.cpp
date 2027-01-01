@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -347,7 +348,7 @@ void ReadCurrentSegment() {
   std::filesystem::remove_all(directory);
 }
 
-void RecoverAfterInterruptedSegmentCut() {
+void RecoverAfterInterruptedSegmentCut(bool background) {
   const auto directory = TempDirectory();
   const auto log_path = directory / "log";
   const auto metadata = directory / "raft_meta";
@@ -390,7 +391,22 @@ void RecoverAfterInterruptedSegmentCut() {
                                       .entries = {}};
   compat::RpcPacket request, response;
   assert(!compat::EncodeAppendEntries(append, request.body, request.attachment));
-  assert(!driver->Receive(1, compat::RpcMethod::kAppendEntries, request, response));
+
+  const auto receive = [&](compat::TimeMs now) {
+    if (!background) {
+      return driver->Receive(now, compat::RpcMethod::kAppendEntries, request, response);
+    }
+
+    // Free the RPC packet before the worker sees it. The heartbeat has
+    // no disk work. Both attempts at the replacement need a new suffix.
+    quorumkit::raft::AppendWrite write;
+    assert(!driver->PrepareAppend(now, compat::RpcPacket(request), write));
+    assert(write.NeedsStorage() == (now != 1));
+    assert(driver->Tick(now) == std::errc::operation_in_progress);
+    auto result = std::async(std::launch::async, [job = std::move(write)]() mutable { return std::move(job).Run(); });
+    return driver->CompleteAppend(now, result.get(), response);
+  };
+  assert(!receive(1));
   assert(applied == std::vector<std::string>{"kept"});
 
   // The sync after unlinking the third segment fails. The planned cut is
@@ -403,7 +419,7 @@ void RecoverAfterInterruptedSegmentCut() {
   assert(!compat::EncodeAppendEntries(append, request.body, request.attachment));
   response = {};
   assert(setenv("QUORUMKIT_FAIL_DIRECTORY_SYNC", log_path.c_str(), 1) == 0);
-  assert(driver->Receive(2, compat::RpcMethod::kAppendEntries, request, response) == std::errc::io_error);
+  assert(receive(2) == std::errc::io_error);
   assert(response.body.empty() && response.attachment.empty());
   assert(applied == std::vector<std::string>{"kept"});
   assert(driver->Receive(3, compat::RpcMethod::kAppendEntries, request, response));
@@ -425,7 +441,7 @@ void RecoverAfterInterruptedSegmentCut() {
   assert(driver && !ec && applied.empty());
   quorumkit::raft::Status status;
   assert(!driver->GetStatus(status) && status.last_log.index == 2 && status.last_log.term == 1);
-  assert(!driver->Receive(5, compat::RpcMethod::kAppendEntries, request, response));
+  assert(!receive(5));
   compat::AppendEntriesResponse reply;
   assert(!compat::DecodeAppendResponse(response.body, reply) && reply.success);
   const std::vector<std::string> expected{"kept", "replacement"};
@@ -1337,7 +1353,8 @@ int main(int argc, char** argv) {
   }
 
   ReadCurrentSegment();
-  RecoverAfterInterruptedSegmentCut();
+  RecoverAfterInterruptedSegmentCut(false);
+  RecoverAfterInterruptedSegmentCut(true);
   for (auto bytes : {1u, 48u, 63u, 4096u}) VisibleBytes(bytes);
   for (unsigned survivors = 0; survivors < 8; ++survivors) {
     InterruptedPrefix(survivors);

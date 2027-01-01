@@ -178,7 +178,8 @@ void CompleteFollowerWriteOffThread() {
       .entries = {{.term = 2, .kind = EntryKind::kData, .data = "first", .voters = {}},
                   {.term = 2, .kind = EntryKind::kData, .data = "second", .voters = {}}}};
   AppendWrite write;
-  assert(!driver->PrepareAppend(1, request, write));
+  assert(!write.NeedsStorage());
+  assert(!driver->PrepareAppend(1, request, write) && write.NeedsStorage());
   assert(disk.term_vote.term == 1 && disk.log.empty() && applied.empty());
 
   std::promise<void> entered;
@@ -218,7 +219,7 @@ void CompleteFollowerWriteOffThread() {
   disk.before_replace = {};
   disk.fail_suffix_after.reset();
   driver = open(4);
-  assert(driver && !ec && !driver->PrepareAppend(5, request, write));
+  assert(driver && !ec && !driver->PrepareAppend(5, request, write) && write.NeedsStorage());
   assert(driver->CompleteAppend(400, failed, reply) == std::errc::invalid_argument);
   const auto done = std::move(write).Run();
   assert(disk.log.size() == 2 && applied.empty());
@@ -231,9 +232,20 @@ void CompleteFollowerWriteOffThread() {
   assert(usage.applied == 2 && usage.since_snapshot.entries == 2 && usage.waiting.entries == 0);
   assert(!usage.since_snapshot.bytes && !usage.waiting.bytes);
 
-  auto canceled = request;
-  canceled.header.term = 3;
-  assert(!driver->PrepareAppend(7, std::move(canceled), write));
+  // B missed the reply. All the bytes are already on disk. A retry and
+  // a heartbeat can both finish on the replica worker in term two.
+  assert(!write.NeedsStorage());
+  assert(!driver->PrepareAppend(7, request, write) && !write.NeedsStorage());
+  assert(!driver->CompleteAppend(7, std::move(write).Run(), reply) && reply.success);
+  auto heartbeat = request;
+  heartbeat.entries = {};
+  heartbeat.header.previous = {.term = 2, .index = 2};
+  assert(!driver->PrepareAppend(7, heartbeat, write) && !write.NeedsStorage());
+  assert(!driver->CompleteAppend(7, std::move(write).Run(), reply) && reply.success);
+
+  // Advancing the term needs a durable vote update even on a heartbeat.
+  heartbeat.header.term = 3;
+  assert(!driver->PrepareAppend(7, std::move(heartbeat), write) && write.NeedsStorage());
   const auto canceled_io = std::move(write).Cancel();
   assert(driver->CompleteAppend(8, canceled_io, reply) == std::errc::operation_canceled);
   assert(disk.term_vote.term == 2 && applied.size() == 2 && reply.term == 2);
