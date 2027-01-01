@@ -260,6 +260,72 @@ class SnapshotDelayTest {
   }
 
   @Test
+  void shareOneSlotAcrossTwoDistricts() throws InterruptedException {
+    shareOneSlot(300);
+    shareOneSlot(9000);
+  }
+
+  private static void shareOneSlot(int timeout) throws InterruptedException {
+    var clock = new Timeline();
+    var delayed = new Link(Runnable::run, action -> clock.schedule(clock.now() + 700, action));
+    var prompt = new Link(Runnable::run);
+    var first = Raft.group("north").snapshotTimeout(Duration.ofMillis(timeout)).transport(delayed);
+    var second = Raft.group("south").transport(prompt);
+    var a =
+        Engine.open(
+            first.localPeer("a").bootstrap("a"), delayed.book(), clock, 42, Optional.empty());
+    var b =
+        Engine.open(
+            first.localPeer("b").joinAsLearner(), delayed.book(), clock, 42, Optional.empty());
+    var south =
+        Engine.open(
+            second.localPeer("a").bootstrap("a"), prompt.book(), clock, 42, Optional.empty());
+    var ferry =
+        Engine.open(
+            second.localPeer("b").joinAsLearner(), prompt.book(), clock, 42, Optional.empty());
+    try (b;
+        south;
+        ferry) {
+      var other = south.awaitLeadership(WAIT);
+      try (a) {
+        try (var pool = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500))) {
+          a.shareSnapshotTransfers(pool);
+          south.shareSnapshotTransfers(pool);
+          assertThrows(IllegalArgumentException.class, () -> south.shareSnapshotTransfers(pool));
+        }
+        var north = a.awaitLeadership(WAIT);
+        assertEquals(7L, north.submit(7L));
+        a.saveSnapshot();
+        assertEquals(9L, other.submit(9L));
+        south.saveSnapshot();
+
+        // Close before or after the Raft exchange alarm. The transfer
+        // still owns the slot until the transport finishes at 700 ms.
+        assertThrows(
+            OutcomeUnknownException.class, () -> north.addVoter("b", Duration.ofMillis(400)));
+        assertEquals(timeout == 300 ? 1 : 0, a.snapshotTransfers().noReply());
+        assertEquals(timeout == 300 ? 0 : 1, a.snapshotTransfers().outstanding());
+        assertEquals(1, delayed.offers.get());
+      }
+
+      assertThrows(
+          OutcomeUnknownException.class, () -> other.addVoter("b", Duration.ofMillis(150)));
+      assertEquals(0, south.snapshotTransfers().encoded());
+      assertEquals(0, prompt.offers.get());
+      clock.runUntil(clock.now() + 1000, () -> false);
+      assertEquals(1, prompt.offers.get());
+      assertEquals(1, ferry.installations().activated());
+      assertEquals(9L, ferry.readLocal());
+    } finally {
+      a.engine.driver.close();
+      b.engine.driver.close();
+      south.engine.driver.close();
+      ferry.engine.driver.close();
+      clock.shutdown();
+    }
+  }
+
+  @Test
   void releaseTheTicketAfterAnOversizedReply() throws InterruptedException {
     var clock = new Timeline();
     var link = new Link(Runnable::run);

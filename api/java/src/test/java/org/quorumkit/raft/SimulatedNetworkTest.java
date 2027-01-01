@@ -181,6 +181,44 @@ class SimulatedNetworkTest {
   }
 
   @Test
+  void refusedOfferStaysWithTheSender() {
+    var network = new SimulatedNetwork();
+    var fees = network.join("fees", 42);
+    var returned = new ArrayList<String>();
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> fees.offer("a", "", new byte[] {7}, () -> returned.add("wire")));
+
+    // The clock refused the destination. The sender already took its
+    // packet back. Closing the channel must find no copy to release.
+    assertEquals(0, fees.inFlight());
+    fees.leave();
+    assertTrue(returned.isEmpty());
+  }
+
+  @Test
+  void releaseAnOfferAfterDeliveryLossOrClose() {
+    var network = new SimulatedNetwork();
+    var fees = network.join("fees", 42);
+    var returned = new ArrayList<String>();
+    var late = fees.offer("a", "b", new byte[] {7}, () -> returned.add("wire"));
+    assertTrue(returned.isEmpty());
+    fees.cut("a", "b");
+    network.advanceTime(Duration.ofMillis(30));
+    assertFalse(late.toCompletableFuture().isDone());
+    assertEquals(List.of("wire"), returned);
+
+    var lost = fees.offer("a", "b", new byte[] {7}, () -> returned.add("cut"));
+    assertFalse(lost.toCompletableFuture().isDone());
+    assertEquals(List.of("wire", "cut"), returned);
+    fees.heal();
+    var stopped = fees.offer("a", "b", new byte[] {7}, () -> returned.add("close"));
+    fees.leave();
+    assertFalse(stopped.toCompletableFuture().isDone());
+    assertEquals(List.of("wire", "cut", "close"), returned);
+  }
+
+  @Test
   void discardPacketsWhenTheWholeHistoryCloses() {
     var network = new SimulatedNetwork();
     var fees = network.join("fees", 42);

@@ -24,6 +24,8 @@ import org.jspecify.annotations.NullMarked;
 public final class NativeHandle implements AutoCloseable {
   private static final SymbolLookup SYMBOLS = load();
   private static final MethodHandle CREATE = bind("create", FunctionDescriptor.of(ADDRESS));
+  private static final MethodHandle STOP_OWNER =
+      bind("raft_stop_owner", FunctionDescriptor.ofVoid(ADDRESS));
   private static final Optional<MethodHandle> EXPORT = backup("export");
   private static final Optional<MethodHandle> SEED = backup("seed");
   private static final Optional<MethodHandle> PIN =
@@ -91,6 +93,35 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the Raft bridge}
   public static NativeHandle raft() {
     return new NativeHandle(CREATE);
+  }
+
+  /// Release the simulated voter's tickets and buffers. Keep its disk open for restart.
+  public void stopOwner() {
+    if (!closed) {
+      checkOwner();
+      try {
+        STOP_OWNER.invokeExact(handle);
+      } catch (Throwable failure) {
+        throw new IllegalStateException(failure);
+      }
+    }
+  }
+
+  /// Attach this voter to a shared packet pool.
+  ///
+  /// @param slots outgoing snapshot reservations
+  public void shareTransfers(TransferSlots slots) {
+    checkOwner();
+    slots.attach(handle);
+  }
+
+  /// Take the hold on this turn's snapshot. The transport owns it until completion.
+  ///
+  /// @param id outgoing call number
+  /// @return the action that releases the packet credit
+  public Runnable holdTransfer(long id) {
+    checkOwner();
+    return TransferSlots.hold(handle, id);
   }
 
   /// Reserve a local snapshot on this voter. Always call releaseCapture in a finally block.
