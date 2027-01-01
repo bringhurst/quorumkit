@@ -107,8 +107,8 @@ final class NativeDriver implements AutoCloseable {
     handle.stopOwner();
   }
 
-  void shareTransfers(TransferSlots slots) {
-    handle.shareTransfers(slots);
+  void shareTransfers(TransferSlots slots, boolean incoming) {
+    handle.shareTransfers(slots, incoming);
   }
 
   Runnable holdTransfer(long id) {

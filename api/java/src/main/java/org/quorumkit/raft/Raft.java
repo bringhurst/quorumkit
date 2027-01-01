@@ -53,6 +53,7 @@ public final class Raft {
   final Optional<Transport> transport;
   final Duration timeout;
   final long installMillis;
+  final Optional<TransferPool> installs;
   private final boolean memory;
 
   private Raft(
@@ -63,6 +64,7 @@ public final class Raft {
       Optional<Transport> transport,
       Duration timeout,
       long installMillis,
+      Optional<TransferPool> installs,
       boolean memory) {
     this.group = group;
     this.peer = peer;
@@ -71,6 +73,7 @@ public final class Raft {
     this.transport = transport;
     this.timeout = timeout;
     this.installMillis = installMillis;
+    this.installs = installs;
     this.memory = memory;
   }
 
@@ -88,6 +91,7 @@ public final class Raft {
         Optional.empty(),
         DEFAULT_REQUEST_TIMEOUT,
         DEFAULT_INSTALL_MS,
+        Optional.empty(),
         /* memory= */ true);
   }
 
@@ -107,6 +111,7 @@ public final class Raft {
         Optional.empty(),
         DEFAULT_REQUEST_TIMEOUT,
         DEFAULT_INSTALL_MS,
+        Optional.empty(),
         /* memory= */ false);
   }
 
@@ -126,6 +131,7 @@ public final class Raft {
         transport,
         timeout,
         installMillis,
+        installs,
         /* memory= */ false);
   }
 
@@ -144,6 +150,7 @@ public final class Raft {
         transport,
         timeout,
         installMillis,
+        installs,
         /* memory= */ false);
   }
 
@@ -162,6 +169,7 @@ public final class Raft {
         Optional.of(peerTransport),
         timeout,
         installMillis,
+        installs,
         /* memory= */ false);
   }
 
@@ -172,7 +180,8 @@ public final class Raft {
   /// @throws IllegalArgumentException if the duration is shorter than a millisecond
   public Raft requestTimeout(Duration timeout) {
     millis(timeout);
-    return new Raft(group, peer, initial, directory, transport, timeout, installMillis, memory);
+    return new Raft(
+        group, peer, initial, directory, transport, timeout, installMillis, installs, memory);
   }
 
   /// Allow one outgoing snapshot exchange this long, including encoding and the receiver's install.
@@ -187,7 +196,36 @@ public final class Raft {
       throw new IllegalArgumentException("Allow less than ten seconds for a snapshot exchange");
     }
     return new Raft(
-        group, peer, initial, directory, transport, this.timeout, millis(timeout), memory);
+        group,
+        peer,
+        initial,
+        directory,
+        transport,
+        this.timeout,
+        millis(timeout),
+        installs,
+        memory);
+  }
+
+  /// Reserve a private stage before copying an incoming snapshot. The owner checks the pool before
+  /// opening the store and binding the listener. Keep it open through [#open]. Use a separate pool
+  /// for outgoing packets. Give the transport and application their own space.
+  ///
+  /// @param pool incoming snapshot allowance shared by voters in this process
+  /// @return a configuration that requires a snapshot codec on open
+  /// @throws IllegalStateException for an in-memory replica
+  public Raft snapshotInstalls(TransferPool pool) {
+    durable();
+    return new Raft(
+        group,
+        peer,
+        initial,
+        directory,
+        transport,
+        timeout,
+        installMillis,
+        Optional.of(pool),
+        /* memory= */ false);
   }
 
   /// Choose the first voter list. Use the same list on every voter. [#open] creates the store and
@@ -208,6 +246,7 @@ public final class Raft {
         transport,
         timeout,
         installMillis,
+        installs,
         /* memory= */ false);
   }
 
@@ -225,6 +264,7 @@ public final class Raft {
         transport,
         timeout,
         installMillis,
+        installs,
         /* memory= */ false);
   }
 

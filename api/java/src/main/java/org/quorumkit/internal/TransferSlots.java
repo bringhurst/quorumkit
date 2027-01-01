@@ -21,7 +21,8 @@ public final class TransferSlots implements AutoCloseable {
   private static final MethodHandle CLOSE =
       NativeHandle.bind("raft_transfer_close", FunctionDescriptor.ofVoid(ADDRESS));
   private static final MethodHandle SHARE =
-      NativeHandle.bind("raft_share_transfers", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+      NativeHandle.bind(
+          "raft_attach_transfer_pool", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
   private static final MethodHandle HOLD =
       NativeHandle.bind("raft_transfer_hold", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
   private static final MethodHandle RELEASE =
@@ -48,18 +49,18 @@ public final class TransferSlots implements AutoCloseable {
     }
   }
 
-  synchronized void attach(MemorySegment voter) {
+  synchronized void attach(MemorySegment voter, boolean incoming) {
     if (closed) {
       throw new IllegalArgumentException("Transfer pool closed");
     }
     int status;
     try {
-      status = (int) SHARE.invokeExact(voter, pool);
+      status = (int) SHARE.invokeExact(voter, pool, incoming ? 1 : 0);
     } catch (Throwable failure) {
       throw new IllegalStateException(failure);
     }
     if (status == 2) {
-      throw new IllegalArgumentException("Attach once before the first snapshot offer");
+      throw new IllegalArgumentException("Attach once and use separate sender and receiver pools");
     }
     if (status != 0) {
       throw new IllegalStateException("Cannot attach the Raft voter");
