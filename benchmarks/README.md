@@ -99,8 +99,8 @@ gets one entry. The next heartbeat carries the other 63. Check the
 leader's application order and the work per burst:
 
 * `log_saves` counts 64 calls to replace the leader's suffix in memory.
-* `log_reads` counts 192 reads at the leader. Each entry goes to the
-  two followers and then to the local application.
+* `log_reads` counts 128 reads at the leader. The two followers share
+  one copy of each entry. The local application reads it again.
 * `append_requests` counts four requests. `payload_bytes` counts 8,192
   bytes of command data across those requests.
 * `virtual_ms` counts the 100 ms until the heartbeat. The host jumps
@@ -117,6 +117,54 @@ We tried keeping the match vector in each replica and clearing it before
 76.3) with reuse. The difference fits inside the run-to-run variation.
 The driver keeps the vector local so a large voter list leaves no buffer
 behind after a change.
+
+### What piles up when the north office pauses?
+
+Run `SlowOffice` on five voters. Submit 128 corrections of 4 KiB each
+in one driver call. Hold the north office's packets for four heartbeats.
+The other three followers keep replying. At 400 virtual ms, deliver
+the waiting packets in send order. Stop when all five offices have
+applied the last correction.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='(SlowOffice|WriteBurst|FollowerCatchUp|ReadBurst)' \
+  --benchmark_min_time=0.11s --benchmark_repetitions=7 \
+  --benchmark_enable_random_interleaving=true
+```
+
+The arguments give the target payload bytes per packet and the maximum
+number of outstanding requests per follower. Each run delivers 2 MiB of
+commands across four followers. `peak_payload_bytes` counts command
+bytes in the delayed and outgoing packets before delivery. Count a
+shared array once. Exclude headers, spare capacity and application data.
+`virtual_ms` counts 100 ms per heartbeat. Elapsed time includes building,
+counting and delivering the packets. All five stores use memory.
+
+In a profile of `SlowOffice/65536/4`, 54 of 90 samples in the front
+desk's heartbeat loop landed in `VolatileStorage::Read`. It read the same
+payload for each follower. Each pass now keeps the first batch
+of entries. A second follower can share that array if it needs the same
+index and has the same space left in its window. Read-only followers
+build their own packets. Every follower has its own address and reply ID.
+
+Here are seven runs on the same M3. Each time is the median and range in
+µs. The last column shows the peak KiB of commands in packets before and
+after sharing. Each pair of runs sends the same bytes and takes the same
+number of virtual ticks.
+
+| Target KiB | Flights | Separate arrays | Shared array | Peak KiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 1 | 558 (557 to 561) | 514 (507 to 522) | 64 to 32 |
+| 16 | 4 | 551 (535 to 558) | 497 (492 to 507) | 112 to 80 |
+| 64 | 1 | 357 (349 to 360) | 316 (311 to 321) | 256 to 128 |
+| 64 | 4 | 347 (342 to 352) | 303 (300 to 307) | 448 to 320 |
+
+With 64 KiB packets and four flights, the leader read the log 320 times,
+down from 640. A delayed packet keeps its array alive through compaction.
+[Drop the other follower's copy](../tests/cpp/raft/driver_replication_smoke.cpp)
+then close the driver in `DrainAppendsBeforeSnapshotFallback`. The packet
+still contains `one`.
 
 ### How long does Alice wait for the last correction?
 

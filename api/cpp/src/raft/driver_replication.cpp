@@ -153,6 +153,9 @@ std::error_code Driver::QueueAppends() {
   std::erase_if(last_contact_,
                 [&](const auto& contact) { return !std::binary_search(peers.begin(), peers.end(), contact.first); });
 
+  // Discard the shared batch before another event can replace the suffix
+  // or move the snapshot. Each outgoing packet keeps its own reference.
+  detail::ReplicaState::SharedAppend shared;
   std::vector<std::string_view> waiting;
   const auto lease_send_time = options_.leader_lease_ms != 0 ? std::optional{now_} : std::nullopt;
   for (const auto& peer : peers) {
@@ -164,7 +167,7 @@ std::error_code Driver::QueueAppends() {
                                            .target_bytes = options_.append_bytes_target,
                                            .flights = options_.max_append_flights,
                                            .pending_entries = options_.max_pending_append_entries},
-                                          batch, lease_send_time);
+                                          batch, lease_send_time, peers.size() > 1 ? &shared : nullptr);
     if (ec == std::errc::operation_in_progress) {
       continue;
     }
@@ -264,7 +267,7 @@ std::error_code Driver::PrepareAppend(TimeMs now, protocol::AppendRequest reques
 
   std::vector<LogEntryView> views;
   try {
-    views = EntryViews(request.entries);
+    views = EntryViews(request.entries.View());
   } catch (const std::bad_alloc&) {
     return std::make_error_code(std::errc::not_enough_memory);
   }
@@ -289,7 +292,7 @@ std::error_code Driver::PrepareAppend(TimeMs now, protocol::AppendRequest reques
   AppendWrite job;
   job.ticket_ = std::make_shared<const AppendWrite::Ticket>();
   job.run_ = [store = replica_->PinStorage(), writes = plan->writes, entries = std::move(request.entries)] {
-    return writes.Run(*store, EntryViews(entries));
+    return writes.Run(*store, EntryViews(entries.View()));
   };
 
   pending_append_ =

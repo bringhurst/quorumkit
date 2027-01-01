@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -33,6 +34,7 @@ struct Work {
   uint64_t requests = 0;
   uint64_t bytes = 0;
   uint64_t applied = 0;
+  uint64_t peak_payload = 0;
   TimeMs ticks = 0;
 };
 
@@ -56,17 +58,37 @@ class FrontDesk final : public VolatileStorage {
   Work& work_;
 };
 
+// Count each distinct array of commands once across the delayed packets
+// and the packets the leader just built. Exclude headers and spare capacity.
+uint64_t QueuedBytes(const std::vector<OutboundRequest>& held, const std::vector<OutboundRequest>& sent) {
+  std::set<const LogEntry*> arrays;
+  uint64_t bytes = 0;
+  for (const auto* packets : {&held, &sent}) {
+    for (const auto& packet : *packets) {
+      const auto& entries = std::get<protocol::AppendRequest>(packet.request).entries;
+      if (!entries.empty() && arrays.insert(&entries.front()).second) {
+        for (const auto& entry : entries) {
+          bytes += entry.data.size();
+        }
+      }
+    }
+  }
+
+  return bytes;
+}
+
 class Offices {
  public:
   // Storage and application callbacks refer to this group's counters.
   Offices(const Offices&) = delete;
   Offices& operator=(const Offices&) = delete;
 
-  Offices(std::size_t count, std::size_t flights, const std::vector<std::string>& commands) : commands_(commands) {
+  Offices(std::size_t count, std::size_t flights, const std::vector<std::string>& commands, std::size_t target = 0)
+      : commands_(commands) {
     std::vector<std::string> voters{"front", "north", "south", "east", "west"};
     voters.resize(count);
 
-    const DriverOptions timing{.election_jitter_ms = 0, .max_append_flights = flights};
+    const DriverOptions timing{.election_jitter_ms = 0, .append_bytes_target = target, .max_append_flights = flights};
     for (const auto& name : voters) {
       auto& office = offices_[name];
       const bool front = name == "front";
@@ -129,6 +151,40 @@ class Offices {
     return work_;
   }
 
+  // The north office stops reading for four heartbeats. The other three
+  // followers keep up. Stop after every office has applied the last entry.
+  Work CatchUp(std::span<const Driver::Proposal> queue) {
+    const auto start = now_;
+    LogPosition last;
+    Check(leader_->SubmitBatch(now_, queue, last));
+    std::vector<OutboundRequest> held;
+    for (uint64_t step = 0; step <= queue.size() + 4; ++step) {
+      auto sent = leader_->TakeRequests();
+      work_.peak_payload = std::max(work_.peak_payload, QueuedBytes(held, sent));
+
+      if (step < 4) {
+        const auto north = std::ranges::find_if(sent, [](const auto& out) { return out.token.peer == "north"; });
+        if (north != sent.end()) {
+          held.push_back(std::move(*north));
+          sent.erase(north);
+        }
+      } else if (step == 4) {
+        Deliver(std::exchange(held, {}));
+      }
+
+      Deliver(std::move(sent));
+      if (std::ranges::all_of(offices_,
+                              [&](const auto& pair) { return pair.second.driver->AppliedIndex() == last.index; })) {
+        work_.ticks = now_ - start;
+        return work_;
+      }
+
+      Tick();
+    }
+
+    throw std::runtime_error("north office did not catch up");
+  }
+
   // How many corrections has the front desk applied? The first half of
   // the readers are waiting. The rest arrive during the first round.
   uint64_t Read(std::span<uint64_t> answers, std::size_t limit) {
@@ -163,8 +219,10 @@ class Offices {
     Check(leader_->Tick(now_));
   }
 
-  void Deliver() {
-    for (auto& [token, request] : leader_->TakeRequests()) {
+  void Deliver() { Deliver(leader_->TakeRequests()); }
+
+  void Deliver(std::vector<OutboundRequest> packets) {
+    for (auto& [token, request] : packets) {
       auto& receiver = *offices_.at(token.peer).driver;
       Reply reply;
       if (auto* vote = std::get_if<protocol::VoteRequest>(&request)) {
@@ -203,13 +261,7 @@ class Offices {
   TimeMs now_ = 0;
 };
 
-void WriteBurst(benchmark::State& state) {
-  using Clock = std::chrono::steady_clock;
-  const auto voters = static_cast<uint64_t>(state.range(0));
-  const auto count = static_cast<uint64_t>(state.range(1));
-  const auto flights = static_cast<uint64_t>(state.range(2));
-  const auto bytes = static_cast<uint64_t>(state.range(3));
-
+std::vector<std::string> Corrections(uint64_t count, uint64_t bytes) {
   // Give each correction a different file number so reordering two
   // commands cannot pass the application check. Pad to the requested size.
   std::vector<std::string> commands;
@@ -218,6 +270,17 @@ void WriteBurst(benchmark::State& state) {
     correction.resize(bytes, ' ');
     commands.push_back(std::move(correction));
   }
+
+  return commands;
+}
+
+void WriteBurst(benchmark::State& state) {
+  using Clock = std::chrono::steady_clock;
+  const auto voters = static_cast<uint64_t>(state.range(0));
+  const auto count = static_cast<uint64_t>(state.range(1));
+  const auto flights = static_cast<uint64_t>(state.range(2));
+  const auto bytes = static_cast<uint64_t>(state.range(3));
+  const auto commands = Corrections(count, bytes);
 
   const auto batches = std::min(count, flights) + (count > flights);
   const auto delay = voters > 1 && count > flights ? 100u : 0u;
@@ -228,9 +291,9 @@ void WriteBurst(benchmark::State& state) {
     work = group.Submit();
     state.SetIterationTime(std::chrono::duration<double>(Clock::now() - start).count());
 
-    // One remote copy per follower, plus the local read for application.
-    // No packet is lost or retried in this schedule.
-    if (work.applied != count || work.saves != count || work.reads != voters * count ||
+    // The followers share a batch. The leader reads each command again
+    // for application. A single voter needs only the application read.
+    if (work.applied != count || work.saves != count || work.reads != (voters > 1 ? 2 : 1) * count ||
         work.bytes != (voters - 1) * count * bytes || work.requests != (voters - 1) * batches || work.ticks != delay) {
       state.SkipWithError("wrong burst work");
       break;
@@ -256,6 +319,50 @@ BENCHMARK(WriteBurst)
     ->Args({3, 64, 1, 4096})
     ->Args({5, 64, 4, 4096})
     ->UseManualTime();
+
+// Keep the delay and workload fixed as the packet and flight limits change.
+void SlowOffice(benchmark::State& state) {
+  constexpr uint64_t count = 128;
+  constexpr uint64_t bytes = 4096;
+  const auto target = static_cast<uint64_t>(state.range(0));
+  const auto flights = static_cast<uint64_t>(state.range(1));
+  const auto commands = Corrections(count, bytes);
+
+  std::vector<Driver::Proposal> queue;
+  for (const auto& command : commands) {
+    queue.push_back({1, command});
+  }
+
+  // The first four ticks let the north office fill its flight window.
+  // Once it wakes, one more packet goes out per tick. The last heartbeat
+  // carries the commit if the leader was still waiting for a majority.
+  const auto packets = count * bytes / target;
+  const auto ticks = std::max(packets, 4 + packets - flights);
+  Work work;
+  for (auto _ : state) {
+    Offices group(5, flights, commands, target);
+    const auto start = std::chrono::steady_clock::now();
+    work = group.CatchUp(queue);
+    state.SetIterationTime(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+
+    // After the pause, the north office needs the packets that went to
+    // the other voters while its flight window was full.
+    const auto reads = 2 * count + (packets - flights) * (target / bytes);
+    if (work.applied != count || work.saves != 1 || work.reads != reads || work.bytes != 4 * count * bytes ||
+        work.peak_payload != (1 + flights) * target || work.ticks != ticks * 100) {
+      state.SkipWithError("wrong catch-up work or time");
+      break;
+    }
+  }
+
+  state.SetItemsProcessed(state.iterations() * count);
+  state.counters["log_reads"] = work.reads;
+  state.counters["peak_payload_bytes"] = work.peak_payload;
+  state.counters["payload_bytes"] = work.bytes;
+  state.counters["virtual_ms"] = work.ticks;
+}
+
+BENCHMARK(SlowOffice)->Args({16384, 1})->Args({16384, 4})->Args({65536, 1})->Args({65536, 4})->UseManualTime();
 
 // The same 64 readers arrive in two waves. Compare one round per call
 // with a round shared by everyone already waiting for an answer.

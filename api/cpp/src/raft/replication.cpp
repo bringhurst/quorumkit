@@ -576,7 +576,7 @@ std::error_code ReplicaState::WriteLocal(uint64_t previous, std::span<const LogE
 }
 
 std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits limits, AppendBatch& batch,
-                                          std::optional<TimeMs> lease_send_time) {
+                                          std::optional<TimeMs> lease_send_time, SharedAppend* shared) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -642,35 +642,20 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
                  .previous = {.term = term, .index = previous},
                  .leader_commit = committed_},
       .entries = {}};
-  std::size_t data_bytes = 0;
-  for (uint64_t index = next; index <= status.last_log.index && request.entries.size() < limits.entries; ++index) {
-    LogEntry entry;
-    if (auto ec = storage_->Read(index, entry)) {
-      failed_ = true;
+
+  // A read-only follower may have to stop in the middle of this batch.
+  // Build its request separately. Share only the entries, never the
+  // route, request number or the progress recorded for this follower.
+  const bool share = shared && !progress.read_only_from;
+  if (share && shared->next == next && shared->limit == limits.entries) {
+    request.entries = shared->entries;
+  } else {
+    if (auto ec = ReadBatch(next, status.last_log.index, limits, progress.read_only_from, request.entries)) {
       return ec;
     }
 
-    if (progress.read_only_from && index >= *progress.read_only_from && entry.kind != EntryKind::kConfiguration) {
-      break;
-    }
-
-    const LogEntryView view{.term = entry.term,
-                            .kind = entry.kind,
-                            .data = entry.data,
-                            .voters = entry.voters.peers,
-                            .old_voters = entry.voters.old_peers};
-    if (!limits.TakePayload(view)) {
-      if (request.entries.empty()) {
-        return std::make_error_code(std::errc::message_size);
-      }
-
-      break;
-    }
-
-    data_bytes += entry.data.size();
-    request.entries.push_back(std::move(entry));
-    if (limits.target_bytes != 0 && data_bytes >= limits.target_bytes) {
-      break;
+    if (share && shared->entries.empty() && !request.entries.empty()) {
+      *shared = {.next = next, .limit = limits.entries, .entries = request.entries};
     }
   }
 
@@ -686,6 +671,47 @@ std::error_code ReplicaState::BuildAppend(std::string_view peer, AppendLimits li
 
   progress.appends.push_back(pending);
   batch = {.id = pending.id, .request = std::move(request)};
+  return {};
+}
+
+// A follower can stop accepting data and still need a voter change.
+// Include configuration entries up to the first data entry it must skip.
+std::error_code ReplicaState::ReadBatch(uint64_t next, uint64_t last, AppendLimits limits,
+                                        std::optional<uint64_t> read_only_from, protocol::EntryBatch& entries) {
+  std::vector<LogEntry> records;
+  std::size_t data_bytes = 0;
+  for (uint64_t index = next; index <= last && records.size() < limits.entries; ++index) {
+    LogEntry entry;
+    if (auto ec = storage_->Read(index, entry)) {
+      failed_ = true;
+      return ec;
+    }
+
+    if (read_only_from && index >= *read_only_from && entry.kind != EntryKind::kConfiguration) {
+      break;
+    }
+
+    const LogEntryView view{.term = entry.term,
+                            .kind = entry.kind,
+                            .data = entry.data,
+                            .voters = entry.voters.peers,
+                            .old_voters = entry.voters.old_peers};
+    if (!limits.TakePayload(view)) {
+      if (records.empty()) {
+        return std::make_error_code(std::errc::message_size);
+      }
+
+      break;
+    }
+
+    data_bytes += entry.data.size();
+    records.push_back(std::move(entry));
+    if (limits.target_bytes != 0 && data_bytes >= limits.target_bytes) {
+      break;
+    }
+  }
+
+  entries = protocol::EntryBatch(std::move(records));
   return {};
 }
 
