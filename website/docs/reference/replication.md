@@ -176,6 +176,31 @@ state and the filesystem cache.
 
 [ferry]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/ferry.cpp
 
+### What happens to the second learner after an election?
+
+In [the second run][turn], B and D both need A's image of 7. A offers
+it to B first. A and C then record 2 more. B loads 7 and its reply
+gets lost. At 123 ms D gets the next offer. Does waiting for D give
+A more time to keep the old image?
+
+From the same checkout and build directory, run:
+
+```sh
+cmake --build build --target raft_ferry_turn --parallel 4
+ctest --test-dir build -V -R '^raft_ferry_turn$'
+```
+
+Expect one passing case. A starts a 500 ms delay at 113 ms. Both
+learners share the alarm at 613 ms. At 224 ms A checks its contacts
+after a pause and steps down. C wins the election with A's vote.
+The reservation ends. C saves 9 and asks to add B and D again.
+
+Deliver A's packet to D just after C's probe. D has seen the new term
+and refuses A's offer. D loads only C's image. B loads 9 after its
+earlier 7. The final list has all four voters.
+
+[turn]: https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/ferry_turn.cpp
+
 ### When does the change finish?
 
 Keep ticking once D catches up. The first tick after the joint write
