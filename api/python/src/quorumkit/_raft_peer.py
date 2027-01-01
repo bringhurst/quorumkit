@@ -138,6 +138,16 @@ class Policy(ctypes.Structure):
     ]
 
 
+class TransferUsage(ctypes.Structure):
+    _fields_ = [
+        ("jobs", _word),
+        ("bytes", _word),
+        ("peak_jobs", _word),
+        ("peak_bytes", _word),
+        ("waiting", _word),
+    ]
+
+
 class TransferLimits(ctypes.Structure):
     _fields_ = [
         ("jobs", ctypes.c_uint32),
@@ -496,6 +506,10 @@ def library() -> ctypes.CDLL:
     lib.quorumkit_raft_transfer_pool_open.argtypes = [
         ctypes.POINTER(TransferLimits),
         ctypes.POINTER(_handle),
+    ]
+    lib.quorumkit_raft_transfer_pool_read.argtypes = [
+        _handle,
+        ctypes.POINTER(TransferUsage),
     ]
     lib.quorumkit_raft_transfer_pool_close.argtypes = [_handle]
     lib.quorumkit_raft_transfer_pool_close.restype = None

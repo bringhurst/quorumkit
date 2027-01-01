@@ -428,8 +428,11 @@ on the [receiving voter](#did-b-install-the-image-twice).
 ### Did the slot come back?
 
 Keep the pool handle open for readings. Use `quorumkit_raft_transfer_pool_read`
-in C or `pool.Read()` in C++. One sample gives the active job count,
-charged bytes, both peaks since pool creation and the number of voters
+in C or `pool.Read()` in C++. In Python read `pool.usage` on the
+opening thread. In Rust use `pool.usage()?`.
+
+One sample gives the active job count, charged bytes, both peaks
+since pool creation and the number of voters
 waiting in line. A sample can be missing during a concurrent change.
 Check again at the next reporting interval. Reading never takes a slot.
 

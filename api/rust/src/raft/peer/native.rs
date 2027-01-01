@@ -25,7 +25,7 @@ pub use installations::{
     InstallPublication, InstallStep, Installations, OfferOutcome, SuffixDecision,
 };
 pub(super) use offer::Hold;
-pub use offer::{TransferLimits, TransferPool};
+pub use offer::{TransferLimits, TransferPool, TransferUsage};
 pub use policy::{LogSize, LogUsage, SnapshotAction, SnapshotCheck, SnapshotPlan, SnapshotPolicy};
 pub(super) use saves::Batch;
 pub use saves::{SaveResult, SnapshotSave, SnapshotSaves};

@@ -22,6 +22,22 @@ pub struct TransferLimits {
     pub shared_origin: Option<Instant>,
 }
 
+/// One pool sample. The two peaks can come from different transfers.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct TransferUsage {
+    /// Active reservations, including packets still owned after a timeout.
+    pub jobs: u64,
+    /// Data bytes charged for those reservations.
+    pub bytes: u64,
+    /// Most simultaneous jobs since pool creation.
+    pub peak_jobs: u64,
+    /// Most bytes charged at once since pool creation.
+    pub peak_bytes: u64,
+    /// Voters waiting in line for a slot.
+    pub waiting: u64,
+}
+
 /// Attach this pool once per open before the first snapshot offer.
 /// The first attachment chooses the direction. Use separate pools for
 /// sending and receiving. Dropping a pool leaves attached voters intact.
@@ -55,6 +71,21 @@ impl TransferPool {
             handle: NonNull::new(pool).ok_or(PeerError::Invalid)?,
             origin: limits.shared_origin,
         })
+    }
+
+    /// Copy the charges without taking a slot. A concurrent change can
+    /// leave the sample unavailable. Try again at the next reporting interval.
+    pub fn usage(&self) -> Result<Option<TransferUsage>, PeerError> {
+        let mut sample = TransferUsage::default();
+        // SAFETY: The borrow keeps the pool alive. The native reader
+        // writes only to this local value and owns no voter buffers.
+        let status =
+            unsafe { quorumkit_raft_transfer_pool_read(self.handle.as_ptr(), &mut sample) };
+        if status == EMPTY {
+            return Ok(None);
+        }
+        check(status)?;
+        Ok(Some(sample))
     }
 }
 
@@ -129,6 +160,7 @@ struct Limits {
 unsafe extern "C" {
     fn quorumkit_raft_transfer_pool_open(limits: *const Limits, out: *mut *mut c_void) -> c_int;
     fn quorumkit_raft_transfer_pool_close(pool: *mut c_void);
+    fn quorumkit_raft_transfer_pool_read(pool: *const c_void, out: *mut TransferUsage) -> c_int;
     fn quorumkit_raft_peer_share_snapshot_installs(
         voter: *mut c_void,
         pool: *const c_void,

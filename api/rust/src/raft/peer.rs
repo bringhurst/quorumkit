@@ -10,7 +10,7 @@ pub use native::{
     SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotGrace, SnapshotInterest,
     SnapshotLimits, SnapshotPlace, SnapshotPlan, SnapshotPolicy, SnapshotPool, SnapshotRate,
     SnapshotRequest, SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotTransfers,
-    SnapshotWait, SuffixDecision, TransferLimits, TransferPool, restore_seed,
+    SnapshotWait, SuffixDecision, TransferLimits, TransferPool, TransferUsage, restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
