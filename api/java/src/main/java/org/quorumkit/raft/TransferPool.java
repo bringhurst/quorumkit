@@ -18,7 +18,7 @@ public final class TransferPool implements AutoCloseable {
   private final int turnMillis;
   private final ReentrantLock lease = new ReentrantLock();
   private Optional<Object> domain = Optional.empty();
-  private Optional<TransferSlots> slots = Optional.empty();
+  private volatile Optional<TransferSlots> slots = Optional.empty();
   private boolean closed;
 
   /// Allow one checked image and all copies of its packet per job. Count the native and Java
@@ -64,6 +64,28 @@ public final class TransferPool implements AutoCloseable {
     } finally {
       lease.unlock();
     }
+  }
+
+  /// A snapshot of the reservations. The peaks start at pool creation and can come from different
+  /// transfers. Count charged payload bytes including all configured copies.
+  ///
+  /// @param jobs active reservations
+  /// @param bytes total charge in bytes
+  /// @param peakJobs most simultaneous jobs
+  /// @param peakBytes largest total charge in bytes
+  /// @param waiting voters with a place in line
+  public record Usage(long jobs, long bytes, long peakJobs, long peakBytes, long waiting) {}
+
+  /// Sample on any thread. A concurrent change can hide a sample. The first attachment opens the
+  /// native pool. Closing this handle ends reporting.
+  ///
+  /// @return one complete reading when available
+  public Optional<Usage> usage() {
+    return slots
+        .flatMap(TransferSlots::read)
+        .map(view ->
+            new Usage(
+                view.jobs(), view.bytes(), view.peakJobs(), view.peakBytes(), view.waiting()));
   }
 
   /// Close attachment. Voters already using this pool keep their allowance through shutdown.

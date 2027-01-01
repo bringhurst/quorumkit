@@ -283,16 +283,19 @@ class SnapshotDelayTest {
     var ferry =
         Engine.open(
             second.localPeer("b").joinAsLearner(), prompt.book(), clock, 42, Optional.empty());
+    var pool = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500));
     try (b;
         south;
-        ferry) {
+        ferry;
+        pool) {
       var other = south.awaitLeadership(WAIT);
       try (a) {
-        try (var pool = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500))) {
-          a.shareSnapshotTransfers(pool);
-          south.shareSnapshotTransfers(pool);
-          assertThrows(IllegalArgumentException.class, () -> south.shareSnapshotTransfers(pool));
-        }
+        assertTrue(pool.usage().isEmpty());
+        a.shareSnapshotTransfers(pool);
+        south.shareSnapshotTransfers(pool);
+        assertThrows(IllegalArgumentException.class, () -> south.shareSnapshotTransfers(pool));
+        assertEquals(new TransferPool.Usage(0, 0, 0, 0, 0), pool.usage().orElseThrow());
+
         var north = a.awaitLeadership(WAIT);
         assertEquals(7L, north.submit(7L));
         a.saveSnapshot();
@@ -312,7 +315,14 @@ class SnapshotDelayTest {
           OutcomeUnknownException.class, () -> other.addVoter("b", Duration.ofMillis(150)));
       assertEquals(0, south.snapshotTransfers().encoded());
       assertEquals(0, prompt.offers.get());
+
+      // Both districts have five-byte names. A 66-byte image header
+      // and checksum and 28 route bytes accompany each 1 MiB state.
+      long cost = 7 * (IMAGE_BYTES + 94L) - 28;
+      var busy = CompletableFuture.supplyAsync(pool::usage).join().orElseThrow();
+      assertEquals(new TransferPool.Usage(1, cost, 1, cost, 1), busy);
       clock.runUntil(clock.now() + 1000, () -> false);
+      assertEquals(new TransferPool.Usage(0, 0, 1, cost, 0), pool.usage().orElseThrow());
       assertEquals(1, prompt.offers.get());
       assertEquals(1, ferry.installations().activated());
       assertEquals(9L, ferry.readLocal());
@@ -323,6 +333,7 @@ class SnapshotDelayTest {
       ferry.engine.driver.close();
       clock.shutdown();
     }
+    assertTrue(pool.usage().isEmpty());
   }
 
   @Test
@@ -337,6 +348,10 @@ class SnapshotDelayTest {
         Engine.open(group.localPeer("b").joinAsLearner(), link.book(), clock, 42, Optional.empty());
     try (a;
         b) {
+      try (var packets = new TransferPool(1, 476L << 20, 6, Duration.ofMillis(500))) {
+        a.shareSnapshotTransfers(packets);
+      }
+
       // A's nine-second install timer would run past the promotion deadline.
       // End this attempt now. B can answer the retry from its published cut.
       promote(a, b, link);
