@@ -56,12 +56,20 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.diagnostics();
   }
 
+  /// Copy the last checked snapshot offer and the host's activation counts. A retry may have
+  /// reached a cut already covered by the local commit.
+  ///
+  /// @return receiver progress on this open, available after shutdown
+  public Installations installations() {
+    return engine.reports.installs;
+  }
+
   /// Read the latest local save attempt without consuming a record. It remains available after
   /// shutdown and when a full batch dropped the record.
   ///
   /// @return the last attempt on this open, empty before the first
   public Optional<SnapshotSave> latestSnapshotSave() {
-    return engine.saves.latest();
+    return engine.reports.saves.latest();
   }
 
   /// Take completed saves and the drop count once per batch. A concurrent reader can take the batch
@@ -69,7 +77,7 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   ///
   /// @return immutable records in completion order, available after shutdown
   public SnapshotSaves takeSnapshotSaves() {
-    return engine.saves.take();
+    return engine.reports.saves.take();
   }
 
   /// Inspect the last local observation without contacting other peers. A metrics callback can read

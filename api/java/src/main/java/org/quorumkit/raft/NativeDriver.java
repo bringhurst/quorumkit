@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
@@ -72,6 +73,24 @@ final class NativeDriver implements AutoCloseable {
     return new Response(handle.call(op.code, now, request.toByteArray()));
   }
 
+  // A new engine starts its own record even when the simulator reuses a disk.
+  static final class Reports {
+    final SnapshotSaves.Log saves = new SnapshotSaves.Log();
+    volatile Installations installs = Installations.empty();
+
+    void receive(ByteBuffer buffer) {
+      var input = new Cursor(buffer);
+      if (!input.take(5)) {
+        return;
+      }
+
+      installs = input.installs(installs);
+      if (input.take(6)) {
+        throw new IllegalStateException(input.text());
+      }
+    }
+  }
+
   record Prepared<S>(S state, Diagnostics.Image image) {}
 
   record Turn<S>(Response response, Optional<Prepared<S>> candidate) {}
@@ -84,22 +103,26 @@ final class NativeDriver implements AutoCloseable {
       Request request,
       Optional<Codec<S>> reader,
       Consumer<Diagnostics.Image> progress,
-      Consumer<SnapshotSave> saves) {
+      Reports reports) {
     var buffer = handle.call(op.code, now, request.toByteArray());
     if (op == Op.SNAPSHOT) {
       var input = new Cursor(buffer);
       boolean stopped = input.flag();
-      saves.accept(input.save());
+      reports.saves.add(input.save());
       if (stopped) {
         throw new IllegalStateException(input.text());
       }
       return new Turn<>(new Response(buffer), Optional.empty());
     }
-    if (buffer.get(0) != 4) {
+
+    if (op == Op.RECEIVE) {
+      reports.receive(buffer);
+    }
+    var input = new Cursor(buffer);
+    if (!input.take(4)) {
       return new Turn<>(new Response(buffer), Optional.empty());
     }
 
-    var input = new Cursor(buffer.position(1));
     long ticket = input.number();
     var cut = new Diagnostics.Position(input.number(), input.number());
     boolean install = input.flag();
@@ -109,7 +132,12 @@ final class NativeDriver implements AutoCloseable {
     // PREPARED consumes the ticket and can publish before failing. Leave the previous
     // driver view available until the complete reply has been copied.
     try {
-      var response = call(now, Op.PREPARED, new Request().number(ticket));
+      var result = handle.call(Op.PREPARED.code, now, new Request().number(ticket).toByteArray());
+      if (install) {
+        reports.receive(result);
+      }
+
+      var response = new Response(result);
       var image = new Diagnostics.Image(cut, install, Diagnostics.Step.ACTIVATE);
       return new Turn<>(response, Optional.of(new Prepared<>(state, image)));
     } catch (RuntimeException | Error failure) {
@@ -238,6 +266,53 @@ final class NativeDriver implements AutoCloseable {
           peers());
     }
 
+    private <T> T choice(T[] values) {
+      int index = tag();
+      if (index < 0 || index >= values.length) {
+        throw new IllegalStateException("Unknown Raft install tag");
+      }
+      return values[index];
+    }
+
+    // Bridge::WriteInstalls copies the native steps. Only the host knows
+    // which updates have finished on this open. Carry those counts forward.
+    private Installations installs(Installations prior) {
+      long offers = number();
+      long bytes = number();
+      long refused = number();
+      long covered = number();
+      long validated = number();
+      long published = number();
+      long ready = number();
+      var latest = Response.position(number(), number());
+      var outcome = choice(Installations.Outcome.values());
+      var publication = choice(Installations.Publication.values());
+      var suffix = choice(Installations.Suffix.values());
+      var through = choice(Installations.Step.values());
+      var cut = Response.position(number(), number());
+      long first = number();
+      var edit =
+          new Installations.Edit(
+              publication,
+              suffix,
+              through,
+              cut,
+              first == 0 ? OptionalLong.empty() : OptionalLong.of(first));
+      return new Installations(
+          offers,
+          bytes,
+          refused,
+          covered,
+          validated,
+          published,
+          ready,
+          prior.activated(),
+          prior.reopened(),
+          latest,
+          outcome,
+          edit);
+    }
+
     // Match the outcome values in quorumkit/raft/peer.h. A zero cut
     // means that selection never returned an application position.
     private SnapshotSave save() {
@@ -281,6 +356,17 @@ final class NativeDriver implements AutoCloseable {
         throw new IllegalStateException(
             "Truncated Raft field: " + size + " bytes, available " + input.remaining());
       }
+    }
+
+    // An install prefix and an image can precede a normal result. Leave
+    // the first byte in place when the next reader owns it.
+    private boolean take(int expected) {
+      require(1);
+      if (input.get(input.position()) != expected) {
+        return false;
+      }
+      input.position(input.position() + 1);
+      return true;
     }
 
     int tag() {
