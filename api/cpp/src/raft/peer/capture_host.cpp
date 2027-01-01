@@ -107,7 +107,7 @@ quorumkit_raft_peer_result quorumkit_raft_capture_pool_open(const quorumkit_raft
   using namespace quorumkit::raft::peer;
   CaptureLimits config{limits->jobs, limits->memory_bytes, limits->staging_bytes, limits->reserve_bytes};
   if (limits->bytes_per_second || limits->burst_bytes) {
-    config.rate = CaptureLimits::Rate{limits->bytes_per_second, limits->burst_bytes};
+    config.rate = ByteRate{limits->bytes_per_second, limits->burst_bytes};
   }
   try {
     *out = new quorumkit_raft_capture_pool{CapturePool(config)};

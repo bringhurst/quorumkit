@@ -440,6 +440,9 @@ class Driver final {
   std::map<std::string, std::shared_ptr<const detail::VoteTicket>, std::less<>> pending_votes_;
   std::map<std::string, TimeMs, std::less<>> last_contact_;
   std::string last_snapshot_peer_;
+  // The native host can check the cost of the whole packet before the
+  // driver assigns a transfer ticket. Stock file transfers run separately.
+  std::function<bool(std::string_view, TimeMs)> snapshot_credit_;
   TimeMs now_;
   TimeMs vote_wait_started_;
   TimeMs election_deadline_;

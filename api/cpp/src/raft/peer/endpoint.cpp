@@ -36,6 +36,8 @@ void Endpoint::Restart(TimeMs now) {
   driver_.reset();
   calls_.clear();
   updates_.clear();
+  transfers_.reset();
+  transfer_wait_.reset();
   saves_ = {};
   installs_ = {};
   // A worker can still own the previous permit. It cannot publish
@@ -116,6 +118,23 @@ void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
   std::error_code error;
   driver_ = Driver::Open(config_, options_, std::move(log), startup, now, apply, error);
   CheckDriver(error);
+}
+
+void Endpoint::PaceTransfers(ByteRate rate) {
+  if (transfers_ || rate.burst_bytes < kInstallHeader + kImage) {
+    throw std::invalid_argument("Set one burst large enough for any native snapshot");
+  }
+
+  // The driver belongs to this endpoint and dies before its store or
+  // bucket. Charge at offer time, including when a reply later gets lost.
+  auto& owner = driver();
+  ByteBucket bucket(rate);
+  detail::DriverAccess::SnapshotCredit(owner, [this](std::string_view peer, TimeMs now) {
+    const auto bytes = InstallBytes(config_, peer, store_->ImageBytes().value());
+    transfer_wait_ = transfers_->Spend(now, bytes);
+    return !transfer_wait_;
+  });
+  transfers_ = bucket;
 }
 
 std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {

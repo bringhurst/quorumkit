@@ -83,6 +83,12 @@ std::string Install(Driver& driver, TimeMs now, Store& store, const Candidate& c
   return std::move(reply.body);
 }
 
+size_t InstallBytes(const ReplicaConfig& sender, std::string_view to, size_t image) {
+  // Method byte, three counted names and the eight-byte term. The
+  // disk's outer length word never travels on this link.
+  return 1 + 3 * 4 + 8 + sender.group_id.size() + sender.local_peer.size() + to.size() + image;
+}
+
 std::string Encode(const OutboundRequest& request, Store& store) {
   Writer out;
   if (request.token.kind == RequestKind::kSnapshot) {

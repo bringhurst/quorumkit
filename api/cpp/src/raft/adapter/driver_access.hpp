@@ -12,6 +12,7 @@ struct DriverAccess {
   static std::error_code Published(const Driver& driver, SnapshotMetadata& image);
   static bool ReplayingSnapshot(const Driver& driver);
   static bool QueuedSnapshot(const Driver& driver);
+  static void SnapshotCredit(Driver& driver, std::function<bool(std::string_view, TimeMs)> check);
   static bool ExpectsReply(const Driver& driver, const RequestToken& token, TimeMs now);
   static void Drop(Driver& driver, const RequestToken& token);
 };

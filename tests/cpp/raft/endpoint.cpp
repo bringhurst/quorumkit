@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "profile.hpp"
 #include "quorumkit/braft/message.hpp"
 
 // The front desk (B) saved the edit. Can the ferry (C) answer for it?
@@ -514,6 +515,76 @@ void ProtectSuffix(const fs::path& root, bool expire) {
   assert(now < until && ready());
 }
 
+// Give B and the ferry a shared burst. Fail the first send and take
+// the file away. No retry may read it or spend the next ticket early.
+void PaceOffers(const fs::path& root) {
+  using namespace raft::peer;
+  constexpr size_t burst = kInstallHeader + kImage;
+  constexpr size_t size = 36 * 1024 * 1024;
+  const raft::DriverOptions timing{.heartbeat_ms = 10, .voter_catchup_timeout_ms = 30000};
+  Endpoint a({"fees", "a", {{"a"}, {}}}, timing, root, true, "book/1", 0);
+  const auto reject = [&](ByteRate rate) {
+    try {
+      a.PaceTransfers(rate);
+      assert(false);
+    } catch (const std::invalid_argument&) {
+      assert(!a.TransferWait());
+    }
+  };
+  reject({0, burst});
+  reject({1000000, burst - 1});
+  a.PaceTransfers({1000000, burst});
+  reject({1000000, burst});
+
+  auto now = Tick(a);
+  const auto term = View(a).term;
+  raft::LogPosition fee;
+  assert(!a.driver().Submit(now, term, "7", fee));
+  assert(a.TakeUpdates().at(0).data == "7");
+  assert(!a.SaveSnapshot(now, std::string(size, '7')));
+  raft::MembershipRead read;
+  raft::MembershipView current;
+  assert(!a.driver().BeginMembershipRead(now, term, read));
+  assert(!a.driver().CheckMembershipRead(read, current));
+  assert(!a.driver().ChangeVoters(now, current, {"a", "b", "ferry"}));
+  const auto probes = a.TakeRequests();
+  assert(probes.size() == 2);
+  for (const auto& probe : probes) {
+    Endpoint empty({"fees", probe.peer, {}}, timing, "", true, "book/1", now);
+    assert(!a.Complete(now, probe.peer, probe.id, empty.Receive(now, "a", probe.packet)));
+  }
+
+  now = Tick(a);
+  uint64_t ticket;
+  {
+    const auto first = a.TakeRequests();
+    assert(first.size() == 1 && first.front().peer == "b" && first.front().packet.size() == size + 87);
+    ticket = first.front().id;
+    assert(!a.Complete(now, "b", ticket, {}));
+  }
+
+  // The ferry's name costs four more bytes than B's. One millisecond
+  // replenishes 1,000 bytes. Cancellation never refunds the first send.
+  const auto due = now + (2 * size + 87 + 91 - burst + 999) / 1000;
+  const auto image = root / "quorumkit" / "image";
+  const auto hidden = root / "hidden";
+  fs::rename(image, hidden);
+  for (auto tick : {now + 10, due - 10}) {
+    assert(!a.driver().Tick(tick));
+    assert(a.TakeRequests().empty());
+    assert(a.TransferWait()->reason == Deferred::Reason::kRate && a.TransferWait()->retry_ms == due);
+    for (const auto& peer : View(a).replication) assert(!peer.installing_snapshot);
+  }
+  fs::rename(hidden, image);
+
+  assert(!a.driver().Tick(due));
+  const auto next = a.TakeRequests();
+  assert(!a.TransferWait() && next.size() == 1);
+  assert(next.front().id == ticket + 1 && next.front().peer == "ferry");
+  assert(next.front().packet.size() == size + 91);
+  assert(!a.Complete(due, "ferry", next.front().id, {}));
+}
+
 // Several empty learners ask for the same prefix. Measure actual packet
 // bytes before the transport has any opportunity to refuse a send.
 void PendingOffers(size_t learners) {
@@ -595,6 +666,7 @@ int main() {
   }
   Corrections(path);
   Reopen(fs::path(path) / "b");
+  PaceOffers(fs::path(path) / "pacing");
   WaitingBytes(fs::path(path) / "waiting");
   ProtectSuffix(fs::path(path) / "caught-up", false);
   ProtectSuffix(fs::path(path) / "expired", true);
