@@ -219,6 +219,15 @@ final class Engine<S, C, R> {
   }
 
   private CompletionStage<byte[]> receive(String sender, byte[] bytes) {
+    // A custom transport can have a larger limit than the native voter.
+    // Refuse the packet before copying it into the owner's queue.
+    try {
+      Raft.id(sender);
+      checkSize("Raft request", bytes.length, NativeDriver.MAX_PACKET_BYTES);
+    } catch (IllegalArgumentException | RejectedException failure) {
+      return CompletableFuture.failedFuture(failure);
+    }
+
     var result = new CompletableFuture<byte[]>();
     var packet = new Request().text(sender).payload(bytes);
     enqueue(
@@ -261,7 +270,15 @@ final class Engine<S, C, R> {
             .send(config.group, config.peer, peer, request)
             .whenComplete((bytes, failure) -> {
               if (!closing.get()) {
-                loop.post(() -> complete(failure == null && bytes != null ? bytes : new byte[0]));
+                // Settle the original ticket on the owner. Keep an oversized
+                // reply out of the event queue even if the owner has paused.
+                var reply =
+                    failure == null
+                            && bytes != null
+                            && bytes.length <= NativeDriver.MAX_PACKET_BYTES
+                        ? bytes
+                        : new byte[0];
+                loop.post(() -> complete(reply));
               }
             });
       } catch (RuntimeException unavailable) {
@@ -463,12 +480,20 @@ final class Engine<S, C, R> {
             () -> status().appliedIndex() >= index ? Optional.of(local()) : Optional.empty());
   }
 
+  private static void checkSize(String field, int size, int limit) {
+    if (size > limit) {
+      throw new RejectedException(field + ": " + size + " bytes, limit " + limit);
+    }
+  }
+
   Applied<R> submit(long term, C command, Duration timeout) throws InterruptedException {
     return ask(
         timeout,
         pending -> {
           checkTerm(term);
-          var request = new Request().number(term).payload(machine.commands().encode(command));
+          var bytes = machine.commands().encode(command);
+          checkSize("Raft command", bytes.length, NativeDriver.MAX_COMMAND_BYTES);
+          var request = new Request().number(term).payload(bytes);
           pending.admit(loop.now());
           var response = event(Op.SUBMIT, request);
           pending.admitted = response.id != 0;

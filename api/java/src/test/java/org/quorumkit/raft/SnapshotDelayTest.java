@@ -12,12 +12,14 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -39,6 +41,7 @@ class SnapshotDelayTest {
     private final Consumer<Runnable> firstReply;
     private final AtomicInteger offers = new AtomicInteger();
     private final AtomicInteger restores = new AtomicInteger();
+    private UnaryOperator<byte[]> firstAnswer = UnaryOperator.identity();
 
     Link(Consumer<Runnable> delay) {
       this(delay, Runnable::run);
@@ -84,7 +87,7 @@ class SnapshotDelayTest {
       var ready = new CompletableFuture<Boolean>();
       delay.accept(() -> ready.complete(true));
       var reply = ready.thenCompose(ignored -> receiver.receive(from, request));
-      return offer == 1 ? reply.thenApplyAsync(bytes -> bytes, firstReply::accept) : reply;
+      return offer == 1 ? reply.thenApplyAsync(firstAnswer, firstReply::accept) : reply;
     }
   }
 
@@ -109,6 +112,39 @@ class SnapshotDelayTest {
   }
 
   @Test
+  void rejectOversizedRequestsBeforeQueueing() throws InterruptedException {
+    var clock = new Timeline();
+    var link = new Link(Runnable::run);
+    var group = Raft.group("fees").transport(link).localPeer("a").bootstrap("a");
+    var a = Engine.open(group, SUMS, clock, 42, Optional.empty());
+    try (a) {
+      var target = link.routes.get("a");
+      if (target == null) {
+        throw new AssertionError("A did not bind its route");
+      }
+
+      var before = a.status();
+      var request = new byte[68 * 1024 * 1024 + 1];
+      var refused = target.receive("b", request).toCompletableFuture();
+      // The virtual clock has not dispatched an event. The owner still has its original view.
+      assertTrue(refused.isCompletedExceptionally());
+      var failure = assertThrows(CompletionException.class, refused::join);
+      var reason = assertInstanceOf(RejectedException.class, failure.getCause());
+      assertEquals("Raft request: 71303169 bytes, limit 71303168", reason.getMessage());
+      assertTrue(
+          target
+              .receive("é".repeat(129), new byte[0])
+              .toCompletableFuture()
+              .isCompletedExceptionally());
+      assertEquals(before, a.status());
+      assertEquals(7L, a.awaitLeadership(WAIT).submit(7L));
+    } finally {
+      a.engine.driver.close();
+      clock.shutdown();
+    }
+  }
+
+  @Test
   void crossTheOrdinaryCallDeadline() throws InterruptedException {
     for (int delay : new int[] {100, 299, 300, 301, 350}) {
       var clock = new Timeline();
@@ -129,6 +165,30 @@ class SnapshotDelayTest {
         b.engine.driver.close();
         clock.shutdown();
       }
+    }
+  }
+
+  @Test
+  void releaseTheTicketAfterAnOversizedReply() throws InterruptedException {
+    var clock = new Timeline();
+    var link = new Link(Runnable::run);
+    link.firstAnswer = ignored -> new byte[68 * 1024 * 1024 + 1];
+    var group = Raft.group("fees").transport(link);
+    var a =
+        Engine.open(group.localPeer("a").bootstrap("a"), link.book(), clock, 42, Optional.empty());
+    var b =
+        Engine.open(group.localPeer("b").joinAsLearner(), link.book(), clock, 42, Optional.empty());
+    try (a;
+        b) {
+      // A's nine-second install timer would run past the promotion deadline.
+      // End this attempt now. B can answer the retry from its published cut.
+      promote(a, b, link);
+      assertEquals(2, link.offers.get());
+      assertEquals(1, link.restores.get());
+    } finally {
+      a.engine.driver.close();
+      b.engine.driver.close();
+      clock.shutdown();
     }
   }
 
