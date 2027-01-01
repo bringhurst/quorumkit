@@ -197,6 +197,10 @@ int main(int argc, char** argv) {
   };
 
   auto peer = Open(std::move(options), reopen);
+  if (!leader && !reopen) {
+    peer.ShareSnapshotInstalls(quorumkit::raft::TransferPool({1, 476 << 20, 6, 500, false}));
+  }
+
   peer.Connect(argv[4], transfer ? 9000ms : 500ms);
 
   if (reopen) {

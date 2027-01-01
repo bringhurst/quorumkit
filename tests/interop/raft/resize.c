@@ -279,6 +279,14 @@ int main(int argc, char** argv) {
 
   assert(result == QUORUMKIT_RAFT_PEER_OK);
   Drain(&registry, result);
+  if (!leader && !reopen) {
+    const quorumkit_raft_transfer_limits receives = {1, 476 << 20, 6, 500, false};
+    quorumkit_raft_transfer_pool* stages;
+    assert(quorumkit_raft_transfer_pool_open(&receives, &stages) == QUORUMKIT_RAFT_PEER_OK);
+    assert(quorumkit_raft_peer_share_snapshot_installs(registry.peer, stages) == QUORUMKIT_RAFT_PEER_OK);
+    quorumkit_raft_transfer_pool_close(stages);
+  }
+
   assert(quorumkit_raft_peer_connect(registry.peer, argv[4], transfer ? 9000 : 500) == QUORUMKIT_RAFT_PEER_OK);
 
   if (reopen) {

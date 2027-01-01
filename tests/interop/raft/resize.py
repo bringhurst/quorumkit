@@ -189,6 +189,12 @@ def main(
         bootstrap=[local] if leader and not reopen else None,
         join_as_learner=not leader and not reopen,
     ) as peer:
+        if not leader and not reopen:
+            with raft.TransferPool(
+                jobs=1, memory_bytes=476 << 20, packet_copies=6, turn_ms=500
+            ) as stages:
+                peer.share_snapshot_installs(stages)
+
         peer.connect(keys, timeout_ms=9000 if transfer else 500)
         if reopen:
             group, old_term, index = last[:3]
