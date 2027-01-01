@@ -9,8 +9,8 @@ pub use native::{
     LogUsage, OfferOutcome, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
     SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotGrace, SnapshotInterest,
     SnapshotLimits, SnapshotPlace, SnapshotPlan, SnapshotPolicy, SnapshotPool, SnapshotRate,
-    SnapshotRequest, SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotWait,
-    SuffixDecision, restore_seed,
+    SnapshotRequest, SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotTransfers,
+    SnapshotWait, SuffixDecision, restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
@@ -365,6 +365,7 @@ pub struct Peer<M> {
     progress: ApplicationProgress,
     final_view: Option<Diagnostics>,
     final_installs: Option<Installations>,
+    final_transfers: Option<SnapshotTransfers>,
     final_save: Option<SnapshotSave>,
     final_batch: Option<native::Batch>,
     requests: Vec<Request>,
@@ -390,6 +391,7 @@ impl<M> Peer<M> {
         // Drop can run during an application panic. Copy only fixed
         // fields here and allocate the vector when the caller asks.
         self.final_installs = handle.installations().ok();
+        self.final_transfers = handle.snapshot_transfers().ok();
         self.final_save = handle.latest_save().ok().flatten();
         self.final_batch = handle.take_saves().ok();
         self.final_view = handle.diagnostics().ok().map(|view| Diagnostics {
@@ -476,6 +478,7 @@ impl<M: StateMachine> Peer<M> {
             },
             final_view: None,
             final_installs: None,
+            final_transfers: None,
             final_save: None,
             final_batch: None,
             requests: Vec::new(),
@@ -574,6 +577,14 @@ impl<M: StateMachine> Peer<M> {
         match &self.handle {
             Some(handle) => handle.installations(),
             None => self.final_installs.ok_or(PeerError::Stopped),
+        }
+    }
+
+    /// Copy the sender counters on this open, including after a failed step.
+    pub fn snapshot_transfers(&self) -> Result<SnapshotTransfers, PeerError> {
+        match &self.handle {
+            Some(handle) => handle.snapshot_transfers(),
+            None => self.final_transfers.ok_or(PeerError::Stopped),
         }
     }
 

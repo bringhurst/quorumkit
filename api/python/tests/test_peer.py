@@ -743,6 +743,24 @@ class TestPeer:
                 # B lacks the previous entry. A now offers its snapshot.
                 self.deliver(a, {"b": b})
                 (offer,) = a.take_requests()
+                sent = a.snapshot_transfers
+                assert (
+                    sent.latest == cut and sent.encoded == sent.outstanding == 1
+                )
+                assert (
+                    sent.request_bytes
+                    == sent.peak_request_bytes
+                    == len(offer.data)
+                )
+                assert (
+                    sent.replies
+                    == sent.no_reply
+                    == sent.paced
+                    == sent.retries
+                    == 0
+                )
+                assert not sent.saturated and a.snapshot_transfers == sent
+
                 # A has a second fee to save. Leave the suffix available
                 # while B still needs to install the earlier image.
                 request = raft.SnapshotRequest(
@@ -827,6 +845,13 @@ class TestPeer:
             assert b.installations == seen and back.installations == loaded
             assert back.diagnostics.stopped and not active.stopped
             assert b.diagnostics == failed
+            retry = a.snapshot_transfers
+            assert retry.encoded == 2 and retry.retries == 1
+            assert retry.retry_bytes == sent.request_bytes
+            assert (
+                retry.replies == retry.no_reply == 1 and not retry.outstanding
+            )
+        assert a.snapshot_transfers == retry and sent.outstanding == 1
 
     def test_grow_to_four_and_shrink_to_one(self) -> None:
         with (

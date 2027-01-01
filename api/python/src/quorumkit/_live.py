@@ -27,9 +27,11 @@ from quorumkit._raft_progress import (
     SaveReports,
     SnapshotSave,
     SnapshotSaves,
+    SnapshotTransfers,
 )
 from quorumkit._raft_progress import diagnostics as _diagnostics
 from quorumkit._raft_progress import installations as _installations
+from quorumkit._raft_progress import transfers as _transfers
 from quorumkit._session import Session
 from quorumkit._snapshot_policy import (
     SnapshotCheck,
@@ -307,6 +309,7 @@ class Peer(Session):
         lib = native.library()
         final = native.Diagnostics()
         installs = native.Installations()
+        transfers = native.SnapshotTransfers()
         saves = SaveReports(lib)
 
         def close(handle: ctypes.c_void_p) -> None:
@@ -319,6 +322,7 @@ class Peer(Session):
                 ):
                     final.stopped = True
                 lib.quorumkit_raft_peer_installations(handle, installs)
+                lib.quorumkit_raft_peer_snapshot_transfers(handle, transfers)
                 saves.finish(handle)
             finally:
                 lib.quorumkit_raft_peer_close(handle)
@@ -327,6 +331,7 @@ class Peer(Session):
         self._lib = lib
         self._final = final
         self._installs = installs
+        self._transfers = transfers
         self._saves = saves
         self._group = _name(group)
         self._last_update: LogPosition | None = None
@@ -535,6 +540,21 @@ class Peer(Session):
             if self._lib.quorumkit_raft_peer_diagnostics(self._handle, view):
                 raise RuntimeError("Cannot read Raft diagnostics")
             return _diagnostics(view)
+
+    @property
+    def snapshot_transfers(self) -> SnapshotTransfers:
+        """Copy sender counters without completing any calls."""
+        self._check_owner()
+        if self._final.stopped:
+            return _transfers(self._transfers)
+
+        with self._call():
+            view = native.SnapshotTransfers()
+            if self._lib.quorumkit_raft_peer_snapshot_transfers(
+                self._handle, view
+            ):
+                raise RuntimeError("Cannot read Raft snapshot transfers")
+            return _transfers(view)
 
     @property
     def installations(self) -> Installations:

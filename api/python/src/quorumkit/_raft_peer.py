@@ -247,6 +247,22 @@ class SnapshotSaves(ctypes.Structure):
     ]
 
 
+class SnapshotTransfers(ctypes.Structure):
+    _fields_ = [
+        ("encoded", _word),
+        ("request_bytes", _word),
+        ("peak_request_bytes", _word),
+        ("retries", _word),
+        ("retry_bytes", _word),
+        ("outstanding", _word),
+        ("replies", _word),
+        ("no_reply", _word),
+        ("paced", _word),
+        ("saturated", ctypes.c_bool),
+        ("latest", Position),
+    ]
+
+
 class Installations(ctypes.Structure):
     _fields_ = [
         ("offers", _word),
@@ -366,6 +382,10 @@ def library() -> ctypes.CDLL:
         ctypes.POINTER(SnapshotSaves),
     ]
     lib.quorumkit_raft_peer_inspect.argtypes = [_handle, ctypes.POINTER(View)]
+    lib.quorumkit_raft_peer_snapshot_transfers.argtypes = [
+        _handle,
+        ctypes.POINTER(SnapshotTransfers),
+    ]
     lib.quorumkit_raft_peer_installations.argtypes = [
         _handle,
         ctypes.POINTER(Installations),
