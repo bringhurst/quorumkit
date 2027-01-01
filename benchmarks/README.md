@@ -81,6 +81,56 @@ late deliveries. It starts after opening five fresh peers and stops
 when the queues drain. The disks count image writes in memory. Actual
 sync time and network latency depend on the host.
 
+### What does a lost acknowledgment cost?
+
+`AbdRecover` opens three copies of one register in memory. B starts a
+read. A saves a write and answers B's query. A loses power before either
+neighbor gets the write. B copies the new value to C. C saves it and
+loses the acknowledgment.
+B retries, finishes the read, restarts and reads through C again.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='^AbdRecover' --benchmark_min_time=0.12s \
+  --benchmark_repetitions=9
+```
+
+The argument counts bytes in A's write. Each round sends 17 packets and
+saves eight images, including the three initial images. Ten packets and
+four images carry the new value. At 64 KiB that adds up to 656,914 bytes
+on the wire and 263,064 bytes written to the stores. B retries with the
+same bytes. C's generation stays at 2. B uses request 1 before restart
+and request 2 afterwards. Both reads must return A's bytes at tag `(1, 0)`.
+
+On short writes we spent time reversing lists for each integer in the
+headers. [Build the list from the low byte up](../lean/QuorumKit/Foundation/BigEndian.lean)
+and each byte enters the list once. At 64 KiB, 799 of 875 samples in the
+original recovery round landed in the checksum loop. Passing both sums
+to the next iteration saves a reference count check on every byte.
+[checksum_eq](../lean/QuorumKit/ABD/History/Records.lean) compares that
+scan with the original loop for every input.
+
+Here are nine runs on an Apple M3 with macOS 27.3.1, Apple Clang 21,
+Lean 4.36.0 and a Release build. Each pair ran in fresh processes in
+random order. Times are median CPU µs per round with the range in
+parentheses. The packet, byte and save counts matched in every run.
+
+| Change | Value bytes | Before | After |
+| --- | ---: | ---: | ---: |
+| Build each field once | 64 | 86.4 (85.6 to 88.2) | 61.9 (61.6 to 64.5) |
+| Build each field once | 4,096 | 228 (227 to 229) | 203 (200 to 208) |
+| Pass the two sums directly | 4,096 | 203 (195 to 208) | 106 (104 to 107) |
+| Pass the two sums directly | 65,536 | 2,220 (2,215 to 2,412) | 860 (850 to 879) |
+| Append the value once | 65,536 | 873 (859 to 887) | 840 (825 to 857) |
+
+The last change writes the tag and length straight into the packet or
+image. That saves two copies of the value. At 64 KiB the new encoder
+won all nine pairs by 27 to 40 µs. We ran another 19 pairs with
+`--benchmark_min_time=0.45s`. CPU time varied from 817 to 1,163 µs
+before the change and 788 to 1,127 µs after it. The new encoder won
+every pair. The median saving was 38 µs. At 64 bytes both encoders
+took about 56 µs.
+
 ## Which peer has the winning vote?
 
 `PaxosSelect` asks every acceptor for a promise. The first peer reports

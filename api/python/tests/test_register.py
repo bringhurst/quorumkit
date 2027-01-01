@@ -343,7 +343,15 @@ class TestRegister:
                 b.retry()
             assert self.b.load() == saved
 
-    def test_exact_packet_and_image(self) -> None:
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(b"Steve\0", id="trailing-zero"),
+            pytest.param(b"", id="empty"),
+            pytest.param(b"\xff" * 65536, id="full"),
+        ],
+    )
+    def test_exact_packet_and_image(self, value: bytes) -> None:
         def field(data: bytes) -> bytes:
             return struct.pack(">I", len(data)) + data
 
@@ -358,12 +366,12 @@ class TestRegister:
             + field(b"Gale")
             + word(0)
         )
-        cell = word(1) + word(0) + field(b"Steve\0")
+        cell = word(1) + word(0) + field(value)
         packet = field(b"Abd1") + header + b"\x03" + word(0) + word(1) + cell
         disk = field(b"AbdDisk1") + header + word(2) + word(1) + word(1) + cell
 
         with self.boards.create(0, self.a) as peer:
-            update = peer.begin_write(b"Steve\0")
+            update = peer.begin_write(value)
             assert to(update, 1) == packet
             assert self.a.load() == abd.Image(
                 2, disk + word(zlib.adler32(disk))

@@ -12,6 +12,25 @@ def bytes : Nat → Nat → List UInt8
   | 0, _ => []
   | n + 1, x => bytes n (x / 256) ++ [UInt8.ofNat x]
 
+/-- Start with the low byte. Each division exposes the byte that
+belongs just in front of it. Build the list once, from right to left. -/
+private def prepend : Nat → Nat → List UInt8 → List UInt8
+  | 0, _, rest => rest
+  | n + 1, x, rest => prepend n (x / 256) (UInt8.ofNat x :: rest)
+
+private def encode (n x : Nat) := prepend n x []
+
+/-- The compiler can use the loop at every width. Induct with an
+arbitrary suffix since each step adds the next low byte to it. -/
+@[csimp] private theorem bytes_eq_encode : bytes = encode := by
+  have suffix (n x : Nat) (rest : List UInt8) : prepend n x rest = bytes n x ++ rest := by
+    induction n generalizing x rest with
+    | zero => rfl
+    | succ n ih => simp [prepend, ih, bytes, List.append_assoc]
+
+  funext n x
+  simp [encode, suffix]
+
 def decode (field : List UInt8) : Nat :=
   field.foldl (fun value byte => 256 * value + byte.toNat) 0
 

@@ -37,6 +37,10 @@ so compare times across rows using the numbers.
   the only paintbrush. **AbdTimeout** loses all three attempts. Time the
   whole round. The [counts](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-does-the-line-at-the-sign-cost)
   show one caller's messages, bytes, saves, completion tick and timeouts.
+- **AbdRecover** loses an acknowledgment during a read. B retries the
+  write-back, reopens its store and reads again. [Count the packets
+  and disk writes](https://github.com/bringhurst/quorumkit/tree/master/benchmarks#what-does-a-lost-acknowledgment-cost)
+  for the whole round with values up to 64 KiB.
 - **PaxosSelect** finds the peer with the highest vote in a single slot.
   The C call takes one [prepare reply](./protocols/quorums.md#one-drawing)
   per peer. The host keeps the commands.

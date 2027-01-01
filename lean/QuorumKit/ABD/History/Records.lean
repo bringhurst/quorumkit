@@ -12,12 +12,58 @@ namespace QuorumKit.ABD.History
 
 open Record Foundation.BigEndian
 
+private def addByte (byte : UInt8) (sums : UInt32 × UInt32) : Id (ForInStep (UInt32 × UInt32)) :=
+  let a := (sums.1 + byte.toUInt32) % 65521
+  .yield (a, (sums.2 + a) % 65521)
+
+private def pack (sums : UInt32 × UInt32) := (sums.2 <<< 16) ||| sums.1
+
+/-- The scan counts up from zero. Lean's byte iterator counts the
+remaining bytes down to zero. At each cut both see the same byte and
+pass the same two sums to the next iteration. -/
+private theorem sameSums (data : ByteArray) (n : Nat) (h : n ≤ data.size) (a b : UInt32) :
+    checksum.loop data (data.size - n) a b = pack (ByteArray.forIn.loop (m := Id) data addByte n h (a, b)) := by
+  induction n generalizing a b with
+  | zero =>
+    simp [checksum.loop, ByteArray.forIn.loop, pack]
+    rfl
+  | succ n ih =>
+    -- There are n + 1 bytes left. Read this one and advance the index
+    -- to the start of the suffix of length n.
+    have more : data.size - (n + 1) < data.size := by omega
+    rw [checksum.loop, dite_eq_left more, ByteArray.forIn.loop]
+    rw [show data.size - (n + 1) + 1 = data.size - n by omega, ih (by omega)]
+    simp only [addByte, bind, show data.size - 1 - n = data.size - (n + 1) by omega]
+
+/-- The disk field still contains the two sums from RFC 1950, §2.2.
+This includes the initial pair for an empty input. -/
+theorem checksum_eq (data : ByteArray) : checksum data = (Id.run do
+    let mut a : UInt32 := 1
+    let mut b : UInt32 := 0
+    for byte in data do
+      a := (a + byte.toUInt32) % 65521
+      b := (b + a) % 65521
+    return word ((b <<< 16) ||| a).toNat) := by
+  have same := sameSums data data.size (Nat.le_refl _) 1 0
+  rw [Nat.sub_self] at same
+  unfold checksum
+  rw [same]
+  rfl
+
 private theorem width (x : Nat) : (word x).size = 8 := by
   simp [word, bytes_length]
 
 private theorem number (before after : ByteArray) {x : Nat} (fits : x < 2^64) :
     read (before ++ word x ++ after) before.size 8 = some x :=
   read_field before after (n := 8) fits
+
+private def cell (c : Cell ByteArray) : ByteArray := tag c.tag ++ field c.value
+
+/-- Appending the payload directly preserves the tag and the four-byte
+length at any position in a packet or disk image. -/
+theorem appended_cell (out : ByteArray) (c : Cell ByteArray) :
+    appendCell out c = out ++ (tag c.tag ++ field c.value) := by
+  simp [appendCell, field, ByteArray.append_assoc]
 
 private theorem contents (before after : ByteArray) (c : Cell ByteArray) :
     (before ++ cell c ++ after).extract (before.size + 20) (before.size + 20 + c.value.size) = c.value := by
@@ -88,12 +134,15 @@ theorem recover_image {config : Register} {peer : Nat} {disk : Disk ByteArray}
   have stop : (pos ++ cell disk.cell ++ check).size - 8 = pos.size + 20 + disk.cell.value.size := by
     rw [ByteArray.size_append, ByteArray.size_append, checkSize, cellSize]
     omega
+
+  -- Regroup the bytes into the fields used by the decoder lemmas above.
+  simp only [image, appended_cell]
   change recover config peer disk.generation (pos ++ cell disk.cell ++ check) = _
   unfold recover
   rw [stop]
   simp only [pos, start, ByteArray.size_append, width, ByteArray.append_assoc, Nat.reduceAdd] at seq reserve saved ⊢
   rw [seq, reserve, saved]
-  simp [Replica.reopen, valid, image, check, pos, start, ByteArray.append_assoc, guard]
+  simp [Replica.reopen, valid, image, appended_cell, cell, check, pos, start, ByteArray.append_assoc, guard]
 
 /-- Reject trailing bytes, a foreign owner or any other mismatch with
 the complete record for this peer. -/
