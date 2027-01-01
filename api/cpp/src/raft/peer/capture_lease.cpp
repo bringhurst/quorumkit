@@ -145,7 +145,7 @@ CaptureAdmission Endpoint::ReserveCapture(const CapturePool& pool, TimeMs now, c
 
   // Remember a threshold crossed while a worker owns the only slot.
   // Admission still needs a fresh check of time and space on the retry.
-  if (!capture_.expired()) {
+  if (!capture_.expired() || detail::DriverAccess::QueuedSnapshot(driver())) {
     wanted_ = order.wanted;
     return Deferred{Reason::kRunning};
   }

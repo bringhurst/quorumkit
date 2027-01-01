@@ -125,6 +125,12 @@ std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
 }
 
 std::error_code Endpoint::WriteSnapshot(TimeMs now, std::string_view data) {
+  // An offer queued during encoding still needs the current image.
+  // TakeRequests copies the bytes. After that the reply can wait.
+  if (detail::DriverAccess::QueuedSnapshot(driver())) {
+    return std::make_error_code(std::errc::operation_in_progress);
+  }
+
   SaveAttempt attempt(saves_, now, data.size());
   if (store_->Format().empty()) {
     attempt.Result(SaveResult::kNoReader);

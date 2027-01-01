@@ -388,8 +388,19 @@ void WaitingBytes(const fs::path& root) {
   const auto check = [&] { return a.ReserveCapture(pool, now, request); };
   assert(std::get<raft::peer::Deferred>(check()).retry_ms == now + 50);
 
+  request.check = raft::SnapshotCheck::kManual;
+  auto earlier = std::get<raft::peer::CaptureLease>(check());
+  request.check = raft::SnapshotCheck::kRoutine;
   assert(!a.driver().Submit(now, term, "1", fee));
   assert(a.TakeUpdates().empty());
+
+  // A queued offer names the old base. Neither the earlier worker nor
+  // a new writer may replace the image before the packet owns its bytes.
+  assert(a.PublishCapture(now, std::move(earlier), "9") == std::errc::operation_in_progress);
+  assert(a.SaveSnapshot(now, "9") == std::errc::operation_in_progress);
+  assert(std::get<raft::peer::Deferred>(check()).reason == raft::peer::Deferred::Reason::kRunning);
+  assert(a.Saves().Take().count == 1 && View(a).snapshot.index == 2);
+
   // Drain the send queue before changing the base. Delay B's reply
   // so the new fee still needs the log when the writer takes its cut.
   const auto append = ToB(a, now);
