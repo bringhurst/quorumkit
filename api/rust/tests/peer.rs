@@ -229,6 +229,11 @@ fn snapshot_state_sizes() -> Result<(), PeerError> {
     back.tick(back.status()?.deadline)?;
     assert_eq!(back.state()?.total, 5);
     assert_eq!(back.progress().last_update, Some(last));
+    let replayed = back.diagnostics()?;
+    assert!(!replayed.stopped && !replayed.needs_drain);
+    assert_eq!(replayed.last_restore.unwrap().index, 4);
+    assert_eq!(replayed.log.unwrap().first_index, 5);
+    assert_eq!(replayed.last_update, Some(last));
     Ok(())
 }
 
@@ -413,6 +418,10 @@ fn snapshot_and_directory_ownership() -> Result<(), PeerError> {
     let mut reopened = registry.reopen("a", now)?;
     assert_eq!(reopened.state()?.restored, Some(edit));
     assert_eq!(reopened.progress().last_update, Some(edit));
+    let active = reopened.diagnostics()?;
+    assert_eq!(active.last_restore, Some(edit));
+    assert_eq!(active.log.unwrap().snapshot, Some(edit));
+    assert_eq!(active.image_step, quorumkit::raft::ImageStep::Idle);
     assert!(reopened.state()?.edits.is_empty());
 
     // Restoring the last edit covers the earlier empty command too.
@@ -451,7 +460,11 @@ fn failed_snapshot_publication_stops_the_voter() -> Result<(), PeerError> {
     assert!(matches!(a.snapshot(now), Err(PeerError::Stopped)));
     assert_eq!(a.progress().group, "registry");
     assert_eq!(a.progress().last_update, Some(edit));
+    let failed = a.diagnostics()?;
+    assert!(failed.stopped && failed.log.unwrap().snapshot.is_none());
+    assert_eq!(failed.last_update, Some(edit));
     assert!(matches!(a.tick(now), Err(PeerError::Stopped)));
+    assert_eq!(a.diagnostics()?, failed);
     assert!(matches!(a.take_requests(), Err(PeerError::Stopped)));
     Ok(())
 }
@@ -494,6 +507,10 @@ fn an_error_or_panic_closes_only_the_failed_voter() -> Result<(), PeerError> {
         assert!(matches!(a.status(), Err(PeerError::Stopped)));
         assert_eq!(a.progress().group, "registry");
         assert_eq!(a.progress().last_update, Some(first));
+        let failed = a.diagnostics()?;
+        assert!(failed.stopped && failed.needs_drain);
+        assert_eq!(failed.log.unwrap().applied, first.index + 1);
+        assert_eq!(failed.last_update, Some(first));
 
         let mut recovered = registry.reopen("a", now)?;
         recovered.tick(recovered.status()?.deadline)?;

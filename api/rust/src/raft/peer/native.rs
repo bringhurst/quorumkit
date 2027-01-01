@@ -3,6 +3,7 @@
 //! `quorumkit/raft/peer.h` for the layout and ownership of each field.
 
 mod backup;
+mod diagnostics;
 mod membership;
 mod seed;
 mod write;
