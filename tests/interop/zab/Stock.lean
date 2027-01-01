@@ -17,6 +17,23 @@ private def write (path : FilePath) (packet : Packet) : IO Unit := do
   let some bytes := packet.encode | throw (IO.userError s!"Cannot encode {path}")
   IO.FS.writeBinFile path bytes
 
+-- Read the saved edits again. A second COMMIT can arrive before the
+-- first. The printer must still start with the first saved record.
+private def deliver (dir : FilePath) : IO Unit := do
+  let saved ← [1, 2, 3, 4].mapM fun n => IO.FS.readBinFile (dir / s!"saved{n}")
+  let mut printer : Follower first ByteArray := { saved }
+  let some (.commit second) := Packet.decode (← IO.FS.readBinFile (dir / "decision2"))
+    | throw (IO.userError "Missing second COMMIT")
+  if (printer.deliver 1 second).isSome then throw (IO.userError "Delivered transaction 2 before 1")
+
+  for n in [1:5] do
+    let some (.commit id) := Packet.decode (← IO.FS.readBinFile (dir / s!"decision{n}"))
+      | throw (IO.userError s!"Missing COMMIT {n}")
+    let some (next, edit) := printer.deliver 1 id
+      | throw (IO.userError "Could not deliver the edit")
+    IO.FS.writeBinFile (dir / s!"delivered{n}") edit
+    printer := next
+
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "Expected the packet directory")
   let dir := FilePath.mk path
@@ -33,15 +50,17 @@ def main (args : List String) : IO Unit := do
 
     let some (saved, ack) := replica.accept 1 1 tx
       | throw (IO.userError "Could not save the edit")
+    -- These files record the simulated save before the primary's ACK.
+    -- Java checks each one against the actual ZooKeeper transaction log.
+    let some edit := saved.saved[n - 1]? | throw (IO.userError "Missing saved transaction")
+    IO.FS.writeBinFile (dir / s!"saved{n}") edit
     write (dir / s!"vote{n}") (.ack ack.id)
 
     let some (committed, id) := issued.commit [ack]
       | throw (IO.userError "Missing commit after the save")
     write (dir / s!"decision{n}") (.commit id)
 
-    let some (next, edit) := saved.deliver 1 id
-      | throw (IO.userError "Could not deliver the edit")
-    IO.FS.writeBinFile (dir / s!"delivered{n}") edit
-
     leader := committed
-    replica := next
+    replica := saved
+
+  deliver dir

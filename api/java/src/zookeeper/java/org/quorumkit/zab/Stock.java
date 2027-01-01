@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.LongSummaryStatistics;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -140,8 +141,20 @@ final class Stock {
 
   private static void check(Path dir) throws IOException, KeeperException {
     var logs = dir.resolve("server").resolve(FileTxnSnapLog.version + FileTxnSnapLog.VERSION);
+    // Published log lengths can include preallocation and the later
+    // session close. Count the replayed transaction bytes separately.
+    var files = new LongSummaryStatistics();
+    try (var entries = Files.newDirectoryStream(logs, "log.*")) {
+      for (var file : entries) {
+        var name = file.getFileName();
+        if (name != null && Util.isLogFileName(name.toString())) {
+          files.accept(Files.size(file));
+        }
+      }
+    }
     var tree = new DataTree();
-
+    var transactions = new LongSummaryStatistics();
+    long start = System.nanoTime();
     try (var log = new FileTxnLog(logs.toFile());
         var disk = log.read(0)) {
       for (int n = 1; n <= TYPES.size(); n++) {
@@ -155,6 +168,7 @@ final class Stock {
         if (header == null
             || header.getZxid() != id
             || header.getType() != TYPES.get(n - 1)
+            || !Arrays.equals(delivered, Files.readAllBytes(dir.resolve("saved" + n)))
             || !Arrays.equals(
                 delivered, Util.marshallTxnEntry(header, disk.getTxn(), disk.getDigest()))) {
           throw new AssertionError("Delivery differs from ZooKeeper's log at " + n);
@@ -164,10 +178,28 @@ final class Stock {
         Exchange.read(dir.resolve("decision" + n), Exchange.notice(Exchange.COMMIT, id));
 
         replay(tree, n, delivered);
+        transactions.accept(delivered.length);
       }
     } finally {
       tree.shutdownWatcher();
     }
+
+    long elapsed = System.nanoTime() - start;
+    if (transactions.getCount() != TYPES.size() || files.getSum() < transactions.getSum()) {
+      throw new AssertionError("Missing ZooKeeper log bytes");
+    }
+    Files.writeString(
+        dir.resolve("replay"),
+        "log_bytes="
+            + files.getSum()
+            + " transactions="
+            + transactions.getCount()
+            + " transaction_bytes="
+            + transactions.getSum()
+            + " replay_ns="
+            + elapsed
+            + "\n",
+        UTF_8);
   }
 
   public static void main(String[] args) throws IOException, InterruptedException, KeeperException {

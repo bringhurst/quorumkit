@@ -16,4 +16,6 @@ lake build QuorumKit.Zab.Packet
 lake env lean -DwarningAsError=true --run tests/interop/zab/Stock.lean "${work}"
 "${stock[@]}" check "${work}"
 
+IFS= read -r replay < "${work}/replay"
+printf '%s\n' "${replay}"
 printf 'Matched four ZooKeeper transactions and three page versions\n'
