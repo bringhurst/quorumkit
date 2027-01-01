@@ -70,6 +70,32 @@ bool quorumkit_raft_plan_snapshot(const quorumkit_raft_snapshot_policy* policy,
                                   const quorumkit_raft_snapshot_sample* sample, uint8_t request,
                                   quorumkit_raft_snapshot_plan* out);
 
+// How long can a leader leave its current suffix available to a peer
+// installing the base or replaying entries after it? Both limits must
+// be positive. Reaching either one ends the delay.
+typedef struct {
+  uint64_t max_delay_ms;
+  uint64_t max_log_bytes;  // Applied and waiting bytes above this base.
+} quorumkit_raft_snapshot_grace;
+
+typedef struct {
+  uint8_t trigger;    // Due plan action, MANUAL through BYTES.
+  bool active;        // A follower still needs the suffix after this image.
+  uint64_t first_ms;  // First deferral on this open and base, or now_ms on the first check.
+  uint64_t now_ms;
+  bool has_bytes;  // Both encoded lengths are known.
+  uint64_t applied_bytes;
+  uint64_t waiting_bytes;
+  uint64_t oldest_ms;   // Oldest change on this open when max_age_ms is positive.
+  uint64_t max_age_ms;  // Zero for no age alarm, including a quiet log.
+} quorumkit_raft_snapshot_lag;
+
+// Check one due plan. A positive output is the next check on the voter
+// clock. Zero releases the hold. The host must still check writer credit.
+// False leaves the output unchanged. This call never starts a timer.
+bool quorumkit_raft_snapshot_grace_until(const quorumkit_raft_snapshot_grace* limits,
+                                         const quorumkit_raft_snapshot_lag* lag, uint64_t* until_ms);
+
 // One open voter after application drains. Each index includes its
 // entry. Pass zero for a missing cut or an idle writer. Keep wanted
 // even while a job is running. Only a completed cut can clear it.

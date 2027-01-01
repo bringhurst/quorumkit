@@ -45,6 +45,7 @@ import QuorumKit.Raft.History.Snapshot.Capture
 import QuorumKit.Raft.History.Snapshot.CaptureNative
 import QuorumKit.Raft.History.Snapshot.ChangingSnapshots
 import QuorumKit.Raft.History.Snapshot.Demand
+import QuorumKit.Raft.History.Snapshot.Grace
 import QuorumKit.Raft.History.Snapshot.SnapshotPrefix
 import QuorumKit.Raft.History.Snapshot.SnapshotRecovery
 import QuorumKit.Raft.History.Snapshot.SnapshotVoters
