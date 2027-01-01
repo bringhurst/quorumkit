@@ -169,6 +169,54 @@ static void TwoBooks(void) {
   quorumkit_raft_peer_close(fees);
 }
 
+// A opened two seconds before B. Both jobs debit the same volume at
+// tick 5000. After A cancels it takes a full second to refill the burst.
+static void OpeningClocks(void) {
+  const uint64_t stage = 66 * 4096;  // One state byte and the largest joint roster.
+  quorumkit_raft_capture_limits paced = limits;
+  paced.bytes_per_second = stage;
+  paced.burst_bytes = stage;
+  Pool* pool;
+  assert(quorumkit_raft_capture_pool_open(&paced, &pool) == QUORUMKIT_RAFT_PEER_OK);
+  Peer* a = Open("early", true);
+  Peer* b = Open("late", true);
+  assert(quorumkit_raft_peer_tick(a, 5000) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_tick(b, 3000) == QUORUMKIT_RAFT_PEER_OK);
+  Charge(a, 5000, 7);
+  Charge(b, 3000, 7);
+  Drain(a);
+  Drain(b);
+
+  Request request = {.policy = {.min_gap = 1},
+                     .check = QUORUMKIT_RAFT_SNAPSHOT_MANUAL,
+                     .max_state_bytes = 1,
+                     .host_bytes = 64,
+                     .block_bytes = 4096,
+                     .deadline_ms = 5100,
+                     .has_free_bytes = true,
+                     .free_bytes = 1 << 20,
+                     .has_pool_ms = true,
+                     .pool_ms = 5000};
+  const Admission first_job = Ask(a, pool, 5000, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
+  quorumkit_raft_capture_ticket_close(first_job.ticket);
+
+  // Use B's own deadline, even though the pool tick already exceeds it.
+  request.deadline_ms = 4001;
+  assert(Ask(b, pool, 3000, request, QUORUMKIT_RAFT_CAPTURE_PACED).retry_ms == 6000);
+  request.pool_ms = 5999;
+  assert(Ask(b, pool, 3999, request, QUORUMKIT_RAFT_CAPTURE_PACED).retry_ms == 6000);
+  request.pool_ms = 6000;
+  const Admission retry = Ask(b, pool, 4000, request, QUORUMKIT_RAFT_CAPTURE_RESERVED);
+  Position cut;
+  assert(quorumkit_raft_peer_publish_capture(b, 4000, retry.ticket, first, &cut) == QUORUMKIT_RAFT_PEER_OK);
+  Drain(b);
+  assert(cut.index == 2);
+  quorumkit_raft_capture_ticket_close(retry.ticket);
+  quorumkit_raft_peer_close(b);
+  quorumkit_raft_peer_close(a);
+  quorumkit_raft_capture_pool_close(pool);
+}
+
 static void FailedPublication(void) {
   Pool* pool;
   assert(quorumkit_raft_capture_pool_open(&limits, &pool) == QUORUMKIT_RAFT_PEER_OK);
@@ -226,6 +274,7 @@ int main(void) {
   char path[] = "/tmp/qk-capture.XXXXXX";
   assert(mkdtemp(path) && chdir(path) == 0);
   TwoBooks();
+  OpeningClocks();
   FailedPublication();
   assert(chdir("/") == 0 && nftw(path, Remove, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }

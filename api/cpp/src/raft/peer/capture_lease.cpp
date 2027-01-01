@@ -50,7 +50,7 @@ CaptureAdmission Endpoint::ReserveCapture(const CapturePool& pool, TimeMs now, c
   // its slot without reaching back into a possibly closed endpoint.
   if (!capture_.expired()) return Deferred{Reason::kRunning};
   if (!capture_owner_) capture_owner_ = NewInstance();
-  auto admission = pool.Try(capture_owner_, now, request.deadline, *cost, request.free_bytes);
+  auto admission = pool.Try(capture_owner_, now, request.deadline, *cost, request.free_bytes, request.pool_ms);
   if (const auto* wait = std::get_if<Deferred>(&admission)) return *wait;
 
   CaptureLease lease(plan, now, request, std::get<CapturePool::Permit>(std::move(admission)));

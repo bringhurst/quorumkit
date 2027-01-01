@@ -20,7 +20,8 @@ struct Release {
 }  // namespace
 
 CapturePool::Admission CapturePool::Try(uint64_t owner, uint64_t now, uint64_t deadline, CaptureCost cost,
-                                        std::optional<uint64_t> free_bytes) const noexcept {
+                                        std::optional<uint64_t> free_bytes,
+                                        std::optional<uint64_t> pool_ms) const noexcept {
   using Reason = Deferred::Reason;
   if (!ledger_) return Deferred{Reason::kInvalid};
   const auto& limits = ledger_->limits;
@@ -65,7 +66,9 @@ CapturePool::Admission CapturePool::Try(uint64_t owner, uint64_t now, uint64_t d
   // Debit only after the other checks. A canceled job might already
   // have written its whole stage, so releasing a slot gives no rate credit.
   if (ledger_->rate) {
-    if (auto wait = ledger_->rate->Spend(now, cost.staging_bytes)) return *wait;
+    // A restart can reset one voter's clock. Only the shared clock
+    // can refill a bucket that also pays for the neighboring voters.
+    if (auto wait = ledger_->rate->Spend(pool_ms.value_or(now), cost.staging_bytes)) return *wait;
   }
   empty->cost = cost;
   empty->owner.store(owner, std::memory_order_release);

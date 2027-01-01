@@ -139,7 +139,9 @@ class SnapshotPool final {
                                                  request.minimum,
                                                  request.deadline_ms,
                                                  request.free_bytes.has_value(),
-                                                 request.free_bytes.value_or(0)};
+                                                 request.free_bytes.value_or(0),
+                                                 false,
+                                                 0};
     quorumkit_raft_capture_admission out;
     const auto result = quorumkit_raft_peer_reserve_capture(peer, pool_.get(), now, &options, &out);
     if (result == QUORUMKIT_RAFT_PEER_BUSY) throw Peer::Busy();

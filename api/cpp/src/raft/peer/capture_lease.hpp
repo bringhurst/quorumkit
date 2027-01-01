@@ -23,6 +23,7 @@ struct CaptureRequest {
   uint64_t minimum;  // Inclusive. Zero requests the next eligible cut.
   TimeMs deadline;
   std::optional<uint64_t> free_bytes;
+  std::optional<TimeMs> pool_ms{};  // Same instant on the shared rate clock.
 };
 
 class Endpoint;

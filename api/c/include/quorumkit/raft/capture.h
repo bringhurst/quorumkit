@@ -39,6 +39,11 @@ typedef struct {
   uint64_t deadline_ms;  // Expiration wins a tie before publication.
   bool has_free_bytes;
   uint64_t free_bytes;  // Current volume allowance before outstanding reservations.
+
+  // For voters whose clocks start at open, sample the same instant on
+  // the shared pool clock for pacing. By default now_ms serves both.
+  bool has_pool_ms;
+  uint64_t pool_ms;
 } quorumkit_raft_capture_request;
 
 enum {
@@ -63,7 +68,7 @@ typedef struct {
   uint8_t outcome;                        // QUORUMKIT_RAFT_CAPTURE_*
   uint8_t trigger;                        // For RESERVED, the QUORUMKIT_RAFT_PLAN_* reason.
   uint64_t index;                         // Applied index for RESERVED, current base for UNCHANGED.
-  uint64_t retry_ms;                      // Planned age or rate check. Zero means no timer.
+  uint64_t retry_ms;                      // PACED uses the pool clock. Age uses the voter clock. Zero means no timer.
   quorumkit_raft_capture_ticket* ticket;  // Owned only on RESERVED.
 } quorumkit_raft_capture_admission;
 
