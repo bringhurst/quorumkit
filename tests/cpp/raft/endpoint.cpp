@@ -20,6 +20,7 @@ namespace {
 namespace fs = std::filesystem;
 namespace raft = quorumkit::raft;
 using raft::peer::Endpoint;
+using raft::peer::Installations;
 using raft::peer::Update;
 
 bool Same(raft::LogPosition left, raft::LogPosition right) {
@@ -151,18 +152,19 @@ void SnapshotVoters(const fs::path& path) {
 
   // Build the fields without the roster encoder so it cannot fix or
   // reject the bad lists before the receiver sees them.
-  const auto offer = [&](const std::vector<std::string>& current, const std::vector<std::string>& old) {
+  const auto offer = [&](const std::vector<std::string>& current, const std::vector<std::string>& old,
+                         uint64_t term = 3) {
     raft::peer::Writer out;
     out.Byte(static_cast<uint8_t>(quorumkit::braft::RpcMethod::kInstallSnapshot));
     out.Bytes(group);
     out.Bytes(remote);
     out.Bytes(local);
-    out.Long(3);
+    out.Long(term);
     const auto start = out.data.size();
     out.data.append("QKRI\1");
     out.Bytes(group);
     out.Bytes("sign/1");
-    out.Long(3);
+    out.Long(term);
     out.Long(2);
     for (const auto* rows : {&current, &old}) {
       out.Count(rows->size());
@@ -210,13 +212,18 @@ void SnapshotVoters(const fs::path& path) {
   auto damaged = packet;
   damaged[damaged.size() - 5] ^= 1;
   reject(damaged);
+  assert(!a.Installs().offers && !a.Installs().image_bytes);
+
   // A failed decoder can close at this point. A higher term survives
   // the restart. No image, application callback or success can escape.
   assert(a.Receive(1, remote, packet).empty());
   assert(a.Pending() && a.Pending()->State() == "7");
   const auto old = a.Pending()->ticket;
+  assert(a.Installs().offers == 1 && a.Installs().outcome == Installations::Outcome::kChecking);
+  assert(!a.Installs().validated && !a.Installs().published && !a.Installs().ready);
   assert(!fs::exists(path / "quorumkit" / "image") && a.TakeUpdates().empty());
   a.Restart(2);
+  assert(!a.Installs().offers && a.Installs().outcome == Installations::Outcome::kNone);
   assert(View(a).term == 3 && View(a).snapshot.index == 0);
   assert(a.Receive(3, remote, packet).empty());
   const auto current = a.Pending()->ticket;
@@ -225,15 +232,36 @@ void SnapshotVoters(const fs::path& path) {
     a.Prepared(3, old);
     assert(false);
   } catch (const raft::peer::InvalidPacket&) {
-    assert(a.Pending()->ticket == current);
+    assert(a.Pending()->ticket == current && !a.Installs().validated);
   }
 
   assert(a.Pending()->State() == "7");
   assert(!a.Prepared(3, current).empty());
+  const auto ready = a.Installs();
+  assert(ready.offers == 1 && ready.validated == 1 && ready.published == 1 && ready.ready == 1);
+  assert(ready.image_bytes == packet.size() - (1 + 3 * 260 + 8));
+  assert(ready.outcome == Installations::Outcome::kReady &&
+         ready.publication == Installations::Publication::kPublished);
+  assert(ready.edits.suffix == raft::InstallProgress::Suffix::kDiscard && ready.edits.cut.index == 2);
   assert(a.TakeUpdates().at(0).kind == Update::Kind::kSnapshot);
+
+  // Lose the reply. The covered offer and an old leader's offer each
+  // get one answer. Neither can queue another image or edit the log.
+  assert(!a.Receive(4, remote, packet).empty());
+  const auto retry = a.Installs();
+  assert(retry.offers == 2 && retry.covered == 1 && retry.outcome == Installations::Outcome::kCovered);
+  assert(retry.image_bytes == 2 * ready.image_bytes && retry.validated == 1 && retry.published == 1 &&
+         retry.ready == 1);
+  assert(!a.Receive(4, remote, offer(voters, voters, 2)).empty());
+  const auto old_leader = a.Installs();
+  assert(old_leader.offers == 3 && old_leader.refused == 1 && old_leader.outcome == Installations::Outcome::kRefused);
+  assert(old_leader.latest.term == 2 && old_leader.edits.cut.term == 3 && old_leader.ready == 1);
+  assert(!a.Pending() && a.TakeUpdates().empty());
+
   a.Restart(4);
   assert(a.Pending() && !a.Pending()->download && a.Pending()->State() == "7");
   assert(a.Prepared(4, a.Pending()->ticket).empty());
+  assert(!a.Installs().offers && !a.Installs().published && !a.Installs().ready);
   assert(View(a).voters.peers == voters && View(a).voters.old_peers == voters);
   assert(a.TakeUpdates().at(0).kind == Update::Kind::kSnapshot);
 }

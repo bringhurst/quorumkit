@@ -37,6 +37,7 @@ void Endpoint::Restart(TimeMs now) {
   calls_.clear();
   updates_.clear();
   saves_ = {};
+  installs_ = {};
 
   // Check the file before opening the log. Even ordinary log recovery
   // can repair a torn tail or remove an obsolete segment.
@@ -58,7 +59,9 @@ std::string Endpoint::Prepared(TimeMs now, uint64_t ticket) {
   auto candidate = std::move(*candidate_);
   candidate_.reset();
   if (candidate.download) {
-    return Install(driver(), now, *store_, candidate, updates_);
+    // Only the live candidate ticket can attest to a completed decoder.
+    installs_.Validated();
+    return Install(driver(), now, *store_, candidate, updates_, installs_);
   }
 
   // RESTORE activates the private state. No second decode can fail after repair.
@@ -187,7 +190,7 @@ std::string Endpoint::Receive(TimeMs now, std::string_view sender, std::string_v
   }
 
   const protocol::Route route{config_.group_id, std::string(sender), config_.local_peer};
-  return peer::Receive(driver(), now, route, Reader{packet}, *store_, candidate_);
+  return peer::Receive(driver(), now, route, Reader{packet}, *store_, candidate_, installs_);
 }
 
 std::error_code Endpoint::Complete(TimeMs now, std::string_view sender, uint64_t id, std::string_view reply) {
