@@ -49,7 +49,8 @@ final class NativeDriver implements AutoCloseable {
     RESTART(11),
     READ_MEMBERSHIP(12),
     CHECK_APPLIED(13),
-    PREPARED(14);
+    PREPARED(14),
+    PLAN_SNAPSHOT(15);
 
     final int code;
 
@@ -71,6 +72,23 @@ final class NativeDriver implements AutoCloseable {
 
   Response call(long now, Op op, Request request) {
     return new Response(handle.call(op.code, now, request.toByteArray()));
+  }
+
+  SnapshotPlan planSnapshot(long now, SnapshotPolicy policy, SnapshotPolicy.Check check) {
+    var request =
+        new Request()
+            .number(policy.maxLogEntries().orElse(0))
+            .number(policy.maxLogBytes().orElse(0))
+            .number(policy.maxAge().map(Duration::toMillis).orElse(0L))
+            .number(policy.minGap());
+    request.write(
+        switch (check) {
+          case ROUTINE -> 0;
+          case MANUAL -> 1;
+          case PRESSURE -> 2;
+        });
+    var input = new Cursor(handle.call(Op.PLAN_SNAPSHOT.code, now, request.toByteArray()));
+    return input.snapshotPlan();
   }
 
   // A new engine starts its own record even when the simulator reuses a disk.
@@ -264,6 +282,48 @@ final class NativeDriver implements AutoCloseable {
           flag(),
           peers(),
           peers());
+    }
+
+    private SnapshotPlan snapshotPlan() {
+      int code = tag();
+      var actions = SnapshotPlan.Action.values();
+      if (code < 1 || code > actions.length) {
+        throw new IllegalStateException("Unknown snapshot plan");
+      }
+      long alarm = number();
+      long baseTerm = number();
+      long base = number();
+      long applied = number();
+      long tipTerm = number();
+      long tip = number();
+      if (base < 0 || applied < base || tip < applied) {
+        throw new IllegalStateException("Inconsistent Raft log positions");
+      }
+
+      boolean measured = flag();
+      long ready = number();
+      long waiting = number();
+      long change = number();
+      boolean timed = flag();
+      long oldest = number();
+      end();
+      var sample =
+          new SnapshotPlan.LogUsage(
+              Response.position(baseTerm, base),
+              applied,
+              Response.position(tipTerm, tip),
+              new SnapshotPlan.Size(
+                  applied - base, measured ? OptionalLong.of(ready) : OptionalLong.empty()),
+              new SnapshotPlan.Size(
+                  tip - applied, measured ? OptionalLong.of(waiting) : OptionalLong.empty()),
+              change == 0 ? OptionalLong.empty() : OptionalLong.of(change),
+              timed ? OptionalLong.of(oldest) : OptionalLong.empty());
+
+      // A future unsigned tick can exceed Java's signed millisecond clock.
+      return new SnapshotPlan(
+          alarm < 0 ? SnapshotPlan.Action.CLOCK_LIMIT : actions[code - 1],
+          sample,
+          alarm > 0 ? OptionalLong.of(alarm) : OptionalLong.empty());
     }
 
     private <T> T choice(T[] values) {

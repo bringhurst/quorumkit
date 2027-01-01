@@ -859,6 +859,47 @@ quorumkit_raft_snapshot_save Copy(const raft::peer::SnapshotSave& save) {
 
 }  // namespace
 
+Result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now,
+                                         const quorumkit_raft_snapshot_policy* policy, uint8_t request,
+                                         quorumkit_raft_snapshot_advice* out) {
+  if (!policy || !out) return QUORUMKIT_RAFT_PEER_INVALID;
+  // A driver can be ahead of an unfinished callback. Only a complete
+  // drain can identify the application state that the owner can freeze.
+  if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
+  if (now < peer->now || peer->endpoint.Format().empty()) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  const auto limit = [](quorumkit_raft_snapshot_threshold value) {
+    return value.enabled ? std::optional{value.value} : std::nullopt;
+  };
+  const raft::SnapshotPolicy limits{limit(policy->max_log_entries), limit(policy->max_log_bytes),
+                                    limit(policy->max_age_ms), policy->min_gap};
+  raft::SnapshotPlan plan;
+  try {
+    const auto error =
+        peer->endpoint.driver().PlanSnapshot(now, limits, static_cast<raft::SnapshotCheck>(request), plan);
+    if (error == std::errc::invalid_argument) return QUORUMKIT_RAFT_PEER_INVALID;
+    if (error == std::errc::operation_in_progress) return QUORUMKIT_RAFT_PEER_BUSY;
+    raft::peer::CheckDriver(error);
+  } catch (...) {
+    peer->stopped = true;
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+
+  const auto& log = plan.usage;
+  const auto changed = log.changes.value_or(raft::LogUsage::Changes{});
+  *out = {{static_cast<uint8_t>(plan.action), plan.deadline_ms.value_or(0)},
+          {log.snapshot.term, log.snapshot.index},
+          {log.tip.term, log.tip.index},
+          log.applied,
+          log.since_snapshot.bytes.value_or(0),
+          log.waiting.bytes.value_or(0),
+          changed.latest_index,
+          changed.oldest_ms.value_or(0),
+          log.since_snapshot.bytes.has_value(),
+          changed.oldest_ms.has_value()};
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
 Result quorumkit_raft_peer_latest_save(const quorumkit_raft_peer* peer, quorumkit_raft_snapshot_save* out) {
   if (!out || Check(peer) == QUORUMKIT_RAFT_PEER_INVALID) return QUORUMKIT_RAFT_PEER_INVALID;
   const auto& latest = peer->endpoint.Saves().Latest();

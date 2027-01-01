@@ -8,6 +8,8 @@
 
 namespace quorumkit::raft {
 
+using TimeMs = uint64_t;
+
 struct LogPosition {
   uint64_t term;
   uint64_t index;

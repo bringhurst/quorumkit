@@ -2,6 +2,7 @@
 #define QUORUMKIT_RAFT_PEER_H
 
 #include "quorumkit/raft.h"
+#include "quorumkit/raft/policy.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -406,6 +407,30 @@ quorumkit_raft_peer_result quorumkit_raft_peer_take_reply(quorumkit_raft_peer* p
 // failure or timeout. A late reply to a finished call has no effect.
 quorumkit_raft_peer_result quorumkit_raft_peer_complete(quorumkit_raft_peer* peer, uint64_t now_ms, const char* sender,
                                                         quorumkit_raft_ticket ticket, quorumkit_raft_bytes reply);
+
+// One local decision and the exact prefix it measured. Count entries
+// from snapshot.index + 1 through applied, then through tip.index.
+// A zero latest_change means no command or voter entry above the cut.
+typedef struct {
+  quorumkit_raft_snapshot_plan decision;
+  quorumkit_raft_log_position snapshot;
+  quorumkit_raft_log_position tip;
+  uint64_t applied;
+  uint64_t applied_bytes;
+  uint64_t waiting_bytes;
+  uint64_t latest_change;
+  uint64_t oldest_ms;
+  bool has_bytes;
+  bool has_oldest;
+} quorumkit_raft_snapshot_advice;
+
+// Check between events on a peer with a snapshot reader. Pass the
+// requested clock reading and one QUORUMKIT_RAFT_SNAPSHOT_* request.
+// A query never advances the clock or writes an image. After any other
+// event sample again before starting a save. Only OK sets out.
+quorumkit_raft_peer_result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now_ms,
+                                                             const quorumkit_raft_snapshot_policy* policy,
+                                                             uint8_t request, quorumkit_raft_snapshot_advice* out);
 
 // One outcome for each local snapshot request that reached the owner.
 // Caller errors such as a stale clock or an unfinished drain do not count.

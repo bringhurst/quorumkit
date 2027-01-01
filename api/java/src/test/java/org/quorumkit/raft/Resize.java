@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.machine.Codec;
@@ -110,8 +111,26 @@ final class Resize {
         });
   }
 
+  private static void checkUsage(Replica<?, ?, ?> owner, long cut, long gus, long bytes)
+      throws InterruptedException {
+    var policy =
+        new SnapshotPolicy(OptionalLong.empty(), OptionalLong.of(bytes), Optional.empty(), 1);
+    var plan = owner.planSnapshot(policy, SnapshotPolicy.Check.ROUTINE);
+    var usage = plan.usage();
+    // A new election can append a no-op after Gus. Count its header too.
+    if (plan.action() != SnapshotPlan.Action.BYTES
+        || !plan.due()
+        || usage.applied() < gus
+        || usage.latestChange().orElseThrow() != gus
+        || usage.sinceSnapshot().entries() != usage.applied() - cut
+        || usage.sinceSnapshot().bytes().orElseThrow() != bytes + 24 * (usage.applied() - gus)) {
+      throw new AssertionError(plan);
+    }
+  }
+
   private static void checkImage(
-      Replica<?, ?, ?> owner, long term, boolean transfer, boolean restored) {
+      Replica<?, ?, ?> owner, long term, boolean transfer, boolean restored)
+      throws InterruptedException {
     var view = owner.diagnostics();
     long cut = transfer ? 2 : 20;
     long gus = transfer ? 6 : 21;
@@ -133,6 +152,7 @@ final class Resize {
       throw new AssertionError(view);
     }
 
+    checkUsage(owner, cut, gus, transfer ? 121 : 27);
     var seen = owner.installations();
     if (seen.reopened() + seen.activated() != (restored ? 1 : 0)
         || seen.validated() != seen.published()

@@ -5,9 +5,10 @@
 mod native;
 
 pub use native::{
-    Backup, BackupError, BackupOptions, InstallPublication, InstallStep, Installations,
-    OfferOutcome, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
-    SnapshotSave, SnapshotSaves, SuffixDecision, restore_seed,
+    Backup, BackupError, BackupOptions, InstallPublication, InstallStep, Installations, LogSize,
+    LogUsage, OfferOutcome, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
+    SnapshotAction, SnapshotCheck, SnapshotPlan, SnapshotPolicy, SnapshotSave, SnapshotSaves,
+    SuffixDecision, restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
@@ -816,6 +817,19 @@ impl<M: StateMachine> Peer<M> {
         reply: &[u8],
     ) -> Result<(), PeerError> {
         self.run(now, |handle, ms| handle.complete(ms, sender, ticket, reply))
+    }
+
+    /// Check the applied prefix without advancing the clock or starting
+    /// a writer. Sample again if another event runs before capture.
+    pub fn plan_snapshot(
+        &mut self,
+        now: Instant,
+        policy: SnapshotPolicy,
+        request: SnapshotCheck,
+    ) -> Result<SnapshotPlan, PeerError> {
+        let ms = self.millis(now)?;
+        let start = self.start;
+        self.with_handle(|handle| handle.plan_snapshot(start, ms, policy, request))
     }
 
     /// Save up to 64 MiB through the last applied entry. An encoding error

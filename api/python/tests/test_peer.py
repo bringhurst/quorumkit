@@ -109,6 +109,52 @@ class TestPeer:
             self.advance(reopened)
             assert total == 5 and reopened.progress.last_update == last
 
+    def test_plan_above_the_snapshot(self) -> None:
+        images: list[raft.Entry] = []
+        policy = raft.SnapshotPolicy(max_log_bytes=28, max_age_ms=10, min_gap=2)
+        with self.peer(bootstrap=["a"], restore=images.append) as a:
+            self.advance(a)
+            term = a.status.term
+            cut = a.propose(term, b"41:7")
+            a.snapshot(b"7")
+            assert (
+                a.plan_snapshot(policy).action is raft.SnapshotAction.UNCHANGED
+            )
+            first = a.propose(term, b"42:2")
+            start = self.now
+            self.now += 9
+            early = a.plan_snapshot(policy)
+            assert early.usage.snapshot == cut and early.usage.tip == first
+            assert early.usage.oldest_ms == start
+            assert early.usage.since_snapshot == raft.LogSize(1, 28)
+            assert early.usage.waiting == raft.LogSize(0, 0)
+            assert not early.due and early.deadline_ms == start + 10
+            assert a.plan_snapshot(policy, raft.SnapshotCheck.PRESSURE).due
+
+            self.now += 1
+            due = a.plan_snapshot(policy)
+            assert due.due and due.action is raft.SnapshotAction.AGE
+            assert due.usage == early.usage and due.deadline_ms is None
+            current = a.diagnostics.log
+            assert current and current.snapshot == cut
+            for value in (0, -1, 1 << 64):
+                with pytest.raises((ValueError, OverflowError)):
+                    a.plan_snapshot(raft.SnapshotPolicy(max_age_ms=value))
+            assert a.plan_snapshot(policy) == due
+
+        with self.peer(restore=images.append) as back:
+            waiting = back.plan_snapshot(policy)
+            assert waiting.usage.waiting == raft.LogSize(1, 28)
+            assert waiting.usage.latest_change is None
+            self.advance(back)
+            recovered = back.plan_snapshot(policy)
+            assert recovered.action is raft.SnapshotAction.RECOVERED
+            assert recovered.usage.oldest_ms is None
+            assert recovered.usage.latest_change == first.index
+            assert recovered.usage.since_snapshot == raft.LogSize(2, 52)
+            assert back.latest_snapshot_save is None
+            assert images == [raft.Entry(cut, b"7")]
+
     def test_stalled_snapshot_reader(self) -> None:
         with self.peer(bootstrap=["a"], restore=lambda _: None) as a:
             for _ in range(19):
@@ -142,6 +188,7 @@ class TestPeer:
                     lambda: a.progress,
                     lambda: a.diagnostics,
                     lambda: a.installations,
+                    lambda: a.plan_snapshot(raft.SnapshotPolicy()),
                     lambda: a.latest_snapshot_save,
                     a.take_snapshot_saves,
                 ):

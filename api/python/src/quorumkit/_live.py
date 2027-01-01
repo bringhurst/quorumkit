@@ -31,6 +31,12 @@ from quorumkit._raft_progress import (
 from quorumkit._raft_progress import diagnostics as _diagnostics
 from quorumkit._raft_progress import installations as _installations
 from quorumkit._session import Session
+from quorumkit._snapshot_policy import (
+    SnapshotCheck,
+    SnapshotPlan,
+    SnapshotPolicy,
+    plan,
+)
 from quorumkit._voters import encode_name as _name
 
 if sys.version_info >= (3, 12):
@@ -901,6 +907,38 @@ class Peer(Session):
             return self._saves.take(self._handle)
         with self._call():
             return self._saves.take(self._handle)
+
+    def plan_snapshot(
+        self,
+        policy: SnapshotPolicy,
+        request: SnapshotCheck = SnapshotCheck.ROUTINE,
+    ) -> SnapshotPlan:
+        """Check one applied prefix without writing or advancing the clock.
+
+        A due plan names the state to freeze after reserving space.
+        Check again if another event runs first.
+        """
+        with self._call():
+            if self._prepare_restore is None:
+                raise ValueError("Open the voter with a snapshot reader")
+            if not isinstance(policy, SnapshotPolicy) or not isinstance(
+                request, SnapshotCheck
+            ):
+                raise TypeError("Pass a SnapshotPolicy and a SnapshotCheck")
+
+            limits = policy._native()
+            view = native.Advice()
+            status = self._lib.quorumkit_raft_peer_plan_snapshot(
+                self._handle, uint64(self._clock()), limits, request.value, view
+            )
+            if status == native.INVALID:
+                raise ValueError("Invalid Raft snapshot policy or clock")
+            if status == native.BUSY:
+                raise BusyError("Finish the previous Raft write")
+            if status != native.OK:
+                self._stop()
+                raise RuntimeError("Cannot check the Raft log")
+            return plan(view)
 
     def snapshot(self, state: bytes) -> None:
         """Save up to 64 MiB of state through the last applied entry."""

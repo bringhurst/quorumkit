@@ -157,6 +157,77 @@ fn connect_before_the_first_event() -> Result<(), PeerError> {
 }
 
 #[test]
+fn plan_a_cut_without_moving_the_clock() -> Result<(), PeerError> {
+    use quorumkit::raft::{LogSize, SnapshotAction, SnapshotCheck, SnapshotPolicy};
+
+    let registry = Registry::new();
+    let start = Instant::now();
+    let mut a = registry.create("a", &["a"], start)?;
+    let now = a.status()?.deadline;
+    a.tick(now)?;
+    let term = a.status()?.term;
+    let cut = a.propose(now, term, b"41:7")?;
+    a.snapshot(now)?;
+    let fee = a.propose(now, term, b"42:2")?;
+    let policy = SnapshotPolicy {
+        max_log_bytes: Some(28),
+        max_age: Some(Duration::from_millis(10)),
+        min_gap: 2,
+        ..SnapshotPolicy::default()
+    };
+
+    let due = now + Duration::from_millis(10);
+    let plan = a.plan_snapshot(now, policy, SnapshotCheck::Routine)?;
+    assert!(!plan.due());
+    assert_eq!(plan.deadline, Some(due));
+    assert_eq!(plan.usage.oldest, Some(now));
+    assert_eq!(
+        plan.usage.since_snapshot,
+        LogSize {
+            entries: 1,
+            bytes: Some(28)
+        }
+    );
+    let elapsed = a.plan_snapshot(due, policy, SnapshotCheck::Routine)?;
+    assert!(elapsed.due());
+    assert_eq!(elapsed.action, SnapshotAction::Age);
+    assert_eq!(elapsed.usage, plan.usage);
+    assert!(a.plan_snapshot(now, policy, SnapshotCheck::Pressure)?.due());
+    for age in [Duration::ZERO, Duration::from_nanos(1), Duration::MAX] {
+        let invalid = SnapshotPolicy {
+            max_age: Some(age),
+            ..policy
+        };
+        assert!(matches!(
+            a.plan_snapshot(now, invalid, SnapshotCheck::Routine),
+            Err(PeerError::Invalid)
+        ));
+    }
+    assert_eq!(a.latest_snapshot_save()?.unwrap().cut, Some(cut));
+    drop(a);
+
+    let mut back = registry.reopen("a", start)?;
+    let waiting = back.plan_snapshot(start, policy, SnapshotCheck::Routine)?;
+    assert_eq!(
+        waiting.usage.waiting,
+        LogSize {
+            entries: 1,
+            bytes: Some(28)
+        }
+    );
+    assert_eq!(waiting.usage.latest_change, None);
+    let election = back.status()?.deadline;
+    back.tick(election)?;
+    let recovered = back.plan_snapshot(election, policy, SnapshotCheck::Routine)?;
+    assert_eq!(recovered.action, SnapshotAction::Recovered);
+    assert_eq!(recovered.usage.latest_change, Some(fee.index));
+    assert_eq!(recovered.usage.oldest, None);
+    assert_eq!(recovered.usage.since_snapshot.bytes, Some(52));
+    assert!(back.latest_snapshot_save()?.is_none());
+    Ok(())
+}
+
+#[test]
 fn snapshot_state_sizes() -> Result<(), PeerError> {
     const LIMIT: usize = 64 * 1024 * 1024;
 
