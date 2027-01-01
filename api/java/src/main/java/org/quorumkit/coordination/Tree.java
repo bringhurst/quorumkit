@@ -1,6 +1,7 @@
 package org.quorumkit.coordination;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.google.errorprone.annotations.Var;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 @NullMarked
 public final class Tree {
   static final JsonMapper JSON = JsonMapper.shared();
+  static final Value ROOT = new Value("", new Version("/", 0, 0), 0);
 
   enum Action {
     OPEN,
@@ -91,10 +93,13 @@ public final class Tree {
     }
   }
 
+  @JsonPropertyOrder({"data", "version", "owner"})
   record Value(String data, Version version, long owner) {}
 
+  @JsonPropertyOrder({"sequence", "reply"})
   record Lease(long sequence, Reply reply) {}
 
+  @JsonPropertyOrder({"revision", "nodes", "sessions"})
   record Image(long revision, Map<String, Value> nodes, Map<Long, Lease> sessions) {
     Image(long revision, Map<String, Value> nodes, Map<Long, Lease> sessions) {
       this.revision = revision;
@@ -110,6 +115,7 @@ public final class Tree {
   /// @param path path read, last path edited or path that failed a check
   /// @param value stored value and version for a read of an existing node
   /// @param childPaths absolute paths of the node's immediate children, in lexical order
+  @JsonPropertyOrder({"result", "revision", "path", "value", "children"})
   public record Reply(
       Result result,
       long revision,
@@ -143,10 +149,9 @@ public final class Tree {
   ///
   /// @return a tree with an empty root and codecs for commands and snapshots
   public static StateMachine<Tree, Command, Reply> stateMachine() {
-    var root = new Value("", new Version("/", 0, 0), 0);
-    var initial = new Tree(new Image(0, Map.of("/", root), Map.of()));
+    var initial = new Tree(new Image(0, Map.of("/", ROOT), Map.of()));
     return StateMachine.returningCustomResult(initial, codec(Command.class), Tree::apply)
-        .snapshotsWith("tree/1", codec(Image.class).map(Tree::new, tree -> tree.image));
+        .snapshotsWith("tree/2", TreeImage.CODEC.map(Tree::new, tree -> tree.image));
   }
 
   private static <T> Codec<T> codec(Class<T> type) {
@@ -166,7 +171,7 @@ public final class Tree {
     return (parent.equals("/") ? "" : parent) + "/" + name;
   }
 
-  private static String parent(String path) {
+  static String parent(String path) {
     int slash = path.lastIndexOf('/');
     return slash == 0 ? "/" : path.substring(0, slash);
   }

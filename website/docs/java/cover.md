@@ -117,8 +117,50 @@ the last successful edit, or an empty result for a failed comparison.
 An expired session has lost that slot.
 
 [CoordinationTest](https://github.com/bringhurst/quorumkit/blob/master/api/java/src/test/java/org/quorumkit/coordination/CoordinationTest.java)
-loses a reply, takes a snapshot, kills the leader and recovers the path
-on its successor.
+loses a reply and recovers the path on a new leader. It also reopens one
+voter from disk. Move the snapshot from just before Alice's sequential
+create to just after it. Both runs recover the same path ending in `04`.
+The next create ends in `05`. A retry spends no new tree revision.
+
+## What survives a restart?
+
+A [tree image][image] uses the application format `tree/2`. It contains
+one UTF-8 JSON object up to 64 MiB. Keep the tree small enough to encode
+and check in the voter budget. The writer uses compact JSON with these
+fields in order:
+
+1. `revision` counts changes to the tree, including opens, renewals and
+   failed comparisons. It starts at zero. The election's opening entry
+   leaves it alone.
+2. `nodes` maps each absolute path to `data`, `version` and `owner`.
+   Paths sort by Java string order. `data` uses standard padded Base64.
+   An empty string holds zero bytes. The version contains `path`,
+   `created` and `changed`. The root `/` starts empty at revision zero.
+   An owner of zero means persistent. A temporary node names a live
+   session and cannot have children.
+3. `sessions` maps decimal session IDs in numeric order to `sequence`
+   and `reply`. An ID is the revision of the open. The sequence counts
+   mutations on that session. The saved reply contains `result`,
+   `revision`, `path`, `value` and `children`. A mutation saves `OK` or
+   `CONFLICT` with a null value and an empty child list. Each new
+   mutation replaces the previous saved result.
+
+Counters use nonnegative signed 64-bit values written in decimal.
+The reader checks the relationships and the complete encoding. Keep
+the same format on all voters. An old `tree/1` image needs an offline
+conversion with the original reader and an independent check of the
+sessions and versions. Preserve the stopped store. Never change just
+the format name or start an empty tree over that history.
+
+A client's pending request and its watches live on the client. Keep the
+original session for `resume()`. Recreate a watch and read its current
+observation before waiting for another change. A new leader starts a
+fresh idle interval for each live session. If Alice stops renewing, the
+leader must commit the expiry before the printer registration goes away.
+Opening a new group needs a separate
+[reconciliation decision](../raft/recover-book.md).
+
+[image]: https://github.com/bringhurst/quorumkit/blob/master/api/java/src/main/java/org/quorumkit/coordination/TreeImage.java
 
 The Registry now has one approved cover and two people with their
 fingers on the [Print button](./printer.md).
