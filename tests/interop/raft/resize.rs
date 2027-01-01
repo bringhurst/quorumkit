@@ -304,14 +304,15 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
         Peer::join_as_learner("registry", local, log, edits, now)?
     };
 
+    let stages = TransferPool::new(TransferLimits {
+        jobs: 1,
+        memory_bytes: 476 << 20,
+        packet_copies: 6,
+        turn: Duration::from_millis(500),
+        shared_origin: None,
+    })?;
     if !leader && !reopen {
-        peer.share_snapshot_installs(&TransferPool::new(TransferLimits {
-            jobs: 1,
-            memory_bytes: 476 << 20,
-            packet_copies: 6,
-            turn: Duration::from_millis(500),
-            shared_origin: None,
-        })?)?;
+        peer.share_snapshot_installs(&stages)?;
     }
 
     peer.connect(keys, Duration::from_millis(if PADDED { 9000 } else { 500 }))?;
@@ -389,6 +390,14 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
         assert_eq!(peer.installations()?.reopened, 0);
         check_image(&mut peer, if PADDED { 2 } else { term }, !leader)?;
     }
+    if !leader && !reopen {
+        let usage = stages.usage()?.unwrap();
+        let bytes = IMAGE_SIZE + 66 + 6 * (IMAGE_SIZE + 97);
+        assert_eq!((usage.jobs, usage.bytes, usage.waiting), (0, 0, 0));
+        assert_eq!(usage.peak_jobs, u64::from(PADDED));
+        assert_eq!(usage.peak_bytes, if PADDED { bytes as u64 } else { 0 });
+    }
+
     println!("{}", peer.state()?.0.concat());
     if reopen {
         return Ok(());

@@ -179,21 +179,23 @@ def main(
             assert image.position.index == 20 and image.data == b"SteveShirley"
         return lambda: edits.append(image)
 
-    with raft.Peer(
-        "registry",
-        local,
-        log,
-        apply=edits.append,
-        prepare_restore=prepare,
-        snapshot_format="padded/1" if transfer else "names/1",
-        bootstrap=[local] if leader and not reopen else None,
-        join_as_learner=not leader and not reopen,
-    ) as peer:
+    with (
+        raft.TransferPool(
+            jobs=1, memory_bytes=476 << 20, packet_copies=6, turn_ms=500
+        ) as stages,
+        raft.Peer(
+            "registry",
+            local,
+            log,
+            apply=edits.append,
+            prepare_restore=prepare,
+            snapshot_format="padded/1" if transfer else "names/1",
+            bootstrap=[local] if leader and not reopen else None,
+            join_as_learner=not leader and not reopen,
+        ) as peer,
+    ):
         if not leader and not reopen:
-            with raft.TransferPool(
-                jobs=1, memory_bytes=476 << 20, packet_copies=6, turn_ms=500
-            ) as stages:
-                peer.share_snapshot_installs(stages)
+            peer.share_snapshot_installs(stages)
 
         peer.connect(keys, timeout_ms=9000 if transfer else 500)
         if reopen:
@@ -250,6 +252,12 @@ def main(
         elif phase == "snapshot":
             assert term is not None
             check_image(peer, term, transfer=False, restored=False)
+
+        if not leader and not reopen:
+            peak = IMAGE_SIZE + 66 + 6 * (IMAGE_SIZE + 97) if transfer else 0
+            assert stages.usage == raft.TransferUsage(
+                0, 0, int(transfer), peak, 0
+            )
 
         print("".join(edit.data.decode() for edit in edits), flush=True)
         if reopen:
