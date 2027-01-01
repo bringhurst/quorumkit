@@ -97,6 +97,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_compile_options(raft_endpoint PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host ZLIB::ZLIB)
 
+  add_executable(raft_ferry "${PROJECT_SOURCE_DIR}/tests/cpp/raft/ferry.cpp")
+  target_compile_options(raft_ferry PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_ferry PRIVATE quorumkit_raft_host)
+  add_test(NAME raft_ferry COMMAND raft_ferry)
+  set_tests_properties(raft_ferry PROPERTIES LABELS simulation TIMEOUT 90)
+
   find_package(Threads REQUIRED)
   add_executable(raft_capture_lease "${PROJECT_SOURCE_DIR}/tests/cpp/raft/capture_lease.cpp")
   target_compile_options(raft_capture_lease PRIVATE -UNDEBUG -Wall -Wextra -Werror)
