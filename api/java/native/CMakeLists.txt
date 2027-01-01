@@ -33,7 +33,9 @@ target_link_libraries(quorumkit_java_fast PRIVATE QuorumKit::FastPaxos quorumkit
 add_library(quorumkit_java_ring OBJECT paxos/ring/bridge.cpp)
 target_link_libraries(quorumkit_java_ring PRIVATE QuorumKit::RingPaxos quorumkit_record_io)
 
-add_library(quorumkit_java_raft OBJECT raft/bridge.cpp)
+# Share the C host's admission tags and ticket lifetime. Keep this copy
+# private to the Java bridge alongside its own voter and storage driver.
+add_library(quorumkit_java_raft OBJECT raft/bridge.cpp ../../cpp/src/raft/peer/capture_host.cpp)
 target_link_libraries(quorumkit_java_raft PRIVATE QuorumKit::RaftC)
 if(TARGET quorumkit_backup_queue)
   target_sources(quorumkit_java_raft PRIVATE raft/seed.cpp)

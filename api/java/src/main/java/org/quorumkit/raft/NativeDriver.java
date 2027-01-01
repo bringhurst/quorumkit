@@ -13,6 +13,7 @@ import java.util.OptionalLong;
 import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
+import org.quorumkit.internal.SnapshotSlots;
 import org.quorumkit.machine.Codec;
 
 /// One downcall runs one event. Copy the answer before the next call. This keeps application code,
@@ -50,7 +51,8 @@ final class NativeDriver implements AutoCloseable {
     READ_MEMBERSHIP(12),
     CHECK_APPLIED(13),
     PREPARED(14),
-    PLAN_SNAPSHOT(15);
+    PLAN_SNAPSHOT(15),
+    PUBLISH_CAPTURE(16);
 
     final int code;
 
@@ -74,7 +76,15 @@ final class NativeDriver implements AutoCloseable {
     return new Response(handle.call(op.code, now, request.toByteArray()));
   }
 
-  SnapshotPlan planSnapshot(long now, SnapshotPolicy policy, SnapshotPolicy.Check check) {
+  static SnapshotPlan.Action action(int code) {
+    var actions = SnapshotPlan.Action.values();
+    if (code < 1 || code > actions.length) {
+      throw new IllegalStateException("Unknown snapshot plan");
+    }
+    return actions[code - 1];
+  }
+
+  private static Request policy(SnapshotPolicy policy, SnapshotPolicy.Check check) {
     var request =
         new Request()
             .number(policy.maxLogEntries().orElse(0))
@@ -87,8 +97,33 @@ final class NativeDriver implements AutoCloseable {
           case MANUAL -> 1;
           case PRESSURE -> 2;
         });
+    return request;
+  }
+
+  SnapshotPlan planSnapshot(long now, SnapshotPolicy policy, SnapshotPolicy.Check check) {
+    var request = policy(policy, check);
     var input = new Cursor(handle.call(Op.PLAN_SNAPSHOT.code, now, request.toByteArray()));
     return input.snapshotPlan();
+  }
+
+  SnapshotSlots.Offer reserveCapture(
+      SnapshotSlots pool, SnapshotPool.Request options, long now, long poolMillis, long deadline) {
+    var request =
+        policy(options.policy(), options.check())
+            .number(options.maxStateBytes())
+            .number(options.hostBytes())
+            .number(options.growthBytes())
+            .number(options.blockBytes())
+            .number(options.minimum())
+            .number(deadline);
+    request.write(options.freeBytes().isPresent() ? 1 : 0);
+    options.freeBytes().ifPresent(request::number);
+    request.number(poolMillis);
+    return handle.reserveCapture(pool, now, request.toByteArray());
+  }
+
+  void releaseCapture() {
+    handle.releaseCapture();
   }
 
   // A new engine starts its own record even when the simulator reuses a disk.
@@ -123,7 +158,7 @@ final class NativeDriver implements AutoCloseable {
       Consumer<Diagnostics.Image> progress,
       Reports reports) {
     var buffer = handle.call(op.code, now, request.toByteArray());
-    if (op == Op.SNAPSHOT) {
+    if (op == Op.SNAPSHOT || op == Op.PUBLISH_CAPTURE) {
       var input = new Cursor(buffer);
       boolean stopped = input.flag();
       reports.saves.add(input.save());
@@ -167,6 +202,15 @@ final class NativeDriver implements AutoCloseable {
   /// Write the fields that `api/java/native/raft/bridge.cpp` reads for one operation. Integers use
   /// network byte order. A string carries its byte count and a final payload uses the rest.
   static final class Request extends ByteArrayOutputStream {
+    Request() {}
+
+    // A reserved snapshot pays for one request buffer of this exact size.
+    // Skip the default allocation and the usual doubling on growth.
+    Request(byte[] state) {
+      super(state.length);
+      writeBytes(state);
+    }
+
     @CanIgnoreReturnValue
     Request number(long value) {
       writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(value).array());
@@ -285,11 +329,7 @@ final class NativeDriver implements AutoCloseable {
     }
 
     private SnapshotPlan snapshotPlan() {
-      int code = tag();
-      var actions = SnapshotPlan.Action.values();
-      if (code < 1 || code > actions.length) {
-        throw new IllegalStateException("Unknown snapshot plan");
-      }
+      var trigger = action(tag());
       long alarm = number();
       long baseTerm = number();
       long base = number();
@@ -321,7 +361,7 @@ final class NativeDriver implements AutoCloseable {
 
       // A future unsigned tick can exceed Java's signed millisecond clock.
       return new SnapshotPlan(
-          alarm < 0 ? SnapshotPlan.Action.CLOCK_LIMIT : actions[code - 1],
+          alarm < 0 ? SnapshotPlan.Action.CLOCK_LIMIT : trigger,
           sample,
           alarm > 0 ? OptionalLong.of(alarm) : OptionalLong.empty());
     }

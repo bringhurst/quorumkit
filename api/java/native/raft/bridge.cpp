@@ -1,6 +1,7 @@
 #include <map>
 #include <variant>
 
+#include "capture.hpp"
 #include "endpoint.hpp"
 #include "frame.hpp"
 #include "handle.hpp"
@@ -36,7 +37,8 @@ enum class Op : int {
   ReadMembership,
   CheckApplied,
   Prepared,
-  PlanSnapshot
+  PlanSnapshot,
+  PublishCapture
 };
 
 class Bridge final : public quorumkit::java::Handle {
@@ -47,6 +49,13 @@ class Bridge final : public quorumkit::java::Handle {
     return job.Pin(*endpoint_, cut);
   }
 #endif
+
+  int32_t Reserve(const quorumkit_raft_capture_pool& pool, TimeMs now, Reader input, uint64_t* out) {
+    if (!endpoint_) return QUORUMKIT_RAFT_PEER_INVALID;
+    return capture_.Reserve(*endpoint_, pool, now, input, out);
+  }
+
+  void ReleaseCapture() noexcept { capture_.Release(); }
 
   const std::string& Call(int op, uint64_t now, std::string_view request) override {
     Run(static_cast<Op>(op), now, Reader{request});
@@ -116,12 +125,7 @@ class Bridge final : public quorumkit::java::Handle {
   // Only positive thresholds reach the bridge. Zero means omitted.
   // This query must leave the event clock, application and outbox alone.
   void Plan(TimeMs now, Reader input) {
-    const auto limit = [&]() -> std::optional<uint64_t> {
-      const auto value = input.Number();
-      if (value == 0) return std::nullopt;
-      return value;
-    };
-    const SnapshotPolicy limits{limit(), limit(), limit(), input.Number()};
+    const auto limits = ReadPolicy(input);
     const auto request = static_cast<SnapshotCheck>(input.Byte());
     input.End();
 
@@ -173,10 +177,12 @@ class Bridge final : public quorumkit::java::Handle {
       if (install) WriteInstalls();
     } else if (op == Op::Restart) {
       reads_.clear();
+      capture_.Release();
       endpoint_->Restart(now);
-    } else if (op == Op::Snapshot) {
+    } else if (op == Op::Snapshot || op == Op::PublishCapture) {
       try {
-        error = endpoint_->SaveSnapshot(now, input.data);
+        error = op == Op::Snapshot ? endpoint_->SaveSnapshot(now, input.data)
+                                   : capture_.Publish(*endpoint_, now, input.data);
       } catch (const std::exception& failure) {
         WriteSave(true);
         output.Bytes(failure.what());
@@ -213,7 +219,7 @@ class Bridge final : public quorumkit::java::Handle {
 
     ReplicaView view;
     const auto status = endpoint_->driver().GetView(view);
-    if (op == Op::Snapshot) {
+    if (op == Op::Snapshot || op == Op::PublishCapture) {
       WriteSave(static_cast<bool>(status));
       if (status) {
         output.Bytes(status.message());
@@ -406,6 +412,7 @@ class Bridge final : public quorumkit::java::Handle {
   }
 
   std::unique_ptr<peer::Endpoint> endpoint_;
+  SnapshotJob capture_;
   uint64_t sequence_ = 0;
   std::map<uint64_t, Read> reads_;
 };
@@ -416,6 +423,42 @@ class Bridge final : public quorumkit::java::Handle {
 using quorumkit::raft::java::Bridge;
 
 extern "C" {
+
+[[gnu::visibility("default")]] quorumkit_raft_capture_pool* qk_java_raft_pool(uint32_t jobs, uint64_t memory,
+                                                                              uint64_t staging, uint64_t reserve,
+                                                                              uint64_t rate, uint64_t burst) noexcept {
+  const quorumkit_raft_capture_limits limits{jobs, memory, staging, reserve, rate, burst};
+  quorumkit_raft_capture_pool* pool = nullptr;
+  const auto status = quorumkit_raft_capture_pool_open(&limits, &pool);
+  return status == QUORUMKIT_RAFT_PEER_OK ? pool : nullptr;
+}
+
+[[gnu::visibility("default")]] void qk_java_raft_pool_close(quorumkit_raft_capture_pool* pool) noexcept {
+  quorumkit_raft_capture_pool_close(pool);
+}
+
+// The borrow of the shared pool ends before Java calls the codec.
+// The selected voter keeps the permit until Java returns its buffers.
+[[gnu::visibility("default")]] int32_t qk_java_raft_reserve_capture(quorumkit::java::Handle* voter,
+                                                                    const quorumkit_raft_capture_pool* pool,
+                                                                    uint64_t now, const char* data, int64_t size,
+                                                                    uint64_t* out) noexcept {
+  auto* bridge = dynamic_cast<Bridge*>(voter);
+  if (!bridge || !pool || !data || size < 0 || !out) return QUORUMKIT_RAFT_PEER_INVALID;
+  try {
+    return bridge->Reserve(*pool, now, quorumkit::raft::peer::Reader{std::string_view(data, size)}, out);
+  } catch (const quorumkit::raft::peer::InvalidPacket&) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  } catch (const std::bad_alloc&) {
+    return QUORUMKIT_RAFT_PEER_BUSY;
+  } catch (...) {
+    return QUORUMKIT_RAFT_PEER_STOPPED;
+  }
+}
+
+[[gnu::visibility("default")]] void qk_java_raft_release_capture(quorumkit::java::Handle* voter) noexcept {
+  if (auto* bridge = dynamic_cast<Bridge*>(voter)) bridge->ReleaseCapture();
+}
 
 #ifdef QUORUMKIT_RAFT_BACKUP
 [[gnu::visibility("default")]] quorumkit::java::Handle* qk_java_raft_export() noexcept {

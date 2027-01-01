@@ -63,7 +63,7 @@ public final class NativeHandle implements AutoCloseable {
     return SymbolLookup.loaderLookup();
   }
 
-  private static MethodHandle bind(String name, FunctionDescriptor signature) {
+  static MethodHandle bind(String name, FunctionDescriptor signature) {
     var symbol = SYMBOLS.find("qk_java_" + name).orElseThrow();
     return Linker.nativeLinker().downcallHandle(symbol, signature);
   }
@@ -91,6 +91,25 @@ public final class NativeHandle implements AutoCloseable {
   /// {@return an unopened handle for the Raft bridge}
   public static NativeHandle raft() {
     return new NativeHandle(CREATE);
+  }
+
+  /// Reserve a local snapshot on this voter. Always call releaseCapture in a finally block.
+  ///
+  /// @param pool shared volume allowance
+  /// @param now owner tick in milliseconds
+  /// @param request encoded policy, limits and deadlines
+  /// @return the checked cut or the reason to wait
+  public SnapshotSlots.Offer reserveCapture(SnapshotSlots pool, long now, byte[] request) {
+    checkOwner();
+    return pool.reserve(handle, now, request);
+  }
+
+  /// Return the slot after releasing the encoder buffers. Closing a failed voter already did this.
+  public void releaseCapture() {
+    if (!closed) {
+      checkOwner();
+      SnapshotSlots.release(handle);
+    }
   }
 
   /// {@return a private recovery handle with no transport or client routes}
