@@ -45,7 +45,8 @@ struct Deferred {
     kUnknownSpace,
     kReserve,
     kRate,
-    kClockLimit
+    kClockLimit,
+    kBehind
   };
 
   Reason reason;

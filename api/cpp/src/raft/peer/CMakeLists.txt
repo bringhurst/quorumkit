@@ -1,7 +1,7 @@
 # Use the same packet and log code in each language that hosts a Raft voter.
 find_package(ZLIB 1.2.9 REQUIRED)
 add_library(quorumkit_raft_host STATIC EXCLUDE_FROM_ALL
-  capture_pool.cpp endpoint.cpp file_session.cpp image.cpp packets.cpp profile.cpp store.cpp
+  capture_lease.cpp capture_pool.cpp endpoint.cpp file_session.cpp image.cpp packets.cpp profile.cpp store.cpp
 )
 target_include_directories(quorumkit_raft_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(quorumkit_raft_host PUBLIC
@@ -94,6 +94,12 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_link_libraries(raft_endpoint PRIVATE quorumkit_raft_host ZLIB::ZLIB)
 
   find_package(Threads REQUIRED)
+  add_executable(raft_capture_lease "${PROJECT_SOURCE_DIR}/tests/cpp/raft/capture_lease.cpp")
+  target_compile_options(raft_capture_lease PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_capture_lease PRIVATE quorumkit_raft_host Threads::Threads)
+  add_test(NAME raft_capture_lease COMMAND raft_capture_lease)
+  set_tests_properties(raft_capture_lease PROPERTIES LABELS simulation TIMEOUT 30)
+
   add_executable(raft_capture_pool "${PROJECT_SOURCE_DIR}/tests/cpp/raft/capture_pool.cpp")
   target_compile_options(raft_capture_pool PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(raft_capture_pool PRIVATE quorumkit_raft_host Threads::Threads)
