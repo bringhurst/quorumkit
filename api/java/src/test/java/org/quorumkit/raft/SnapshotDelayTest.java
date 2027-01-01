@@ -233,6 +233,10 @@ class SnapshotDelayTest {
       var deferred = assertInstanceOf(SnapshotPool.Skipped.class, schedule.last().orElseThrow());
       assertEquals(SnapshotPool.Reason.REPLAY, deferred.reason());
       assertEquals(started + 800, schedule.nextMillis().orElseThrow());
+      var flight = a.snapshotTransfers();
+      assertEquals(1, flight.encoded());
+      assertEquals(1, flight.outstanding());
+      assertEquals(0, flight.replies());
       assertEquals(cut.index(), a.status().snapshotIndex());
 
       // B learns the fee from the suffix. Its reply releases A's writer
@@ -241,6 +245,9 @@ class SnapshotDelayTest {
       assertTrue(a.status().snapshotIndex() >= fee.index());
       a.stopSnapshots();
       assertEquals(9L, b.readAtLeast(fee, WAIT));
+      assertEquals(1, flight.outstanding());
+      assertEquals(0, a.snapshotTransfers().outstanding());
+      assertEquals(1, a.snapshotTransfers().replies());
       assertEquals(1, b.installations().activated());
       assertEquals(cut.index(), b.status().snapshotIndex());
       assertEquals(1, link.offers.get());
@@ -299,6 +306,19 @@ class SnapshotDelayTest {
         var count = b.installations();
         assertEquals(link.offers.get(), count.offers());
         assertEquals((IMAGE_BYTES + 65L) * count.offers(), count.imageBytes());
+        var sent = a.snapshotTransfers();
+        // Three counted names, the method byte and the term add 27 bytes.
+        long packet = IMAGE_BYTES + 65L + 27;
+        assertEquals(count.offers(), sent.encoded());
+        assertEquals(packet * sent.encoded(), sent.requestBytes());
+        assertEquals(packet, sent.peakRequestBytes());
+        assertEquals(late < 300 ? 0 : 1, sent.retries());
+        assertEquals(sent.retries() * packet, sent.retryBytes());
+        assertEquals(sent.retries(), sent.noReply());
+        assertEquals(1, sent.replies());
+        assertEquals(0, sent.outstanding());
+        assertEquals(count.latest(), sent.latest());
+        assertTrue(!sent.saturated() && sent.paced() == 0);
         assertEquals(late < 300 ? 0 : 1, count.covered());
         assertEquals(
             late < 300 ? Installations.Outcome.READY : Installations.Outcome.COVERED,

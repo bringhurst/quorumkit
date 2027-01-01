@@ -75,7 +75,7 @@ final class NativeDriver implements AutoCloseable {
   }
 
   Response call(long now, Op op, Request request) {
-    return new Response(handle.call(op.code, now, request.toByteArray()));
+    return new Response(new Cursor(handle.call(op.code, now, request.toByteArray())));
   }
 
   static SnapshotPlan.Action action(int code) {
@@ -184,6 +184,17 @@ final class NativeDriver implements AutoCloseable {
   static final class Reports {
     final SnapshotSaves.Log saves = new SnapshotSaves.Log();
     volatile Installations installs = Installations.empty();
+    volatile SnapshotTransfers transfers = SnapshotTransfers.empty();
+
+    Response response(Cursor input) {
+      if (input.take(8)) {
+        transfers = input.transfers();
+      }
+      if (input.take(6)) {
+        throw new IllegalStateException(input.text());
+      }
+      return new Response(input);
+    }
 
     void receive(ByteBuffer buffer) {
       var input = new Cursor(buffer);
@@ -219,7 +230,7 @@ final class NativeDriver implements AutoCloseable {
       if (stopped) {
         throw new IllegalStateException(input.text());
       }
-      return new Turn<>(new Response(buffer), Optional.empty());
+      return new Turn<>(reports.response(input), Optional.empty());
     }
 
     if (op == Op.RECEIVE) {
@@ -227,7 +238,7 @@ final class NativeDriver implements AutoCloseable {
     }
     var input = new Cursor(buffer);
     if (!input.take(4)) {
-      return new Turn<>(new Response(buffer), Optional.empty());
+      return new Turn<>(reports.response(input), Optional.empty());
     }
 
     long ticket = input.number();
@@ -244,7 +255,7 @@ final class NativeDriver implements AutoCloseable {
         reports.receive(result);
       }
 
-      var response = new Response(result);
+      var response = reports.response(new Cursor(result));
       var image = new Diagnostics.Image(cut, install, Diagnostics.Step.ACTIVATE);
       return new Turn<>(response, Optional.of(new Prepared<>(state, image)));
     } catch (RuntimeException | Error failure) {
@@ -312,8 +323,8 @@ final class NativeDriver implements AutoCloseable {
     final long deadline;
     final Diagnostics.LogProgress log;
 
-    private Response(ByteBuffer input) {
-      events = new Cursor(input);
+    private Response(Cursor input) {
+      events = input;
       code = events.tag();
       if (code < 0 || (code > STALE_MEMBERSHIP && code != SNAPSHOT_FULL)) {
         throw new IllegalStateException("Unknown Raft event result");
@@ -427,6 +438,21 @@ final class NativeDriver implements AutoCloseable {
         throw new IllegalStateException("Unknown Raft install tag");
       }
       return values[index];
+    }
+
+    private SnapshotTransfers transfers() {
+      return new SnapshotTransfers(
+          number(),
+          number(),
+          number(),
+          number(),
+          number(),
+          number(),
+          number(),
+          number(),
+          number(),
+          flag(),
+          Response.position(number(), number()));
     }
 
     // Bridge::WriteInstalls copies the native steps. Only the host knows
