@@ -3,6 +3,7 @@
 //! `quorumkit/raft/peer.h` for the layout and ownership of each field.
 
 mod backup;
+mod capture;
 mod diagnostics;
 mod installations;
 mod membership;
@@ -12,6 +13,10 @@ mod seed;
 mod write;
 
 pub use backup::{Backup, BackupError, BackupOptions};
+pub use capture::{
+    SnapshotAdmission, SnapshotLimits, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSkip,
+    SnapshotTicket,
+};
 pub use installations::{
     InstallPublication, InstallStep, Installations, OfferOutcome, SuffixDecision,
 };

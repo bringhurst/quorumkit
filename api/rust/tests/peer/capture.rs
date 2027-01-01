@@ -1,0 +1,231 @@
+//! Which sign reaches disk if an encoder misses the next correction?
+
+use super::{Registry, Sign};
+use quorumkit::raft::{
+    Peer, PeerError, SaveResult, SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotLimits,
+    SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest, SnapshotSkip, SnapshotTicket,
+    StateMachine,
+};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+fn limits() -> SnapshotLimits {
+    SnapshotLimits {
+        jobs: 1,
+        memory_bytes: 1 << 20,
+        staging_bytes: 1 << 20,
+        reserve_bytes: 4096,
+        pace: None,
+    }
+}
+
+fn request(now: Instant) -> SnapshotRequest {
+    SnapshotRequest {
+        policy: SnapshotPolicy {
+            max_log_entries: Some(2),
+            ..SnapshotPolicy::default()
+        },
+        check: SnapshotCheck::Routine,
+        max_state_bytes: 8,
+        host_bytes: 256,
+        growth_bytes: 4096,
+        block_bytes: 4096,
+        minimum: 0,
+        deadline: now + Duration::from_secs(2),
+        free_bytes: Some(1 << 20),
+    }
+}
+
+fn reserved(answer: SnapshotAdmission) -> SnapshotTicket {
+    match answer {
+        SnapshotAdmission::Reserved(job) => job,
+        SnapshotAdmission::Skipped(reason) => panic!("unexpected refusal: {reason:?}"),
+    }
+}
+
+fn skipped(answer: SnapshotAdmission) -> SnapshotSkip {
+    match answer {
+        SnapshotAdmission::Skipped(reason) => reason,
+        SnapshotAdmission::Reserved(job) => panic!("unexpected job through {}", job.index()),
+    }
+}
+
+#[test]
+fn correction_during_encoding() -> Result<(), PeerError> {
+    let start = Instant::now();
+    let pool = SnapshotPool::new(start, limits())?;
+    let registry = Registry::new();
+    let mut a = registry.create("a", &["a"], start)?;
+    let now = a.status()?.deadline;
+    a.tick(now)?;
+    let term = a.status()?.term;
+    let first = a.propose(now, term, b"Dave")?;
+    let request = request(now);
+    let job = reserved(pool.reserve(&mut a, now, request)?);
+    assert_eq!(job.trigger(), SnapshotAction::Entries);
+    assert_eq!(job.index(), first.index);
+
+    // The worker can borrow neither the voter nor the live application.
+    let frozen = a.state()?.name.clone();
+    let (resume, go) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        go.recv().unwrap();
+        (job, frozen)
+    });
+    let edit = a.propose(now, term, b"Steve")?;
+    assert!(matches!(a.snapshot(now), Err(PeerError::Busy)));
+    resume.send(()).unwrap();
+    let (mut stale, state) = worker.join().unwrap();
+    assert_eq!(state, b"Dave");
+    assert_eq!(stale.publish(&mut a, now, &state)?, None);
+    assert!(matches!(
+        stale.publish(&mut a, now, &state),
+        Err(PeerError::Invalid)
+    ));
+    assert_eq!(
+        skipped(pool.reserve(&mut a, now, request)?),
+        SnapshotSkip::Running
+    );
+    drop(state);
+    drop(stale);
+    assert!(a.latest_snapshot_save()?.is_none());
+
+    let mut current = reserved(pool.reserve(&mut a, now, request)?);
+    let bytes = a.state()?.snapshot().unwrap();
+    assert_eq!(current.publish(&mut a, now, &bytes)?, Some(edit));
+    drop(bytes);
+    drop(current);
+    assert_eq!(
+        skipped(pool.reserve(&mut a, now, request)?),
+        SnapshotSkip::Unchanged(Some(edit.index))
+    );
+    assert_eq!(a.take_snapshot_saves()?.records.len(), 1);
+    drop(a);
+
+    let back = registry.reopen("a", now)?;
+    assert_eq!(back.state()?.name, b"Steve");
+    assert_eq!(back.diagnostics()?.last_restore, Some(edit));
+    Ok(())
+}
+
+fn open(registry: &Registry, start: Instant, now: Instant) -> Result<Peer<Sign>, PeerError> {
+    let mut a = registry.create("a", &["a"], start)?;
+    a.tick(now)?;
+    a.propose(now, a.status()?.term, b"Steve")?;
+    Ok(a)
+}
+
+#[test]
+fn separate_clock_origins() -> Result<(), PeerError> {
+    let start = Instant::now();
+    let now = start + Duration::from_secs(5);
+    let stage = 66 * 4096;
+    let pool = SnapshotPool::new(
+        start,
+        SnapshotLimits {
+            pace: Some(SnapshotRate {
+                bytes_per_second: stage,
+                burst_bytes: stage,
+            }),
+            ..limits()
+        },
+    )?;
+    let first = Registry::new();
+    let mut a = open(&first, start, now)?;
+    let request = request(now);
+    let job = reserved(pool.reserve(&mut a, now, request)?);
+
+    // Drop the canceled ticket on the second thread. The second voter
+    // opened two seconds later. Both share one rate bucket.
+    thread::scope(|scope| {
+        scope
+            .spawn(|| -> Result<(), PeerError> {
+                let second = Registry::new();
+                let mut b = open(&second, start + Duration::from_secs(2), now)?;
+                assert_eq!(
+                    skipped(pool.reserve(&mut b, now, request)?),
+                    SnapshotSkip::Full
+                );
+                drop(job);
+                let retry = now + Duration::from_secs(1);
+                assert_eq!(
+                    skipped(pool.reserve(&mut b, now, request)?),
+                    SnapshotSkip::Paced(retry)
+                );
+                let mut due = reserved(pool.reserve(&mut b, retry, request)?);
+                assert_eq!(due.publish(&mut b, retry, b"Steve")?.unwrap().index, 2);
+                Ok(())
+            })
+            .join()
+            .unwrap()
+    })?;
+    Ok(())
+}
+
+#[test]
+fn limits_and_deadlines() -> Result<(), PeerError> {
+    let start = Instant::now();
+    let now = start + Duration::from_secs(3);
+    let pool = SnapshotPool::new(start, limits())?;
+    let registry = Registry::new();
+    let mut a = open(&registry, start + Duration::from_secs(1), now)?;
+    let mut request = request(now);
+    request.free_bytes = None;
+    assert_eq!(
+        skipped(pool.reserve(&mut a, now, request)?),
+        SnapshotSkip::UnknownSpace
+    );
+    request.free_bytes = Some(1 << 20);
+    request.minimum = 3;
+    assert_eq!(
+        skipped(pool.reserve(&mut a, now, request)?),
+        SnapshotSkip::Behind
+    );
+
+    request.minimum = 2;
+    request.policy.max_log_entries = None;
+    request.policy.max_age = Some(Duration::from_millis(10));
+    assert_eq!(
+        skipped(pool.reserve(&mut a, now, request)?),
+        SnapshotSkip::Wait(Some(now + Duration::from_millis(10)))
+    );
+    request.check = SnapshotCheck::Manual;
+    let mut short = reserved(pool.reserve(&mut a, now, request)?);
+    assert!(matches!(
+        short.publish(&mut a, now, b"too large"),
+        Err(PeerError::CaptureLimit { bytes: 9, limit: 8 })
+    ));
+    drop(short);
+    let mut late = reserved(pool.reserve(&mut a, now, request)?);
+    assert_eq!(late.publish(&mut a, request.deadline, b"Steve")?, None);
+    drop(late);
+    assert!(a.latest_snapshot_save()?.is_none());
+    assert_eq!(
+        skipped(pool.reserve(&mut a, request.deadline, request)?),
+        SnapshotSkip::Expired
+    );
+    Ok(())
+}
+
+#[test]
+fn failed_publication() -> Result<(), PeerError> {
+    let start = Instant::now();
+    let now = start + Duration::from_secs(3);
+    let pool = SnapshotPool::new(start, limits())?;
+    let registry = Registry::new();
+    let mut a = open(&registry, start, now)?;
+    let mut job = reserved(pool.reserve(&mut a, now, request(now))?);
+    drop(pool);
+    std::fs::create_dir(registry.0.join("a/quorumkit/image")).unwrap();
+    assert!(matches!(
+        job.publish(&mut a, now, b"Steve"),
+        Err(PeerError::Stopped)
+    ));
+    assert_eq!(
+        a.latest_snapshot_save()?.unwrap().result,
+        SaveResult::Unchanged
+    );
+    assert!(a.diagnostics()?.stopped);
+    Ok(())
+}

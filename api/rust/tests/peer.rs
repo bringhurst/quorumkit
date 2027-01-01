@@ -3,6 +3,9 @@
 
 #![cfg(feature = "raft-peer")]
 
+#[path = "peer/capture.rs"]
+mod capture;
+
 use quorumkit::raft::{
     Backup, BackupError, BackupOptions, CommitPosition, Entry, LogPosition, Peer, PeerError,
     Request, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, StateMachine, WriteOutcome,
