@@ -33,6 +33,13 @@ struct LogUsage {
   std::optional<Changes> changes{};  // Empty for a quiet prefix of no-ops.
 };
 
+// Apply a rate to one writer pool or one voter's outgoing snapshots.
+// The two budgets refill independently.
+struct SnapshotRate {
+  uint64_t bytes_per_second;
+  uint64_t burst_bytes;
+};
+
 // A missing threshold disables that trigger. Enabled limits and the
 // minimum entry gap must be positive. Manual capture is the default.
 struct SnapshotPolicy {

@@ -71,13 +71,13 @@ from quorumkit._snapshot_policy import (
     SnapshotCheck,
     SnapshotPlan,
     SnapshotPolicy,
+    SnapshotRate,
 )
 from quorumkit._snapshot_pool import (
     SnapshotGrace,
     SnapshotInterest,
     SnapshotPlace,
     SnapshotPool,
-    SnapshotRate,
     SnapshotRequest,
     SnapshotSkip,
     SnapshotSkipped,

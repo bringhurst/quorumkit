@@ -17,6 +17,18 @@ def _limit(value: int | None) -> native.Threshold:
 
 
 @dataclass(frozen=True, slots=True)
+class SnapshotRate:
+    """Pace a staging pool or one voter's outbound snapshot packets.
+
+    A burst must cover one full stage or the largest legal packet.
+    The writer and sender have separate credit.
+    """
+
+    bytes_per_second: int
+    burst_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
 class SnapshotPolicy:
     """Leave a threshold absent to disable it. The gap counts applied entries."""
 
