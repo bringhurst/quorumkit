@@ -155,6 +155,7 @@ class ReplicaState final {
   [[nodiscard]] bool HasPendingSnapshot(std::string_view peer, uint64_t id) const;
   [[nodiscard]] std::size_t SnapshotFlights() const;
   [[nodiscard]] bool ReplayingSnapshot(uint64_t applied) const;
+  [[nodiscard]] bool NoteSnapshotOffer(std::string_view peer, uint64_t id);
   [[nodiscard]] std::error_code CompleteSnapshot(std::string_view peer, uint64_t id,
                                                  const protocol::SnapshotResponse* response, bool* contact);
 
@@ -197,6 +198,7 @@ class ReplicaState final {
     // The last image offered until this peer reaches the tip. Only the
     // optional local capture scheduler uses it. It proves no contact.
     uint64_t replay_base = 0;
+    uint64_t encoded_base = 0;  // Last whole native packet on this route. For counting retries only.
     std::optional<LeaseContact> lease_contact{};
 
     void RecordError();

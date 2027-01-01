@@ -153,12 +153,18 @@ void HeldReply(const fs::path& root, TimeMs arrival, Stop stop) {
   // Expiration runs before reply admission. A duplicate can neither
   // write the joint entry twice nor reopen an expired reservation.
   const bool live = stop == Stop::kNone && arrival < 122;
+  const uint64_t encoded = stop == Stop::kRestart ? 0 : 1;
+  assert(a.voter.Offers().outstanding == encoded);
   for (int copy = 0; copy < 2; ++copy) {
     assert(!a.voter.Complete(arrival, "b", offer.id, saved));
     const auto view = a.View();
     assert(view.changing_voters == live && view.last_log.index == (live ? 3u : 2u));
     assert(view.voters.peers.size() == (live ? 3u : 2u));
     assert(view.voters.old_peers.empty() == !live && a.total == 7);
+    // A decoded answer counts once even when it came too late. A
+    // previous owner's ticket has no row on the reopened voter.
+    const auto seen = a.voter.Offers();
+    assert(seen.encoded == encoded && seen.replies == encoded && !seen.outstanding && !seen.no_reply);
   }
 }
 
@@ -214,7 +220,11 @@ void ChangeLeader(const fs::path& root) {
   // cannot install, confirm a current request or revive the old change.
   const auto reply = d.Receive(227, "a", late);
   assert(d.voter.Installs().refused == 1 && !d.voter.Installs().ready && !d.total);
+  assert(a.voter.Complete(227, "b", late.id, reply) == std::errc::invalid_argument);
+  assert(a.voter.Offers().outstanding == 1);
   assert(!a.voter.Complete(227, "d", late.id, reply));
+  const auto traffic = a.voter.Offers();
+  assert(traffic.encoded == 2 && traffic.replies == 1 && traffic.no_reply == 1 && !traffic.outstanding);
   assert(!a.View().changing_voters);
 
   for (TimeMs now = 236; now <= 316; now += 10) {

@@ -318,6 +318,14 @@ class Crossing {
   void Report() {
     const auto lag = a_.total - b_.total;
     assert(peak_ < ImageSize() + 4096 && a_.total == issued_ && b_.total <= a_.total);
+    // The file fixture uses fixed-size images and a single destination.
+    // Check the independent packet counts against the sender's ledger.
+    const auto traffic = a_.voter.Offers();
+    assert(traffic.encoded == offers_ && traffic.bytes == offers_ * (ImageSize() + 92));
+    assert(traffic.peak == peak_ && !traffic.paced && !traffic.saturated);
+    assert(traffic.retries == (kind_ == RunKind::kLostReply ? 1u : 0u));
+    assert(traffic.retry_bytes == traffic.retries * (ImageSize() + 92));
+    assert(traffic.replies + traffic.no_reply + traffic.outstanding == offers_);
     const auto entries = a_.View().last_log.index - b_.View().applied;
     std::cout << "unit=" << unit_ << " elapsed_ms=" << now_ - start_ << " fees=" << issued_ << " behind=" << lag
               << " entries=" << entries << " offers=" << offers_ << " activated=" << activated_

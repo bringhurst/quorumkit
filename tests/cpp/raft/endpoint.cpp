@@ -582,7 +582,12 @@ void PaceOffers(const fs::path& root) {
   assert(!a.TransferWait() && next.size() == 1);
   assert(next.front().id == ticket + 1 && next.front().peer == "ferry");
   assert(next.front().packet.size() == size + 91);
+  const auto traffic = a.Offers();
+  assert(traffic.encoded == 2 && traffic.paced == 2 && !traffic.retries && !traffic.retry_bytes);
+  assert(traffic.bytes == 2 * size + 87 + 91 && traffic.peak == size + 91);
+  assert(traffic.outstanding == 1 && traffic.no_reply == 1 && !traffic.replies);
   assert(!a.Complete(due, "ferry", next.front().id, {}));
+  assert(!a.Offers().outstanding && a.Offers().no_reply == 2 && !a.Offers().saturated);
 }
 
 // Several empty learners ask for the same prefix. Measure actual packet
@@ -637,11 +642,29 @@ void PendingOffers(size_t learners) {
     // image adds 60 bytes to this one-voter book, including its checksum.
     assert(total == bytes + 86 + call.peer.size());
     assert(call.peer == names[1 + turn % learners]);
+    // Only the final destination has seen this cut before. A heartbeat
+    // during the outstanding call cannot count another offer.
+    const auto seen = a.Offers();
+    assert(seen.encoded == turn + 1 && seen.outstanding == 1 && seen.no_reply == turn);
+    assert(seen.retries == (turn == learners ? 1u : 0u));
+    assert(seen.retry_bytes == (turn == learners ? total : 0));
+    assert(Same(seen.latest, fee));
 
     now = Tick(a);
     assert(a.TakeRequests().empty());
     assert(!a.Complete(now, call.peer, call.id, {}));
+    assert(!a.Offers().outstanding && a.Offers().encoded == seen.encoded);
   }
+}
+
+void Saturate() {
+  raft::peer::Transfers traffic;
+  traffic.Encoded({1, 2}, UINT64_MAX, true);
+  assert(!traffic.saturated && traffic.outstanding == 1);
+  traffic.Completed(false);
+  traffic.Encoded({1, 2}, 1, true);
+  assert(traffic.saturated && traffic.bytes == UINT64_MAX && traffic.retry_bytes == UINT64_MAX);
+  assert(traffic.encoded == 2 && traffic.retries == 2 && traffic.outstanding == 1);
 }
 
 void Reopen(const fs::path& path) {
@@ -666,6 +689,7 @@ int main() {
   }
   Corrections(path);
   Reopen(fs::path(path) / "b");
+  Saturate();
   PaceOffers(fs::path(path) / "pacing");
   WaitingBytes(fs::path(path) / "waiting");
   ProtectSuffix(fs::path(path) / "caught-up", false);

@@ -8,6 +8,7 @@
 #include "installations.hpp"
 #include "snapshot_events.hpp"
 #include "store.hpp"
+#include "transfers.hpp"
 
 namespace quorumkit::raft::peer {
 
@@ -72,6 +73,7 @@ class Endpoint final {
   SnapshotSaves& Saves() noexcept { return saves_; }
   const SnapshotSaves& Saves() const noexcept { return saves_; }
   const Installations& Installs() const noexcept { return installs_; }
+  const Transfers& Offers() const noexcept { return offers_; }
 
   // Drain application work before reservation. All owners sharing a
   // pool use one monotone millisecond clock. Publish on this open only.
@@ -109,6 +111,7 @@ class Endpoint final {
   std::optional<Deferred> transfer_wait_;
   SnapshotSaves saves_;
   Installations installs_;
+  Transfers offers_;
   uint64_t capture_owner_ = 0;
   uint64_t wanted_ = 0;
   CaptureRetry retry_;
