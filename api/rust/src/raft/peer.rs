@@ -10,7 +10,7 @@ pub use native::{
     SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotGrace, SnapshotInterest,
     SnapshotLimits, SnapshotPlace, SnapshotPlan, SnapshotPolicy, SnapshotPool, SnapshotRate,
     SnapshotRequest, SnapshotSave, SnapshotSaves, SnapshotSkip, SnapshotTicket, SnapshotTransfers,
-    SnapshotWait, SuffixDecision, restore_seed,
+    SnapshotWait, SuffixDecision, TransferLimits, TransferPool, restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
@@ -152,7 +152,9 @@ impl Ticket {
     }
 }
 
-/// One call ready to send. The packet can outlive the voter.
+/// One call ready to send. The packet can outlive the voter. Keep the
+/// request with the transport until it releases the bytes. A pooled
+/// snapshot holds a slot through completion and request drop.
 #[derive(Debug)]
 pub struct Request {
     /// Authenticate this voter before sending the request.
@@ -161,6 +163,8 @@ pub struct Request {
     pub data: Vec<u8>,
     /// Pass this to [`Peer::complete`] with the reply or a timeout.
     pub ticket: Ticket,
+    // Rust drops fields in declaration order. Free the packet first.
+    _hold: Option<native::Hold>,
 }
 
 /// One application read. Only the peer that started it can finish it.
@@ -369,6 +373,7 @@ pub struct Peer<M> {
     final_save: Option<SnapshotSave>,
     final_batch: Option<native::Batch>,
     requests: Vec<Request>,
+    shared_transfers: bool,
 }
 
 // An application panic unwinds through this guard. Only a complete drain
@@ -390,6 +395,8 @@ impl<M> Peer<M> {
     fn record_stop(&mut self, handle: &mut Handle) {
         // Drop can run during an application panic. Copy only fixed
         // fields here and allocate the vector when the caller asks.
+        // Only packets already handed to the transport can outlive a stop.
+        self.requests.clear();
         self.final_installs = handle.installations().ok();
         self.final_transfers = handle.snapshot_transfers().ok();
         self.final_save = handle.latest_save().ok().flatten();
@@ -482,6 +489,7 @@ impl<M: StateMachine> Peer<M> {
             final_save: None,
             final_batch: None,
             requests: Vec::new(),
+            shared_transfers: false,
         };
 
         peer.drain(&mut handle)?;
@@ -493,7 +501,7 @@ impl<M: StateMachine> Peer<M> {
         // Record each successful callback before asking for the next
         // update. An error or panic can stop replay in the same batch.
         let mut candidate = None;
-        while let Some(effect) = handle.next()? {
+        while let Some(effect) = handle.next(self.shared_transfers)? {
             match effect {
                 Effect::Apply(entry) => {
                     self.state.apply(entry).map_err(PeerError::Application)?;
@@ -840,6 +848,15 @@ impl<M: StateMachine> Peer<M> {
         reply: &[u8],
     ) -> Result<(), PeerError> {
         self.run(now, |handle, ms| handle.complete(ms, sender, ticket, reply))
+    }
+
+    /// Share snapshot packet space before the first offer on this open.
+    /// The pool can serve several voters. Each attaches on its own thread.
+    pub fn share_snapshot_transfers(&mut self, pool: &TransferPool) -> Result<(), PeerError> {
+        let start = self.start;
+        self.with_handle(|handle| handle.share_transfers(pool, start))?;
+        self.shared_transfers = true;
+        Ok(())
     }
 
     /// Set the outbound snapshot rate once per open. A 68 MiB burst covers
