@@ -153,6 +153,32 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return engine.planSnapshot(policy, check);
   }
 
+  /// Check for a local capture after application, on an age alarm and whenever this call replaces
+  /// the volume reading. The voter runs the codec synchronously. Use a pool that outlives this
+  /// schedule. Give each open its own reading and call again to refresh it before expiry.
+  ///
+  /// @param pool process allowance for this volume
+  /// @param request routine check with minimum zero and a recent volume allowance
+  /// @param validFor time the allowance remains valid from this call, including queue time
+  /// @throws InterruptedException if interrupted while waiting for registration
+  /// @throws IllegalArgumentException for a manual request or nonpositive lifetime
+  public void scheduleSnapshots(SnapshotPool pool, SnapshotPool.Request request, Duration validFor)
+      throws InterruptedException {
+    engine.scheduleSnapshots(pool, request, validFor);
+  }
+
+  /// Return to manual capture after any running save finishes.
+  ///
+  /// @throws InterruptedException if interrupted while waiting for the voter
+  public void stopSnapshots() throws InterruptedException {
+    engine.stopSnapshots();
+  }
+
+  /// {@return the local schedule and last result, available after close}
+  public SnapshotSchedule snapshotSchedule() {
+    return engine.snapshots.view();
+  }
+
   /// Combine a request with earlier work on this voter. On READY the owner can try to save through
   /// the greatest pending minimum with [#saveSnapshot(SnapshotPool, SnapshotPool.Request,
   /// Duration)]. This check starts no writer. BEHIND leaves a future request with the caller.

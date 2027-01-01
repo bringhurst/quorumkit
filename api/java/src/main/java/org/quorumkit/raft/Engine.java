@@ -38,6 +38,7 @@ final class Engine<S, C, R> {
   final NativeDriver driver;
   private final StateMachine<S, C, R> machine;
   private final EventLoop loop;
+  final SnapshotTimer snapshots;
   private final List<Pending<?>> waiting = new ArrayList<>();
   private final SnapshotInterest.Scope snapshotScope = new SnapshotInterest.Scope();
   private final Map<Long, Applied<R>> applied = new HashMap<>();
@@ -113,6 +114,7 @@ final class Engine<S, C, R> {
     this.config = config;
     this.machine = machine;
     this.loop = loop;
+    snapshots = new SnapshotTimer(loop, closing::get);
     this.driver = driver;
     this.simulated = simulated;
     view = new View<>(machine.initialState(), initial.status);
@@ -212,6 +214,7 @@ final class Engine<S, C, R> {
               machine.snapshots(),
               image -> diagnostics = diagnostics.preparing(image),
               reports);
+      var before = view.status();
       accept(turn, started);
       var response = turn.response();
 
@@ -222,6 +225,10 @@ final class Engine<S, C, R> {
       }
 
       waiting.removeIf(pending -> pending.check(loop));
+      if (before.appliedIndex() != response.status.appliedIndex()
+          || before.snapshotIndex() != response.status.snapshotIndex()) {
+        snapshots.changed();
+      }
       return response;
     } catch (Throwable failure) {
       stop(failure);
@@ -635,21 +642,60 @@ final class Engine<S, C, R> {
     return requestSnapshot(pending.targetOn(snapshotScope));
   }
 
+  void scheduleSnapshots(SnapshotPool pool, SnapshotPool.Request request, Duration validFor)
+      throws InterruptedException {
+    if (request.check() != SnapshotPolicy.Check.ROUTINE || request.minimum() != 0) {
+      throw new IllegalArgumentException("Schedule routine checks at the current applied index");
+    }
+    // Include queue time in the life of this allowance. A voter can
+    // receive the reading long after the caller measured the volume.
+    long expires = Math.addExact(loop.now(), Raft.millis(validFor));
+    ask(
+        config.timeout,
+        ignored -> {
+          if (machine.snapshots().isEmpty()) {
+            throw new IllegalStateException("Configure a snapshot codec");
+          }
+          snapshots.start(
+              expires,
+              () -> {
+                long deadline =
+                    Math.min(expires, Math.addExact(loop.now(), Raft.millis(config.timeout)));
+                return checkedCapture(pool, request, new Pending<>(deadline));
+              });
+          return () -> Optional.of(true);
+        });
+  }
+
+  void stopSnapshots() throws InterruptedException {
+    ask(
+        config.timeout,
+        ignored -> {
+          snapshots.disable();
+          return () -> Optional.of(true);
+        });
+  }
+
   SnapshotPool.Result saveUnderPolicy(
       SnapshotPool pool, SnapshotPool.Request request, Duration timeout)
       throws InterruptedException {
     return ask(
         timeout,
         pending -> {
-          try {
-            var result = capture(pool, request, pending);
-            return () -> Optional.of(result);
-          } finally {
-            // An interrupted waiter cannot free buffers still in use by the owner.
-            // The release runs after the last codec or bridge call, even on failure.
-            driver.releaseCapture();
-          }
+          var result = checkedCapture(pool, request, pending);
+          return () -> Optional.of(result);
         });
+  }
+
+  private SnapshotPool.Result checkedCapture(
+      SnapshotPool pool, SnapshotPool.Request request, Pending<?> pending) {
+    try {
+      return capture(pool, request, pending);
+    } finally {
+      // An interrupted waiter cannot free buffers still in use by the owner.
+      // Release after the last codec or bridge call, even on failure.
+      driver.releaseCapture();
+    }
   }
 
   private SnapshotPool.Result capture(
@@ -861,6 +907,7 @@ final class Engine<S, C, R> {
     }
 
     diagnostics = diagnostics.stop();
+    snapshots.stop();
     cancelTick.run();
     waiting.forEach(waiter -> waiter.fail(failure));
     waiting.clear();
