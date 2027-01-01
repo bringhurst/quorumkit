@@ -139,6 +139,20 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     return new Leadership<>(engine, engine.awaitLeader(timeout));
   }
 
+  /// Ask the owner to check the applied prefix between events. The result starts no writer or
+  /// timer. Another event can advance the log before [#saveSnapshot()] takes its own cut.
+  ///
+  /// @param policy local limits
+  /// @param check reason for asking
+  /// @return the local sample and scheduling decision on this open
+  /// @throws IllegalStateException if closed or the state machine has no snapshot codec
+  /// @throws RequestTimeoutException if the configured deadline expires
+  /// @throws InterruptedException if interrupted while waiting for the owner
+  public SnapshotPlan planSnapshot(SnapshotPolicy policy, SnapshotPolicy.Check check)
+      throws InterruptedException {
+    return engine.planSnapshot(policy, check);
+  }
+
   /// Save the current state and compact the log through its applied index. Choose the snapshot
   /// format with [org.quorumkit.machine.StateMachine#snapshotsWith] before opening the replica. The
   /// encoded state can use up to 64 MiB. A refusal leaves the previous image and log intact.

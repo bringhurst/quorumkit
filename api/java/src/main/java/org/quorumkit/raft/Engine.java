@@ -592,6 +592,19 @@ final class Engine<S, C, R> {
     }
   }
 
+  SnapshotPlan planSnapshot(SnapshotPolicy policy, SnapshotPolicy.Check check)
+      throws InterruptedException {
+    return ask(
+        config.timeout,
+        ignored -> {
+          if (machine.snapshots().isEmpty()) {
+            throw new IllegalStateException("Configure a snapshot codec");
+          }
+          var plan = driver.planSnapshot(loop.now(), policy, check);
+          return () -> Optional.of(plan);
+        });
+  }
+
   void snapshot() throws InterruptedException {
     ask(
         config.timeout,

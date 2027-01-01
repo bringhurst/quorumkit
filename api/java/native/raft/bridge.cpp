@@ -35,7 +35,8 @@ enum class Op : int {
   Restart,
   ReadMembership,
   CheckApplied,
-  Prepared
+  Prepared,
+  PlanSnapshot
 };
 
 class Bridge final : public quorumkit::java::Handle {
@@ -112,6 +113,35 @@ class Bridge final : public quorumkit::java::Handle {
     output.Long(seen.edits.first_index);
   }
 
+  // Only positive thresholds reach the bridge. Zero means omitted.
+  // This query must leave the event clock, application and outbox alone.
+  void Plan(TimeMs now, Reader input) {
+    const auto limit = [&]() -> std::optional<uint64_t> {
+      const auto value = input.Number();
+      if (value == 0) return std::nullopt;
+      return value;
+    };
+    const SnapshotPolicy limits{limit(), limit(), limit(), input.Number()};
+    const auto request = static_cast<SnapshotCheck>(input.Byte());
+    input.End();
+
+    SnapshotPlan plan;
+    CheckDriver(endpoint_->driver().PlanSnapshot(now, limits, request, plan));
+    const auto& usage = plan.usage;
+    const auto changes = usage.changes.value_or(LogUsage::Changes{});
+    output.Byte(static_cast<uint8_t>(plan.action));
+    output.Long(plan.deadline_ms.value_or(0));
+    output.Position(usage.snapshot);
+    output.Long(usage.applied);
+    output.Position(usage.tip);
+    output.Byte(usage.since_snapshot.bytes.has_value());
+    output.Long(usage.since_snapshot.bytes.value_or(0));
+    output.Long(usage.waiting.bytes.value_or(0));
+    output.Long(changes.latest_index);
+    output.Byte(changes.oldest_ms.has_value());
+    output.Long(changes.oldest_ms.value_or(0));
+  }
+
   void Run(Op op, TimeMs now, Reader input) {
     output = {};
     uint64_t index = 0;
@@ -122,6 +152,9 @@ class Bridge final : public quorumkit::java::Handle {
       Open(now, input);
     } else if (!endpoint_) {
       throw std::logic_error("Driver closed");
+    } else if (op == Op::PlanSnapshot) {
+      Plan(now, input);
+      return;
     } else if (op == Op::Prepared) {
       const auto ticket = input.Number();
       input.End();
