@@ -36,6 +36,7 @@ void Endpoint::Restart(TimeMs now) {
   driver_.reset();
   calls_.clear();
   updates_.clear();
+  saves_ = {};
 
   // Check the file before opening the log. Even ordinary log recovery
   // can repair a torn tail or remove an obsolete segment.
@@ -107,26 +108,40 @@ void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
 }
 
 std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
+  SaveAttempt attempt(saves_, now, data.size());
   if (store_->Format().empty()) {
+    attempt.Result(SaveResult::kNoReader);
     return std::make_error_code(std::errc::operation_not_supported);
   }
 
   // Both the C peer and Java reach this point. A larger state could
   // compact away the only log a new learner can use to catch up.
   if (data.size() > kSnapshotState) {
+    attempt.Result(SaveResult::kTooLarge);
     return std::make_error_code(std::errc::message_size);
   }
 
   SnapshotPublication publication;
   const auto result = driver().SaveSnapshot(now, [&](const SnapshotMetadata& metadata) {
+    attempt.Encoding(metadata.position);
     const auto image = WriteImage(config_.group_id, store_->Format(), metadata, data);
+    attempt.Publishing(image.size());
     publication = store_->Publish(image);
+    attempt.Published(publication);
     return publication;
   });
 
   // Let the driver record the publication state first. Both language
   // bridges must stop on a storage error, including a failed close.
   if (publication.error) throw ImageWriteError(publication.error);
+
+  // A successful publication can still be followed by a failed prefix
+  // edit. Only the complete driver event earns a successful result.
+  if (!result) {
+    attempt.Result(SaveResult::kSaved);
+  } else if (!publication.published && result == std::errc::invalid_argument) {
+    attempt.Result(SaveResult::kRefused);
+  }
   return result;
 }
 
