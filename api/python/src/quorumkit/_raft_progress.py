@@ -153,6 +153,21 @@ def installations(view: native.Installations) -> Installations:
     )
 
 
+class SnapshotAction(Enum):
+    """Reason to wait or request a new local snapshot."""
+
+    UNCHANGED = 1
+    CLOCK_LIMIT = 2
+    WAIT = 3
+    MISSING_BYTES = 4
+    MANUAL = 5
+    PRESSURE = 6
+    RECOVERED = 7
+    AGE = 8
+    ENTRIES = 9
+    BYTES = 10
+
+
 class SaveResult(Enum):
     """One local capture. An uncertain publication needs a fresh open."""
 
