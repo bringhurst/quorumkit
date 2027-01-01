@@ -353,17 +353,24 @@ cmake --build build-live --target raft_groups
 ./build-live/benchmarks/raft_groups 8 2 each 25
 ./build-live/benchmarks/raft_groups 8 2 hot 25
 ./build-live/benchmarks/raft_groups 8 2 each 25 --append-workers 4
+./build-live/benchmarks/raft_groups 8 2 each 25 --spread --append-workers 4
 ```
 
 The first two numbers give the district count and workers per office
 (1 to 32 each). Each voter can queue 64 requests. After all three copies
-of every file show Dave, the front desk takes calls at 32 scheduled times.
+of every file show Dave, the leaders take calls at 32 scheduled times.
 The fourth argument sets the interval in ms (1 to 1,000). At 25 ms:
 
 * `total` sends 40 calls/s across the districts in turn.
 * `each` sends 40 calls/s to every district.
 * `hot` sends the 17th call to the last district and the other 31 to
   district 0. Check how long the one caller in district 7 waits.
+
+The front desk normally leads every district (`leaders=first`). With
+`--spread`, districts 0, 1 and 2 elect the front desk, north office and
+south office respectively. District 3 starts the cycle again. Each office
+opens the groups in the same order so the same workers still handle each
+voter. Look for `leaders=spread` in the header.
 
 By default each follower saves entries on its replica worker. Add
 `--append-workers N` to give each office 1 to 32 threads for follower
@@ -380,14 +387,14 @@ buffers. Compare fresh processes on the same OS.
 
 Read one line per district. The counters start after warm-up.
 
-* `peak_queue` counts calls posted to the front desk that have yet to
+* `peak_queue` counts calls posted to the leader that have yet to
   reach a worker. `max_wait_us` and `max_reply_us` run from scheduled
   arrival to the worker and to application on the leader, respectively.
 * `events` counts worker reports across the three voters, including RPCs,
   timers and local calls. `wakeups` counts timer callbacks on the replica
   workers. `max_late_ms` measures the longest wait from a scheduled wakeup
   to the worker starting it.
-* `appends` counts `AppendEntries` requests at the two branch listeners,
+* `appends` counts `AppendEntries` requests at the two follower listeners,
   including empty heartbeats. `max_gap_us` is the longest silence at
   either follower within the measurement window.
 * The leader sends a heartbeat after 50 ms of inactivity. A follower
@@ -416,6 +423,65 @@ worker and 15.0 ms for the reply (12.6 to 56.7 ms). At 40 calls/s in
 each of eight districts, moving from two workers to four cut the longest
 wait from 428–508 ms to 271–349 ms. A worker stuck in a save also runs
 fewer timers. Check timer delay alongside the wakeup count.
+
+### Which worker waits for the disk?
+
+Run eight districts on two replica workers per office. Each district
+gets 32 calls at 25 ms intervals. The table shows the median of seven
+runs on the same machine. Each cell measures the longest delay across
+all eight groups. The reply column also gives the range over the runs.
+
+| Leaders | Append workers per office | Worker wait (ms) | Timer delay (ms) | Gap between appends (ms) | Reply (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 0 | 449 | 421 | 496 | 954 (917 to 979) |
+| First | 4 | 448 | 427 | 469 | 970 (925 to 995) |
+| First | 8 | 462 | 439 | 490 | 983 (945 to 1,028) |
+| Spread | 0 | 350 | 311 | 428 | 795 (781 to 897) |
+| Spread | 4 | 304 | 295 | 598 | 755 (590 to 888) |
+| Spread | 8 | 332 | 306 | 584 | 806 (692 to 894) |
+
+Spreading leaders cut the longest worker wait in every run with inline
+saves. The extra storage threads showed no clear gain in reply time.
+With spread leaders, the longest silence at a follower ranged from 415
+to 484 ms with inline saves. Four storage threads raised that range to
+516 to 650 ms. No follower started a pre-vote.
+
+Repeat with `hot` and spread leaders. The last district took 13 to 20 ms
+to answer its one call in both cases. Keep saves inline unless another
+group's disk work holds up this worker.
+
+### Why did the leader step down?
+
+The first office checks for recent quorum contact after 1,000 ms and
+then every 50 ms. It counts from the time it queued each request that
+got a matching reply. The five-second follower timeout controls when
+a follower starts a pre-vote. A busy leader can step down first. See
+[`DelayedQuorumCheck`](../tests/cpp/raft/driver_smoke.cpp) for the
+one-millisecond boundary.
+
+Try running these two processes together. Each starts three listeners
+and opens its own stores. They share the CPU and disk.
+
+```sh
+./build-live/benchmarks/raft_groups 8 1 each 25 &
+inline=$!
+./build-live/benchmarks/raft_groups 8 2 each 25 --append-workers 8 &
+queued=$!
+wait "$inline" || echo 'Inline run failed'
+wait "$queued" || echo 'Worker run failed'
+```
+
+On the M3, both programs lost leadership in all eight paired runs.
+We recorded the request ages at the failed quorum check. In district 3
+one check ran 714 ms late. The latest requests with replies from the
+two followers were 1,173 and 1,129 ms old. Neither counted. A timer
+delay below 1,000 ms can still leave a voter without a quorum.
+
+Keep the failed runs with the workload. A separate series of 91 single
+processes lost five leaders, all in `each` mode with eight districts.
+Another 91 with the age recorder finished. Load and scheduling vary.
+The tables above describe completed runs. They give no guarantee that
+the worker can keep up at that rate.
 
 ### Can Alice write while another district saves a snapshot?
 
@@ -471,6 +537,35 @@ for the slowest reply. All 28 runs checked the snapshot index and name
 on disk. This measures a slow writer with a small image. The application
 still pays to freeze its state. Publication and trimming the log still
 run on the replica worker.
+
+### Can a follower's disk stop the leader of another group?
+
+Put a [follower](raft_live/follower.cpp) on the front desk's worker.
+Its leader sends Shirley at index 1 in term 5. Pause the follower just
+before it saves the new term. Alice now sends 32 corrections to her
+own district. Release the follower when her ninth call is due.
+
+```sh
+./build-live/benchmarks/raft_groups 1 1 total 25 append
+./build-live/benchmarks/raft_groups 1 1 total 25 append --append-workers 1
+```
+
+The follower has to save the term, write the entry, apply Shirley once
+and acknowledge the write. The program reopens the term file and log
+after shutdown. All 28 runs passed these checks. Each row gives the
+median of seven runs on the same machine. The reply column includes
+the range of the longest reply time in each run.
+
+| Replica workers | Append workers | Peak queue | Timer delay (ms) | Gap between appends (ms) | Reply (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 9 | 187 | 221 | 261 (256 to 271) |
+| 1 | 1 | 1 | 6 | 49 | 27 (19 to 166) |
+| 2 | 0 | 1 | 7 | 51 | 21 (19 to 45) |
+| 2 | 1 | 1 | 8 | 50 | 21 (19 to 166) |
+
+One storage thread let the shared worker serve Alice during the pause.
+With two replica workers the groups already ran on separate threads.
+Groups assigned to the same storage thread still wait for one another.
 
 ### When can Alice write again after a restart?
 

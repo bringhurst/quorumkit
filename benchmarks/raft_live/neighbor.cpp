@@ -19,12 +19,17 @@ constexpr std::size_t kQueue = 8;
 
 Neighbor::Neighbor(std::string_view fault, const std::shared_ptr<host::LiveRuntime>& runtime,
                    const std::filesystem::path& root)
-    : fault_(fault), root_(root / "neighbor") {
-  if (fault != "snapshot" && fault != "frozen" && fault != "apply" && fault != "queue" && fault != "disk") {
-    throw std::invalid_argument("choose snapshot, frozen, apply, queue or disk");
+    : fault_(fault), address_(runtime->Address()), root_(root / "neighbor") {
+  if (fault == "append") {
+    OpenFollower(runtime);
+    return;
   }
 
-  const auto peer = runtime->Address() + ":7";
+  if (fault != "snapshot" && fault != "frozen" && fault != "apply" && fault != "queue" && fault != "disk") {
+    throw std::invalid_argument("choose snapshot, frozen, append, apply, queue or disk");
+  }
+
+  const auto peer = address_ + ":7";
   host::LiveReplica::Options options;
   options.replica = {
       .data_directory = root_, .group_id = "neighbor", .local_peer = peer, .snapshot_voters = {{peer}, {}}};
@@ -140,13 +145,23 @@ void Neighbor::HideSegment() {
 }
 
 void Neighbor::Start() {
+  auto paused = paused_.get_future();
+  if (fault_ == "append") {
+    SendAppend();
+    if (paused.wait_for(10s) != std::future_status::ready ||
+        acknowledged_.wait_for(0s) != std::future_status::timeout) {
+      throw std::runtime_error("expected a pending append at the neighboring follower");
+    }
+
+    return;
+  }
+
   auto election = elected_.get_future();
   if (election.wait_for(10s) != std::future_status::ready) {
     throw std::runtime_error("the neighboring voter never won the election");
   }
 
   bool accepted;
-  auto paused = paused_.get_future();
   if (fault_ == "snapshot" || fault_ == "frozen") {
     accepted = replica_->SaveSnapshot([this](auto ec) { saved_ = !ec; });
   } else if (fault_ == "queue") {
@@ -177,6 +192,11 @@ void Neighbor::Check() {
   const auto expected = fault_ == "disk" ? std::errc::no_such_file_or_directory : std::errc{};
   if (stopped_ != expected) {
     throw std::runtime_error("wrong disk error at the neighboring voter: " + stopped_.message());
+  }
+
+  if (fault_ == "append") {
+    CheckAppend();
+    return;
   }
 
   const bool snapshot = fault_ == "snapshot" || fault_ == "frozen";

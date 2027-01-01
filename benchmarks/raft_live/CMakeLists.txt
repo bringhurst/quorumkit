@@ -18,7 +18,7 @@ if(BUILD_TESTING)
   set_tests_properties(raft_live_batch PROPERTIES LABELS live TIMEOUT 45)
 endif()
 
-add_executable(raft_groups groups.cpp neighbor.cpp)
+add_executable(raft_groups groups.cpp neighbor.cpp follower.cpp)
 target_compile_features(raft_groups PRIVATE cxx_std_20)
 target_compile_options(raft_groups PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(raft_groups PRIVATE QuorumKit::BraftRpc)
@@ -36,7 +36,12 @@ if(BUILD_TESTING)
   check_districts(hot 31 0 1)
 
   add_test(NAME raft_groups_appends COMMAND raft_groups 4 1 each 25 --append-workers 2)
-  set_tests_properties(raft_groups_appends PROPERTIES LABELS live TIMEOUT 45)
+  add_test(NAME raft_groups_spread COMMAND raft_groups 3 1 each 25 --spread --append-workers 2)
+  set_tests_properties(raft_groups_appends raft_groups_spread PROPERTIES LABELS live TIMEOUT 45)
+
+  add_test(NAME raft_neighbor_append COMMAND raft_groups 1 1 total 25 append)
+  add_test(NAME raft_neighbor_append_worker COMMAND raft_groups 1 1 total 25 append --append-workers 1)
+  set_tests_properties(raft_neighbor_append raft_neighbor_append_worker PROPERTIES LABELS live TIMEOUT 45)
 
   add_test(NAME raft_neighbor_frozen COMMAND raft_groups 1 1 total 25 frozen)
   set_tests_properties(raft_neighbor_frozen PROPERTIES LABELS live TIMEOUT 45)

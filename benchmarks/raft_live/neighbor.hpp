@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -12,8 +13,8 @@
 
 namespace registry {
 
-// Give the neighboring group one voter. Its work competes for the same
-// replica worker without adding traffic on either follower connection.
+// Compete for the same replica worker. The append case sends one RPC
+// to a follower. The other cases run on a single-voter leader.
 class Neighbor final {
  public:
   Neighbor(std::string_view fault, const std::shared_ptr<quorumkit::braft::LiveRuntime>& runtime,
@@ -29,8 +30,14 @@ class Neighbor final {
   void FillQueue();
   void HideSegment();
 
+  void OpenFollower(const std::shared_ptr<quorumkit::braft::LiveRuntime>& runtime);
+  void SendAppend();
+  void CheckAppend();
+
   const std::string_view fault_;
+  const std::string address_;
   const std::filesystem::path root_;
+  std::future<bool> acknowledged_;
   std::promise<uint64_t> elected_;
   std::promise<void> paused_;
   std::promise<void> resume_;

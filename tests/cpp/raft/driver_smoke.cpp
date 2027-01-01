@@ -116,6 +116,45 @@ void ChangeElectionTiming() {
   assert(!driver->Tick(22) && disk.term_vote.term == 1 && disk.log.size() == 1);
 }
 
+// The owner wakes with B's acknowledgment and an overdue timer. A can
+// commit the correction and still step down in the same millisecond.
+void DelayedQuorumCheck(TimeMs age) {
+  Disk a, b;
+  auto timing = kTiming;
+  timing.election_timeout_ms = 1000;
+  timing.heartbeat_ms = 50;
+  const auto apply = [](uint64_t, const LogEntry&) { return std::error_code{}; };
+  std::error_code ec;
+  auto leader = Driver::Open(Config(), timing, std::make_unique<MemoryStorage>(a), {}, 0, apply, ec);
+  auto config = Config();
+  config.local_peer = "b";
+  auto voter = Driver::Open(config, timing, std::make_unique<MemoryStorage>(b), {}, 0, apply, ec);
+  assert(leader && voter && !ec);
+  ElectWithFollower(*leader, *voter, 1000);
+  ReplicateToFollower(*leader, *voter, 1000, 1000);
+
+  LogPosition edit;
+  assert(!leader->Submit(1100, 1, "Steve", edit));
+  const auto now = 1100 + age;
+  ReplicateToFollower(*leader, *voter, 1101, now);
+  ReplicaView view;
+  assert(!leader->GetView(view) && view.leader_ready && view.applied == edit.index);
+  assert(b.log.back().data == "Steve");
+
+  // Count contact from the request at 1100. The worker handling the
+  // reply now cannot tell how long it sat in the queue.
+  assert(!leader->Tick(now) && !leader->GetView(view));
+  assert(view.term == edit.term && view.committed == edit.index && view.applied == edit.index);
+  if (age < timing.election_timeout_ms) {
+    assert(view.leader_ready && view.role == Role::kLeader);
+  } else {
+    assert(!view.leader_ready && view.role == Role::kFollower);
+    assert(leader->TakeRequests().empty());
+    assert(leader->Submit(now, edit.term, "Shirley", edit) == std::errc::operation_not_permitted);
+    assert(a.log.back().data == "Steve");
+  }
+}
+
 void CatchupUsesElectionTimeout() {
   Disk disk;
   auto options = kTiming;
@@ -583,6 +622,7 @@ int main() {
   quorumkit::raft::test::RejectUnreadableConfiguration();
   quorumkit::raft::test::ObserveFollowingBeforeApply();
   quorumkit::raft::test::ChangeElectionTiming();
+  for (auto age : {999u, 1000u, 1001u}) quorumkit::raft::test::DelayedQuorumCheck(age);
   quorumkit::raft::test::CatchupUsesElectionTimeout();
   quorumkit::raft::test::EndCatchupOnStepdown(false);
   quorumkit::raft::test::EndCatchupOnStepdown(true);
