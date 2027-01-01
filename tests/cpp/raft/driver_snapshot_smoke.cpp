@@ -585,6 +585,20 @@ void OldestChange(bool keep_first) {
   const auto oldest = keep_first ? std::optional<TimeMs>{} : std::optional<TimeMs>{0};
   assert(usage.changes->oldest_ms == oldest);
 
+  // The replacement starts at tick zero. A surviving fee has no clock
+  // from this open. Ask for an early cut instead of guessing its age.
+  const SnapshotPolicy policy{.max_log_bytes = 52, .max_age_ms = 10, .min_gap = 5};
+  SnapshotPlan plan;
+  using Action = SnapshotPlan::Action;
+  const auto timer = driver->NextDeadline();
+  assert(!driver->PlanSnapshot(9, policy, SnapshotCheck::kRoutine, plan));
+  assert(plan.usage.applied == usage.applied && plan.Due() == keep_first);
+  assert(plan.action == (keep_first ? Action::kRecovered : Action::kMissingBytes));
+  assert(plan.deadline_ms == (keep_first ? std::nullopt : std::optional<TimeMs>{10}));
+  assert(!driver->PlanSnapshot(10, policy, SnapshotCheck::kRoutine, plan));
+  assert(plan.Due() && plan.action == (keep_first ? Action::kRecovered : Action::kAge));
+  assert(!plan.deadline_ms && driver->NextDeadline() == timer);
+
   append.previous = usage.tip;
   ++append.leader_commit;
   assert(!driver->ReceiveAppend(10, append, {&fee, 1}, reply) && reply.success);
@@ -598,6 +612,8 @@ void OldestChange(bool keep_first) {
   assert(!driver->GetLogUsage(usage) && usage.changes.value().oldest_ms == oldest);
   assert(!driver->SaveSnapshot(12, [](const auto&) { return SnapshotPublication{.error = {}, .published = true}; }));
   assert(!driver->GetLogUsage(usage) && !usage.changes);
+  assert(!driver->PlanSnapshot(12, policy, SnapshotCheck::kPressure, plan));
+  assert(!plan.Due() && plan.action == Action::kUnchanged);
 
   // A configuration changes the next image even when the host has no
   // command to apply. A later no-op must leave the original time alone.
@@ -613,6 +629,10 @@ void OldestChange(bool keep_first) {
   assert(!driver->ReceiveAppend(27, append, {&noop, 1}, reply) && reply.success);
   assert(!driver->GetLogUsage(usage) && usage.changes.value().oldest_ms == 14);
   assert(usage.changes->latest_index + 1 == usage.applied && usage.since_snapshot.entries == 2);
+  assert(!driver->PlanSnapshot(27, policy, SnapshotCheck::kRoutine, plan));
+  assert(plan.action == Action::kAge && plan.Due());
+  assert(driver->PlanSnapshot(26, policy, SnapshotCheck::kRoutine, plan) == std::errc::invalid_argument);
+  assert(plan.action == Action::kAge && plan.Due());
 }
 
 void CaptureUpdatesSnapshotPosition() {

@@ -108,15 +108,32 @@ void ChargeBytes(const fs::path& path) {
     const auto term = usage(a).tip.term;
     assert(!a.driver().Submit(now, term, "41:7", first));
     assert(a.TakeUpdates().size() == 1);
-    const auto before = usage(a);
+    SnapshotPlan plan;
+    using Action = SnapshotPlan::Action;
+    assert(!a.driver().PlanSnapshot(now, {}, SnapshotCheck::kRoutine, plan));
+    assert(plan.action == Action::kWait && !plan.Due() && !plan.deadline_ms);
+    assert(!a.driver().PlanSnapshot(now, {.max_log_bytes = 52}, SnapshotCheck::kRoutine, plan));
+    assert(plan.action == Action::kBytes && plan.Due());
+    const auto before = plan.usage;
     assert(before.since_snapshot.bytes == 52 && before.waiting.bytes == 0);
     assert(before.changes.value().oldest_ms == now && before.changes->latest_index == first.index);
+    assert(!a.driver().PlanSnapshot(now, {.max_log_entries = 2}, SnapshotCheck::kRoutine, plan));
+    assert(plan.action == Action::kEntries && plan.Due());
 
+    // A query cannot start a writer or move the cut.
+    assert(!a.Saves().Latest() && !usage(a).snapshot.index);
     assert(!a.SaveSnapshot(now, "7/41:7"));
     const auto saved = usage(a);
     assert(saved.snapshot.index == first.index && saved.since_snapshot.bytes == 0 && !saved.changes);
     assert(!a.driver().Submit(now, term, "42:2", second));
     assert(a.TakeUpdates().size() == 1 && usage(a).since_snapshot.bytes == 28);
+    const SnapshotPolicy gap{.max_log_bytes = 28, .min_gap = 2};
+    assert(!a.driver().PlanSnapshot(now, gap, SnapshotCheck::kRoutine, plan) && !plan.Due());
+    assert(!a.driver().PlanSnapshot(now, gap, SnapshotCheck::kManual, plan) && plan.action == Action::kManual);
+    assert(!a.driver().PlanSnapshot(now, gap, SnapshotCheck::kPressure, plan) && plan.action == Action::kPressure);
+    assert(a.driver().PlanSnapshot(now, {.max_age_ms = 0}, SnapshotCheck::kRoutine, plan) ==
+           std::errc::invalid_argument);
+    assert(plan.action == Action::kPressure && usage(a).snapshot.index == first.index);
   }
 
   Endpoint a({"fees", "a", {}}, {}, path, false, "book/1", 0);

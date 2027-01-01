@@ -161,6 +161,41 @@ struct LogUsage {
   std::optional<Changes> changes{};  // Empty for a quiet prefix of no-ops.
 };
 
+// A missing threshold disables that trigger. Enabled limits and the
+// minimum entry gap must be positive. Manual capture is the default.
+struct SnapshotPolicy {
+  std::optional<uint64_t> max_log_entries{};
+  std::optional<uint64_t> max_log_bytes{};
+  std::optional<TimeMs> max_age_ms{};
+  uint64_t min_gap = 1;
+};
+
+enum class SnapshotCheck : uint8_t { kRoutine, kManual, kPressure };
+
+struct SnapshotPlan {
+  enum class Action : uint8_t {
+    kUnchanged = 1,
+    kClockLimit,
+    kWait,
+    kMissingBytes,
+    kManual,
+    kPressure,
+    kRecovered,
+    kAge,
+    kEntries,
+    kBytes,
+  };
+
+  LogUsage usage;
+  Action action = Action::kUnchanged;
+  std::optional<TimeMs> deadline_ms;  // Next age check, even if bytes are missing.
+
+  [[nodiscard]] bool Due() const {
+    return action == Action::kManual || action == Action::kPressure || action == Action::kRecovered ||
+           action == Action::kAge || action == Action::kEntries || action == Action::kBytes;
+  }
+};
+
 struct ReplicaView {
   Role role;
   uint64_t term;
@@ -312,6 +347,13 @@ class Driver final {
   [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
                                                         protocol::SnapshotResponse& reply,
                                                         InstallProgress* progress = nullptr);
+
+  // Inspect one sample without advancing the clock or starting work. A
+  // due plan asks the host to reserve space and freeze usage.applied.
+  // Sample again after another event. On error leave plan untouched.
+  [[nodiscard]] std::error_code PlanSnapshot(TimeMs now, const SnapshotPolicy& policy, SnapshotCheck request,
+                                             SnapshotPlan& plan) const;
+
   // The cut includes the last applied entry. At INT64_MAX the next log
   // index would not fit on disk. Refuse that cut before calling capture.
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const CaptureSnapshot& capture);
