@@ -85,6 +85,21 @@ static void CheckImage(const struct Registry* registry, uint64_t term, bool rest
   assert(view.log.tip.index >= view.log.committed && view.log.committed >= view.log.applied && view.log.applied >= gus);
   assert(view.last_restore.index == (restored ? cut : 0) && view.last_restore.term == (restored ? term : 0));
   assert(view.last_update.index == gus && view.last_update.term == term);
+
+  // Only the writer captured this image. records.py also checks the
+  // bytes on disk, including the four-byte file frame omitted here.
+  quorumkit_raft_snapshot_saves batch;
+  assert(quorumkit_raft_peer_take_saves(registry->peer, &batch) == QUORUMKIT_RAFT_PEER_OK);
+  assert(batch.count == (restored ? 0u : 1u) && !batch.dropped);
+  quorumkit_raft_snapshot_save last;
+  const quorumkit_raft_peer_result status = quorumkit_raft_peer_latest_save(registry->peer, &last);
+  assert(status == (restored ? QUORUMKIT_RAFT_PEER_EMPTY : QUORUMKIT_RAFT_PEER_OK));
+  if (!restored) {
+    assert(last.result == QUORUMKIT_RAFT_SAVE_COMPLETE && last.cut.term == term && last.cut.index == cut);
+    assert(last.state_bytes == (registry->transfer ? kImageSize : 12));
+    assert(last.image_bytes == (registry->transfer ? kImageSize + 66 : 77));
+    assert(last.image_bytes == batch.records[0].image_bytes);
+  }
 }
 
 static void Step(struct Registry* registry) {

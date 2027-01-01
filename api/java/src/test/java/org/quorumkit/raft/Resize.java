@@ -110,7 +110,9 @@ final class Resize {
         });
   }
 
-  private static void checkImage(Diagnostics view, long term, boolean transfer, boolean restored) {
+  private static void checkImage(
+      Replica<?, ?, ?> owner, long term, boolean transfer, boolean restored) {
+    var view = owner.diagnostics();
     long cut = transfer ? 2 : 20;
     long gus = transfer ? 6 : 21;
     var log = view.log();
@@ -129,6 +131,22 @@ final class Resize {
         || !view.lastRestore().equals(activation)
         || !view.lastUpdate().orElseThrow().equals(new CommitPosition("registry", term, gus))) {
       throw new AssertionError(view);
+    }
+
+    var batch = owner.takeSnapshotSaves();
+    if (batch.dropped() != 0
+        || batch.records().size() != (restored ? 0 : 1)
+        || !owner.latestSnapshotSave().equals(batch.records().stream().findFirst())) {
+      throw new AssertionError(batch);
+    }
+    if (!restored) {
+      var save = batch.records().getFirst();
+      if (save.result() != SnapshotSave.Result.COMPLETE
+          || !save.cut().orElseThrow().equals(snapshot)
+          || save.stateBytes() != (transfer ? IMAGE_SIZE : 12)
+          || save.imageBytes() != (transfer ? IMAGE_SIZE + 66 : 77)) {
+        throw new AssertionError(save);
+      }
     }
   }
 
@@ -155,7 +173,7 @@ final class Resize {
           if (restores.get() != 1) {
             throw new AssertionError("Missing restore");
           }
-          checkImage(learner.diagnostics(), 2, /* transfer= */ true, /* restored= */ true);
+          checkImage(learner, 2, /* transfer= */ true, /* restored= */ true);
         }
         serve(Path.of(args[4]), learner.readLocal());
       }
@@ -167,7 +185,7 @@ final class Resize {
         var last = new CommitPosition(args[5], Long.parseLong(args[6]), Long.parseLong(args[7]));
         var state = replica.readAtLeast(last, WAIT);
         if (restore) {
-          checkImage(replica.diagnostics(), last.term(), transfer, /* restored= */ true);
+          checkImage(replica, last.term(), transfer, /* restored= */ true);
         }
         if (replay) {
           if (restores.get() != 1) {
@@ -190,8 +208,7 @@ final class Resize {
         change(leader, List.of("b"), /* add= */ true);
         membership(leader);
         var state = leader.submit("Gus", WAIT);
-        checkImage(
-            replica.diagnostics(), leader.term(), /* transfer= */ true, /* restored= */ false);
+        checkImage(replica, leader.term(), /* transfer= */ true, /* restored= */ false);
         serve(Path.of(args[4]), state);
         return;
       }
@@ -206,8 +223,7 @@ final class Resize {
 
         var state = leader.submit("Gus", WAIT);
         if (snapshot) {
-          checkImage(
-              replica.diagnostics(), leader.term(), /* transfer= */ false, /* restored= */ false);
+          checkImage(replica, leader.term(), /* transfer= */ false, /* restored= */ false);
         }
         report(state);
         return;

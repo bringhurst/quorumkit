@@ -63,6 +63,17 @@ def check_image(
     assert view.last_restore == (cut if restored else None)
     assert view.last_update == gus
 
+    batch = peer.take_snapshot_saves()
+    assert batch.dropped == 0
+    if restored:
+        assert not batch.records and peer.latest_snapshot_save is None
+    else:
+        (saved,) = batch.records
+        assert peer.latest_snapshot_save == saved
+        assert saved.result is raft.SaveResult.COMPLETE and saved.cut == cut
+        assert saved.state_bytes == (IMAGE_SIZE if transfer else 12)
+        assert saved.image_bytes == (IMAGE_SIZE + 66 if transfer else 77)
+
 
 def main(
     phase: str, local: str, log: str, keys: str, running: str, *last: str

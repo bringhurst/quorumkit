@@ -19,7 +19,7 @@ using quorumkit::raft::Peer;
 
 constexpr size_t kImageSize = 64 * 1024 * 1024;
 
-void CheckImage(const Peer& peer, uint64_t term, bool transfer, bool restored) {
+void CheckImage(Peer& peer, uint64_t term, bool transfer, bool restored) {
   const uint64_t cut = transfer ? 2 : 20;
   const uint64_t gus = transfer ? 6 : 21;
   const auto view = peer.GetDiagnostics();
@@ -30,6 +30,16 @@ void CheckImage(const Peer& peer, uint64_t term, bool transfer, bool restored) {
   assert(view.last_restore.has_value() == restored);
   assert(!restored || (view.last_restore->term == term && view.last_restore->index == cut));
   assert(view.last_update.value().term == term && view.last_update->index == gus);
+
+  const auto batch = peer.TakeSnapshotSaves();
+  assert(!batch.dropped && batch.records.size() == (restored ? 0u : 1u));
+  assert(peer.LatestSnapshotSave().has_value() == !restored);
+  if (!restored) {
+    const auto& saved = batch.records.at(0);
+    assert(saved.result == Peer::SaveResult::kComplete && saved.cut.value().term == term && saved.cut->index == cut);
+    assert(saved.state_bytes == (transfer ? kImageSize : 12));
+    assert(saved.image_bytes == (transfer ? kImageSize + 66 : 77));
+  }
 }
 
 Peer Open(Peer::Options options, bool reopen) {
