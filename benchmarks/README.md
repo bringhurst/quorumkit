@@ -273,6 +273,45 @@ limit matters when a large group misses the same decisions. Each decision
 also costs a reply on first delivery. In this example C sends 67 bytes
 per decision it hears about. The table counts only A's retry traffic.
 
+### Where did the retry spend its time?
+
+C missed slots 384 through 640 in a log of 1,024 commands. A already
+knows which slots to send. It walks the missing slots in order and
+encodes 257 decisions in two calls. After timing the retry we compare
+each packet with the decision C missed. We deliver the packets and
+acknowledgments. C must reach slot 1,024 and A's next retry must send
+nothing. A makes no new disk writes.
+
+The profile led to `std::string::push_back`. A wrote each ballot and
+slot number one byte at a time. [The writer](../api/cpp/src/bytes/record_io.hpp)
+now fills a four or eight byte field on the stack and appends it once.
+B uses the same code to answer a duplicate accept. C uses it to take
+over the log.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter='^Paxos(Missing|Duplicate|Retry|Takeover|Window|Publish)' \
+  --benchmark_min_time=0.055s
+```
+
+We ran that command nine times per build on an Apple M3 with macOS
+27.3.1, Apple Clang 21 and Lean 4.36.0. Each pair ran in random order
+with Release builds. Here are median wall times and ranges in µs for
+1,024 commands. Packet counts and byte counts matched for all 28 cases.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Retry 256 slots to B and C | 56.02 (55.48 to 59.20) | 44.24 (43.52 to 44.51) |
+| Fill one slot at C | 0.182 (0.179 to 0.188) | 0.133 (0.129 to 0.135) |
+| Fill 257 slots at C | 49.66 (49.12 to 50.94) | 37.34 (37.07 to 38.07) |
+| Answer a duplicate accept at B | 0.200 (0.199 to 0.210) | 0.155 (0.154 to 0.157) |
+| Take over at C | 1,224 (1,204 to 1,243) | 1,139 (1,107 to 1,155) |
+
+The 257-slot gap cost 193 ns per missing slot before the change and
+145 ns afterwards. An empty retry took 4 ns in both builds. A takeover
+with a 65,537-byte checkpoint and eight open slots took about 506 µs
+in both builds.
+
 ## What did the checkpoint save?
 
 Keep eight live commands. Put the checkpoint at slot 8, then at slot
