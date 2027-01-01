@@ -75,7 +75,9 @@ class District {
 
     host::LiveReplica::Callbacks callbacks;
     callbacks.view = [this, voter](const auto& view) { Observe(voter, view); };
-    callbacks.failed = [this](auto) { Fail(); };
+    callbacks.failed = [this, voter](auto error) {
+      Fail("voter " + std::to_string(voter) + " stopped: " + error.message());
+    };
     callbacks.timer = [this](host::TimeMs due, host::TimeMs started) {
       std::scoped_lock lock(mutex_);
       if (measuring_) {
@@ -124,8 +126,10 @@ class District {
       }
 
       quorumkit::raft::LogPosition position;
-      if (driver.Submit(now, term_, call.command, position) || position.term != term_ || position.index != index + 2) {
-        Fail();
+      if (auto error = driver.Submit(now, term_, call.command, position)) {
+        Fail("submit call " + std::to_string(index) + ": " + error.message());
+      } else if (position.term != term_ || position.index != index + 2) {
+        Fail("wrong position for call " + std::to_string(index));
       }
     };
     if (!leader.Post(write)) {
@@ -155,8 +159,9 @@ class District {
   // Report only after joining all voters. A failed callback can arrive
   // after the last application and must still fail the run.
   void Report() const {
-    if (failed_ || queued_ || !std::ranges::all_of(applied_, [&](auto count) { return count == issued_; })) {
-      throw std::runtime_error("late failure in " + name_);
+    CheckFailure();
+    if (queued_ || !std::ranges::all_of(applied_, [&](auto count) { return count == issued_; })) {
+      throw std::runtime_error("unfinished work in " + name_);
     }
 
     Clock::duration delay{}, latency{};
@@ -194,11 +199,15 @@ class District {
 
     round_[voter] = status.pre_vote_round;
     if (!view.leader_ready) {
+      if (!voter && term_ && status.role != QUORUMKIT_RAFT_LEADER) {
+        Stop("lost leadership in term " + std::to_string(term_));
+      }
+
       return;
     }
 
     if (voter || (term_ && term_ != status.hard_state.term)) {
-      failed_ = true;
+      Stop("new leader at voter " + std::to_string(voter) + " in term " + std::to_string(status.hard_state.term));
     } else if (!term_) {
       // Once published, this term stays fixed until all workers join.
       term_ = status.hard_state.term;
@@ -213,7 +222,7 @@ class District {
     std::scoped_lock lock(mutex_);
     const auto i = applied_[voter]++;
     if (i >= calls_.size() || index != i + 2 || payload != calls_[i].command) {
-      failed_ = true;
+      Stop("wrong command at voter " + std::to_string(voter) + " index " + std::to_string(index));
     } else if (!voter) {
       calls_[i].reply = Clock::now();
     }
@@ -221,17 +230,33 @@ class District {
     changed_.notify_one();
   }
 
-  void Fail() {
+  // Save the first cause under the district lock. A lost election can
+  // also make every later command fail its term check.
+  void Stop(std::string reason) {
+    if (failure_.empty()) {
+      failure_ = std::move(reason);
+      changed_.notify_one();
+    }
+  }
+
+  void Fail(std::string reason) {
     std::scoped_lock lock(mutex_);
-    failed_ = true;
-    changed_.notify_one();
+    Stop(std::move(reason));
+  }
+
+  void CheckFailure() const {
+    if (!failure_.empty()) {
+      throw std::runtime_error(name_ + ": " + failure_ + ", longest timer delay " + std::to_string(late_ms_) + " ms");
+    }
   }
 
   void Wait(const auto& ready) {
     std::unique_lock lock(mutex_);
-    if (!changed_.wait_for(lock, 10s, [&] { return failed_ || ready(); }) || failed_) {
-      throw std::runtime_error("election or write failed in " + name_);
+    if (!changed_.wait_for(lock, 10s, [&] { return !failure_.empty() || ready(); })) {
+      throw std::runtime_error("timed out in " + name_);
     }
+
+    CheckFailure();
   }
 
   struct Call {
@@ -244,7 +269,7 @@ class District {
   std::size_t issued_ = 0;
   std::mutex mutex_;
   std::condition_variable changed_;
-  bool failed_ = false;
+  std::string failure_;
   bool measuring_ = false;
   uint64_t term_ = 0;
   std::array<uint64_t, kVoters> round_{};
