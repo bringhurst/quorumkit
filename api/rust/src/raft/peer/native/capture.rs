@@ -10,12 +10,13 @@ use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
 use std::time::{Duration, Instant};
 
-/// Pacing for local snapshot staging. A cancellation gives no rate refund.
+/// Pacing for a staging pool or one voter's outbound snapshot requests.
+/// The writer and sender have separate credit. Cancellation gives no refund.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SnapshotRate {
     /// Refill per second on the shared pool clock.
     pub bytes_per_second: u64,
-    /// Maximum credit. Must cover a whole stage.
+    /// Maximum credit. Must cover a whole stage or the largest legal packet.
     pub burst_bytes: u64,
 }
 

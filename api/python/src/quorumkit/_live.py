@@ -35,6 +35,7 @@ from quorumkit._snapshot_policy import (
     SnapshotCheck,
     SnapshotPlan,
     SnapshotPolicy,
+    SnapshotRate,
     plan,
 )
 from quorumkit._voters import encode_name as _name
@@ -913,6 +914,30 @@ class Peer(Session):
             return self._saves.take(self._handle)
         with self._call():
             return self._saves.take(self._handle)
+
+    def pace_snapshot_transfers(self, rate: SnapshotRate) -> None:
+        """Set the outbound snapshot rate once per open, across all peers.
+
+        A 68 MiB burst covers the largest packet. Every retry pays again.
+        """
+        with self._call():
+            if self._prepare_restore is None:
+                raise ValueError("Open the voter with a snapshot reader")
+            if not isinstance(rate, SnapshotRate):
+                raise TypeError("Pass a SnapshotRate")
+
+            status = self._lib.quorumkit_raft_peer_pace_snapshot_transfers(
+                self._handle,
+                uint64(rate.bytes_per_second),
+                uint64(rate.burst_bytes),
+            )
+            if status == native.INVALID:
+                raise ValueError("Invalid or repeated snapshot transfer rate")
+            if status == native.BUSY:
+                raise BusyError("Cannot allocate the snapshot rate limit")
+            if status != native.OK:
+                self._stop()
+                raise RuntimeError("Cannot set the snapshot transfer rate")
 
     def plan_snapshot(
         self,

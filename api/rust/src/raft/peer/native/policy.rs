@@ -1,7 +1,7 @@
 //! Can a fee trigger a cut now? Give the driver one owner tick and
 //! return its decision with the prefix it measured.
 
-use super::{Handle, LogPosition, PeerError, check};
+use super::{Handle, LogPosition, PeerError, SnapshotRate, check};
 use std::ffi::{c_int, c_void};
 use std::mem::MaybeUninit;
 use std::time::{Duration, Instant};
@@ -154,6 +154,11 @@ struct Advice {
 }
 
 unsafe extern "C" {
+    fn quorumkit_raft_peer_pace_snapshot_transfers(
+        handle: *mut c_void,
+        rate: u64,
+        burst: u64,
+    ) -> c_int;
     fn quorumkit_raft_peer_plan_snapshot(
         handle: *mut c_void,
         now: u64,
@@ -244,6 +249,17 @@ impl TryFrom<SnapshotPolicy> for Policy {
 }
 
 impl Handle {
+    pub fn pace_snapshot_transfers(&mut self, rate: SnapshotRate) -> Result<(), PeerError> {
+        // SAFETY: The voter is exclusively borrowed. C copies both counters.
+        check(unsafe {
+            quorumkit_raft_peer_pace_snapshot_transfers(
+                self.0.as_ptr(),
+                rate.bytes_per_second,
+                rate.burst_bytes,
+            )
+        })
+    }
+
     pub fn plan_snapshot(
         &mut self,
         start: Instant,

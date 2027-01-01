@@ -463,6 +463,11 @@ def library() -> ctypes.CDLL:
         Ticket,
         Bytes,
     ]
+    lib.quorumkit_raft_peer_pace_snapshot_transfers.argtypes = [
+        _handle,
+        _word,
+        _word,
+    ]
     lib.quorumkit_raft_peer_plan_snapshot.argtypes = [
         _handle,
         _word,

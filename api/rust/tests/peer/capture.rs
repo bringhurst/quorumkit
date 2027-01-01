@@ -198,6 +198,23 @@ fn replay_uses_the_voter_clock() -> Result<(), PeerError> {
     let opened = start + Duration::from_secs(1);
     let mut now = opened + Duration::from_secs(3);
     let mut a = registry.create("a", &["a"], opened)?;
+    let rate = SnapshotRate {
+        bytes_per_second: 4096,
+        burst_bytes: 68 << 20,
+    };
+    assert!(matches!(
+        a.pace_snapshot_transfers(SnapshotRate {
+            burst_bytes: 4096,
+            ..rate
+        }),
+        Err(PeerError::Invalid)
+    ));
+    a.pace_snapshot_transfers(rate)?;
+    assert!(matches!(
+        a.pace_snapshot_transfers(rate),
+        Err(PeerError::Invalid)
+    ));
+
     a.tick(now)?;
     let term = a.status()?.term;
     a.propose(now, term, b"Dave")?;

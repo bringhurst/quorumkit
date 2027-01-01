@@ -831,6 +831,12 @@ impl<M: StateMachine> Peer<M> {
         self.run(now, |handle, ms| handle.complete(ms, sender, ticket, reply))
     }
 
+    /// Set the outbound snapshot rate once per open. A 68 MiB burst covers
+    /// the largest packet. Every destination and retry shares this credit.
+    pub fn pace_snapshot_transfers(&mut self, rate: SnapshotRate) -> Result<(), PeerError> {
+        self.with_handle(|handle| handle.pace_snapshot_transfers(rate))
+    }
+
     /// Check the applied prefix without advancing the clock or starting
     /// a writer. Sample again if another event runs before capture.
     pub fn plan_snapshot(
