@@ -82,6 +82,78 @@ and keep their logs in memory.
 | `JointCommit/1024/1` | 155 (148–172) | 1.35 (1.33–1.57) |
 | `FollowerCatchUp/4096` | 7,387 (7,088–7,412) | 2,179 (2,102–2,256) |
 
+### How many times does the front desk read one correction?
+
+Run [WriteBurst](raft_burst.cpp) with one, three or five offices. The
+four numbers give the voter count, corrections per burst, maximum
+outstanding appends per follower and bytes per correction.
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter=WriteBurst --benchmark_repetitions=5
+```
+
+In `WriteBurst/3/64/1/64` Alice corrects 64 files starting at 1042.
+Submit every change before delivering the first reply. Each follower
+gets one entry. The next heartbeat carries the other 63. Check the
+leader's application order and the work per burst:
+
+* `log_saves` counts 64 calls to replace the leader's suffix in memory.
+* `log_reads` counts 192 reads at the leader. Each entry goes to the
+  two followers and then to the local application.
+* `append_requests` counts four requests. `payload_bytes` counts 8,192
+  bytes of command data across those requests.
+* `virtual_ms` counts the 100 ms until the heartbeat. The host jumps
+  there as soon as it runs out of packets.
+
+The Time column measures elapsed time from the first submission through
+processing the last reply. The CPU column also includes opening and
+closing the group, electing the leader and applying its opening barrier.
+Every iteration starts with empty disks and the same delivery order.
+
+We tried keeping the match vector in each replica and clearing it before
+`CheckCommit`. On the same M3, ten runs of `WriteBurst/3/64/1/64` took
+75.5 µs per burst (74.4 to 78.5) with a local vector and 75.7 µs (73.8 to
+76.3) with reuse. The difference fits inside the run-to-run variation.
+The driver keeps the vector local so a large voter list leaves no buffer
+behind after a change.
+
+### Which readers can share a quorum round?
+
+The front desk has applied Alice's correction to file 1042. Now 64
+readers ask how many corrections it has applied. The first 32 are
+waiting when the front desk starts the round. The rest arrive before
+the first reply. Can those replies cover the late arrivals?
+
+```sh
+./build-perf/benchmarks/quorumkit_benchmarks \
+  --benchmark_filter=ReadBurst --benchmark_repetitions=7 --benchmark_min_time=0.08s
+```
+
+The arguments give the voter count and maximum readers per round.
+Freeze the first batch before calling `BeginReadQuorum`. After delivery,
+`CheckReadQuorum` checks the term, membership and application position.
+Answer that batch before handling another driver event. Start a fresh
+round for everyone still waiting. Each caller should get 1.
+
+Here are the elapsed times for all 64 calls on the same M3. The table
+shows the median and range across seven runs. Every round sends one
+request to each follower. The voters use memory and replies arrive in
+send order with zero network delay.
+
+| Voters | Readers per round | Rounds | Requests | Time in µs |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 64 | 128 | 117 (117 to 120) |
+| 3 | 32 | 2 | 4 | 3.97 (3.93 to 4.09) |
+| 5 | 1 | 64 | 256 | 257 (256 to 264) |
+| 5 | 32 | 2 | 8 | 8.45 (8.35 to 8.59) |
+
+[Delay one reply](../tests/cpp/raft/driver_reads_smoke.cpp) in
+`SeparateReadRounds`. The archive's first reply reaches the front desk
+during Dave's round. It comes from a request sent before Dave asked.
+Dave has to wait. The archive takes over before the next reply, so the
+front desk can no longer answer him.
+
 ## Which group has the file?
 
 Alice has 65,536 files to check at the National Goose Registry. How much

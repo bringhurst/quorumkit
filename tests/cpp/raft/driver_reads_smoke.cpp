@@ -204,6 +204,60 @@ void WaitForReadQuorum() {
   assert(membership.term == 1 && membership.configuration_index == 3);
 }
 
+// A is the front desk, B the north office and C the archive. B replies
+// in time for Alice and Bob. C's reply arrives during Dave's round.
+// Can A count it for Dave too?
+void SeparateReadRounds() {
+  Disk disk;
+  std::error_code ec;
+  auto leader = Driver::Open(
+      Config({"a", "b", "c"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, ec);
+  assert(leader && !ec && !leader->Tick(40));
+
+  for (const auto term : {0u, 1u}) {
+    const auto election = leader->TakeRequests();
+    assert(election.size() == 2);
+    const Reply vote = protocol::VoteResponse{.term = term, .granted = true, .previous_term = {}};
+    assert(!leader->Complete(40, election.front().token, &vote));
+  }
+
+  const Reply saved = protocol::AppendResponse{.term = 1, .success = true, .last_index = 1, .read_only = {}};
+  const auto opening = leader->TakeRequests();
+  assert(opening.size() == 2);
+  for (const auto& request : opening) {
+    assert(!leader->Complete(40, request.token, &saved));
+  }
+  assert(leader->AppliedIndex() == 1);
+
+  ReadQuorum first;
+  assert(!leader->BeginReadQuorum(41, 1, first));
+  const auto one = leader->TakeRequests();
+  assert(one.size() == 2 && one[0].token.peer == "b" && one[1].token.peer == "c");
+  assert(!leader->Complete(42, one[0].token, &saved));
+  assert(!leader->CheckReadQuorum(first));
+
+  // Dave joined after the requests went out. The second round can
+  // contact B immediately. C still has the first request in flight.
+  ReadQuorum second;
+  assert(!leader->BeginReadQuorum(42, 1, second));
+  const auto two = leader->TakeRequests();
+  assert(two.size() == 1 && two[0].token.peer == "b");
+  assert(!leader->Complete(43, one[1].token, &saved));
+  assert(leader->CheckReadQuorum(second) == std::errc::resource_unavailable_try_again);
+
+  // B's fresh reply arrives after C takes over. Neither round can
+  // authorize another read in the new term.
+  protocol::AppendResponse response;
+  const protocol::AppendHeader takeover{
+      .route = {.group = "g", .from = "c", .to = "a"}, .term = 2, .previous = {1, 1}, .leader_commit = 1};
+  assert(!leader->ReceiveAppend(44, takeover, {}, response) && response.success);
+  assert(!leader->Complete(45, two[0].token, &saved));
+  assert(leader->CheckReadQuorum(first) == std::errc::operation_not_permitted);
+  assert(leader->CheckReadQuorum(second) == std::errc::operation_not_permitted);
+  assert(disk.log.size() == 1);
+}
+
 // C replies to a fresh append while D is still catching up. A needs B.
 void ReadWithLearners() {
   Disk a, b;
@@ -516,6 +570,7 @@ void ReadWithinLeaderLease() {
 int main() {
   quorumkit::raft::test::WaitForReadBarrier();
   quorumkit::raft::test::WaitForReadQuorum();
+  quorumkit::raft::test::SeparateReadRounds();
   quorumkit::raft::test::ReadWithLearners();
   quorumkit::raft::test::ReadDuringPromotion();
   quorumkit::raft::test::ReopenMembership();
