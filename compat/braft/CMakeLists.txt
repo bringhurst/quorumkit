@@ -534,3 +534,7 @@ if(QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS)
   set_tests_properties(quorumkit-stock-braft quorumkit-rolling-handoff quorumkit-peer-addresses
     quorumkit-snapshot-timer quorumkit-snapshot-stop quorumkit-snapshot-retry PROPERTIES LABELS interop TIMEOUT 60)
 endif()
+
+if(TARGET quorumkit_braft_rpc AND (QUORUMKIT_BUILD_BENCHMARKS OR QUORUMKIT_BUILD_BRAFT_INTEROP_TESTS))
+  add_subdirectory(../../benchmarks/raft_live raft_live)
+endif()
