@@ -132,13 +132,18 @@ bool ParseSegmentName(std::string_view name, Segment& segment) {
   return true;
 }
 
-std::error_code ListSegments(const std::filesystem::path& directory, std::vector<Segment>& segments) {
+std::error_code ListSegments(const std::filesystem::path& directory, std::vector<Segment>& segments,
+                             uint64_t* other_names = nullptr) {
   std::error_code ec;
   std::filesystem::directory_iterator it(directory, ec);
   for (; !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
     const auto name = it->path().filename().string();
     const std::string_view view = name;
-    if (!view.starts_with(kClosedPrefix) || view == "log_meta" || view.ends_with(".tmp")) {
+    if (view == "log_meta") continue;
+    if (!view.starts_with(kClosedPrefix) || view.ends_with(".tmp")) {
+      // The marker cannot establish ownership of an unrelated name.
+      // Count it for inspection without opening it or following a link.
+      if (other_names) ++*other_names;
       continue;
     }
 
@@ -165,13 +170,15 @@ std::string ClosedSegmentName(int64_t first, int64_t last) {
   return std::string{kClosedPrefix} + IndexName(first) + "_" + IndexName(last);
 }
 
-std::error_code ReadSegmentSize(int fd, off_t& size) {
+std::error_code ReadSegmentSize(int fd, SegmentUse use, off_t& size) {
   struct stat info{};
   if (fstat(fd, &info) < 0) {
     return SysError();
   }
 
-  if (!S_ISREG(info.st_mode) || info.st_size < 0) {
+  // Recovery may trim even a closed segment during suffix repair.
+  // Check the open descriptor before the first edit to any segment.
+  if (!S_ISREG(info.st_mode) || info.st_size < 0 || (use == SegmentUse::kLog && info.st_nlink != 1)) {
     return Corruption();
   }
 
@@ -228,10 +235,10 @@ std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_byt
   return ReadRecord(read, bytes, max_entry_bytes, offset, record);
 }
 
-std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t> closed_last,
+std::error_code ScanSegmentRecords(int fd, SegmentUse use, int64_t first, std::optional<int64_t> closed_last,
                                    std::size_t max_entry_bytes, std::vector<RecordLocation>& records, off_t& bytes) {
   off_t size = 0;
-  if (auto ec = ReadSegmentSize(fd, size)) {
+  if (auto ec = ReadSegmentSize(fd, use, size)) {
     return ec;
   }
 
@@ -312,8 +319,8 @@ std::error_code ScanSegment(int dir, std::size_t max_entry_bytes, Segment& segme
     return SysError();
   }
 
-  return detail::ScanSegmentRecords(file.Get(), segment.first, segment.closed_last, max_entry_bytes, segment.records,
-                                    segment.bytes);
+  return detail::ScanSegmentRecords(file.Get(), detail::SegmentUse::kLog, segment.first, segment.closed_last,
+                                    max_entry_bytes, segment.records, segment.bytes);
 }
 
 std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_bytes) {
@@ -323,7 +330,7 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
   }
 
   off_t bytes = 0;
-  if (auto ec = ReadSegmentSize(file.Get(), bytes)) {
+  if (auto ec = ReadSegmentSize(file.Get(), detail::SegmentUse::kLog, bytes)) {
     return ec;
   }
 
@@ -342,13 +349,13 @@ std::error_code TrimOpenSegment(int dir, const Segment& segment, off_t keep_byte
 // tail. A missing log_meta is legal only in an empty directory.
 std::error_code ScanLog(const std::filesystem::path& path, int directory, std::size_t max_entry_bytes,
                         std::optional<int64_t>& first_index, std::vector<Segment>& segments,
-                        std::vector<Segment>& obsolete) {
+                        std::vector<Segment>& obsolete, uint64_t* other_names = nullptr) {
   if (auto ec = LoadFirstLogIndex(path, first_index)) {
     return ec;
   }
 
   std::vector<Segment> files;
-  if (auto ec = ListSegments(path, files)) {
+  if (auto ec = ListSegments(path, files, other_names)) {
     return ec;
   }
 
@@ -475,14 +482,14 @@ std::error_code detail::InspectSegments(const std::filesystem::path& path, int d
                                         LogPositions positions, LogInventory& out) {
   std::optional<int64_t> first;
   std::vector<Segment> segments, obsolete;
-  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments, obsolete)) {
+  LogInventory report;
+  if (auto ec = ScanLog(path, directory, max_entry_bytes, first, segments, obsolete, &report.other_names)) {
     return ec;
   }
   if (!first) {
     return Corruption();
   }
 
-  LogInventory report;
   report.first = static_cast<uint64_t>(*first);
   report.last = report.first - 1;
   for (const auto& segment : obsolete) {

@@ -110,6 +110,12 @@ entries. `obsolete_bytes` counts whole files below the first index.
 for all segment files. It excludes the marker, image and vote. A short
 record at the end of an open segment contributes to `tail_bytes`.
 
+`other_names` counts directory entries outside the segment list and
+`log_meta`. These include temporary files. The tool skips their contents
+and omits their names and sizes. Check their ownership separately.
+A malformed segment name such as `log_unrecognized` stops the scan.
+Never delete a file just because the log starts at a later index.
+
 | Exit | Status | Next step |
 | --- | --- | --- |
 | 0 | `valid` | The checked records agree with the expected identity and format. A retired voter stays closed. Validate the application on ordinary reopen. |

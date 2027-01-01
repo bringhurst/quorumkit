@@ -214,7 +214,7 @@ void Report(const Inspection& result) {
             << "first=" << log.first << " last=" << log.last << " live_bytes=" << log.live_bytes
             << " overlap_bytes=" << log.overlap_bytes << " tail_bytes=" << log.tail_bytes << '\n'
             << "obsolete_files=" << log.obsolete_files << " obsolete_bytes=" << log.obsolete_bytes
-            << " allocated_bytes=" << log.allocated_bytes << '\n';
+            << " allocated_bytes=" << log.allocated_bytes << " other_names=" << log.other_names << '\n';
 }
 
 // These checks describe the disk evidence. Only the application can
