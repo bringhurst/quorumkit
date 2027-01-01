@@ -98,6 +98,29 @@ written the stage, so only elapsed time restores rate credit. In C, set
 open. A pacing alarm uses the pool clock. An age alarm uses the voter
 clock. The host arranges the next check.
 
+## What if the stage fills the disk?
+
+A volume reading can go stale before the write. If the reserved writer
+gets `ENOSPC` on its private stage and knows that the old name still
+holds, the last save reports `UNCHANGED`. Required writes can continue.
+Return the slot after releasing the buffers. Check free space again and
+reduce new client work before it uses the reserve.
+
+C reports `BUSY`. C++, Python and Rust report `Peer::Busy`, `BusyError`
+and `PeerError::Busy`. Reserve again to get `BACKOFF` and the next
+check on the voter clock. Java returns `SnapshotPool.Retry` with the
+old base and a delay. The first alarm is 250 ms from the start of the
+failed publication attempt. Repeated failures above the same base
+double the delay up to 30 seconds. The host schedules the check. A
+new base starts the sequence over. Keep automatic retries off after a
+codec failure or a clock overflow.
+
+The same error on a directory sync after rename can leave either
+image on disk. A failed prefix edit can leave the new image ahead of
+the log marker. Both stop the owner. [Inspect the stopped store](./voter-recovery.md#inspect-a-stopped-voter)
+before reopening. A direct save without a reservation still stops on
+any storage failure.
+
 ## Can two callers share a save?
 
 Each voter keeps one pending index. [The queue rule][demand] keeps

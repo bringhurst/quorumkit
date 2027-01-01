@@ -685,7 +685,17 @@ final class Engine<S, C, R> {
     ensureOpen();
     long started = loop.now();
     pending.admit(started);
-    requireSuccess(event(Op.PUBLISH_CAPTURE, image, started));
+    var response = event(Op.PUBLISH_CAPTURE, image, started);
+    if (response.code == Response.SNAPSHOT_FULL) {
+      // The private stage failed before rename. The bridge uses the event
+      // number field for its next check on the original voter clock.
+      var delay =
+          response.id > started
+              ? Optional.of(Duration.ofMillis(response.id - started))
+              : Optional.<Duration>empty();
+      return new SnapshotPool.Retry(currentCut(), delay);
+    }
+    requireSuccess(response);
     var cut = currentCut().orElseThrow();
     if (cut.index() != offer.index()) {
       var failure = new IllegalStateException("Raft published a different snapshot cut");

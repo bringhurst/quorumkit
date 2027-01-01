@@ -17,6 +17,12 @@ static int matches(int fd, const char* path) {
 }
 
 static int fail_sync(int fd) {
+  // The same capacity error on the private stage and the directory
+  // after rename must lead to different recovery decisions.
+  if (matches(fd, getenv("QUORUMKIT_FULL_AT_SYNC"))) {
+    errno = ENOSPC;
+    return 1;
+  }
   if (matches(fd, getenv("QUORUMKIT_FAIL_DIRECTORY_SYNC"))) {
     // The batch child renamed a full segment. Stop before the directory
     // sync so the parent can inspect the log without an orderly shutdown.
@@ -55,9 +61,10 @@ static int finish_sync(int result) {
 // write error. A second close could hit an unrelated file.
 static int close_with_fault(int fd, int (*release)(int)) {
   const int fail = matches(fd, getenv("QUORUMKIT_FAIL_PAYLOAD_CLOSE"));
+  const int full = matches(fd, getenv("QUORUMKIT_FULL_AT_CLOSE"));
   const int result = release(fd);
-  if (fail && result == 0) {
-    errno = EIO;
+  if ((fail || full) && result == 0) {
+    errno = full ? ENOSPC : EIO;
     return -1;
   }
   return result;

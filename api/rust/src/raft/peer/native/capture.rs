@@ -89,6 +89,8 @@ pub enum SnapshotSkip {
     ClockLimit,
     /// The voter has yet to apply through the requested minimum.
     Behind,
+    /// A private stage ran out of space. Check the volume again at this time.
+    Backoff(Instant),
 }
 
 /// Only a ticket allows the host to freeze and encode an image.
@@ -227,6 +229,8 @@ impl SnapshotTicket {
 
     /// Publish once after checking the complete candidate. `None` means
     /// expiry, an intervening cut, a newer prefix or a different open.
+    /// On [`PeerError::Busy`] after an unchanged save, drop the buffers
+    /// and ticket, then reserve again for the retry time.
     pub fn publish<M: StateMachine>(
         &mut self,
         voter: &mut Peer<M>,
@@ -350,6 +354,7 @@ impl Admission {
             13 => Paced(deadline(pool)?),
             14 => ClockLimit,
             15 => Behind,
+            16 => Backoff(deadline(voter)?),
             _ => return Err(PeerError::Stopped),
         };
         Ok(SnapshotAdmission::Skipped(reason))

@@ -42,6 +42,7 @@ void Endpoint::Restart(TimeMs now) {
   // through the new session, even at exactly the same applied index.
   capture_owner_ = 0;
   wanted_ = 0;
+  retry_ = {};
   job_.reset();
   capture_.reset();
 
@@ -146,9 +147,9 @@ std::error_code Endpoint::WriteSnapshot(TimeMs now, std::string_view data) {
     return publication;
   });
 
-  // Let the driver record the publication state first. Both language
-  // bridges must stop on a storage error, including a failed close.
-  if (publication.error) throw ImageWriteError(publication.error);
+  // Let the driver record the publication state first. An admitted
+  // writer can retry ENOSPC only if the stage never reached rename.
+  if (publication.error) throw ImageWriteError(publication);
 
   // A successful publication can still be followed by a failed prefix
   // edit. Only the complete driver event earns a successful result.

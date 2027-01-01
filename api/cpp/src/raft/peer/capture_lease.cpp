@@ -1,12 +1,30 @@
 // Freeze application state only after the whole stage fits.
 #include "capture_lease.hpp"
 
+#include <algorithm>
+
 #include "../../instance.hpp"
 #include "endpoint.hpp"
 #include "profile.hpp"
 #include "quorumkit/raft/policy.h"
 
 namespace quorumkit::raft::peer {
+
+void CaptureRetry::Full(uint64_t base, TimeMs now) noexcept {
+  // Count consecutive failures above the same durable base. The cap on
+  // the previous delay keeps doubling safe. Never wrap an owner tick.
+  if (base != base_) delay_ = 0;
+  base_ = base;
+  delay_ = delay_ ? std::min<TimeMs>(30000, 2 * delay_) : 250;
+  due_ = delay_ > UINT64_MAX - now ? std::nullopt : std::optional{now + delay_};
+}
+
+std::optional<Deferred> CaptureRetry::Check(uint64_t base, TimeMs now) const noexcept {
+  if (!delay_ || base != base_) return std::nullopt;
+  if (!due_) return Deferred{Deferred::Reason::kClockLimit};
+  if (now < *due_) return Deferred{Deferred::Reason::kBackoff, due_};
+  return std::nullopt;
+}
 
 std::optional<CaptureCost> CaptureProfile::Cost() const noexcept {
   if (max_state_bytes > kSnapshotState || host_bytes < max_state_bytes || !block_bytes) return std::nullopt;
@@ -92,6 +110,10 @@ CaptureAdmission Endpoint::ReserveCapture(const CapturePool& pool, TimeMs now, c
     wanted_ = order.wanted;
     return Deferred{Reason::kRunning};
   }
+  if (auto wait = retry_.Check(order.base.index, now)) {
+    wanted_ = order.wanted;
+    return *wait;
+  }
   if (!capture_owner_) capture_owner_ = NewInstance();
   auto admission = pool.Try(capture_owner_, now, request.deadline, *cost, request.free_bytes, request.pool_ms);
   if (const auto* wait = std::get_if<Deferred>(&admission)) {
@@ -126,7 +148,15 @@ std::error_code Endpoint::PublishCapture(TimeMs now, CaptureLease&& lease, std::
   if (current.applied != selected.applied || current.snapshot.index != selected.snapshot.index) {
     return std::make_error_code(std::errc::operation_canceled);
   }
-  return WriteSnapshot(now, data);
+  try {
+    return WriteSnapshot(now, data);
+  } catch (const ImageWriteError& failure) {
+    // A failed directory sync can report the same ENOSPC after rename.
+    // Keep that failure fatal. Never retry a required prefix edit here.
+    if (!failure.unchanged || failure.error != std::errc::no_space_on_device) throw;
+    retry_.Full(current.snapshot.index, now);
+    return failure.error;
+  }
 }
 
 }  // namespace quorumkit::raft::peer

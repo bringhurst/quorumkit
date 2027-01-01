@@ -61,14 +61,15 @@ enum {
   QUORUMKIT_RAFT_CAPTURE_RESERVE,
   QUORUMKIT_RAFT_CAPTURE_PACED,
   QUORUMKIT_RAFT_CAPTURE_CLOCK_LIMIT,
-  QUORUMKIT_RAFT_CAPTURE_BEHIND
+  QUORUMKIT_RAFT_CAPTURE_BEHIND,
+  QUORUMKIT_RAFT_CAPTURE_BACKOFF  // The previous private stage ran out of space.
 };
 
 typedef struct {
-  uint8_t outcome;                        // QUORUMKIT_RAFT_CAPTURE_*
-  uint8_t trigger;                        // For RESERVED, the QUORUMKIT_RAFT_PLAN_* reason.
-  uint64_t index;                         // Applied index for RESERVED, current base for UNCHANGED.
-  uint64_t retry_ms;                      // PACED uses the pool clock. Age uses the voter clock. Zero means no timer.
+  uint8_t outcome;    // QUORUMKIT_RAFT_CAPTURE_*
+  uint8_t trigger;    // For RESERVED, the QUORUMKIT_RAFT_PLAN_* reason.
+  uint64_t index;     // Applied index for RESERVED, current base for UNCHANGED.
+  uint64_t retry_ms;  // PACED uses the pool clock. Age and BACKOFF use voter time. Zero means no timer.
   quorumkit_raft_capture_ticket* ticket;  // Owned only on RESERVED.
 } quorumkit_raft_capture_admission;
 
@@ -119,6 +120,8 @@ quorumkit_raft_peer_result quorumkit_raft_peer_reserve_capture(quorumkit_raft_pe
 // Publish once on the same open after the host has checked the complete
 // candidate. A newer applied prefix, an intervening cut or an expired
 // ticket gives STALE. Only OK sets the durable cut. Drain after the call.
+// On BUSY after an UNCHANGED save, release the buffers and ticket, then
+// reserve again for the BACKOFF deadline. Sample space again at that tick.
 // On STOPPED preserve the store and check the last save before close.
 quorumkit_raft_peer_result quorumkit_raft_peer_publish_capture(quorumkit_raft_peer* peer, uint64_t now_ms,
                                                                quorumkit_raft_capture_ticket* ticket,

@@ -22,6 +22,26 @@ CaptureRequest Routine(TimeMs deadline) {
 
 void Refuses(CaptureAdmission result, Reason reason) { assert(std::get<Deferred>(result).reason == reason); }
 
+void Retry() {
+  CaptureRetry retry;
+  TimeMs now = 20;
+  for (TimeMs delay : {250, 500, 1000, 2000, 4000, 8000, 16000, 30000, 30000}) {
+    retry.Full(2, now);
+    const auto wait = retry.Check(2, now + delay - 1).value();
+    assert(wait.reason == Reason::kBackoff && wait.retry_ms == now + delay);
+    now += delay;
+    assert(!retry.Check(2, now));
+  }
+
+  // A new cut starts over, even when the previous alarm did not fit.
+  retry.Full(2, UINT64_MAX - 251);
+  assert(retry.Check(2, UINT64_MAX)->reason == Reason::kClockLimit);
+  assert(!retry.Check(3, UINT64_MAX - 250));
+  retry.Full(3, UINT64_MAX - 250);
+  assert(retry.Check(3, UINT64_MAX - 1)->retry_ms == UINT64_MAX);
+  assert(!retry.Check(3, UINT64_MAX));
+}
+
 void Space() {
   // Both maximum voter lists and the name fields must fit. Count the
   // four-byte file framing before rounding to the volume's block size.
@@ -202,6 +222,7 @@ int main() {
   char directory[] = "/tmp/qk-capture-lease.XXXXXX";
   assert(mkdtemp(directory));
   Space();
+  Retry();
   SaveBook(directory);
   std::filesystem::remove_all(directory);
   Waiting();
