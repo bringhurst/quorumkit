@@ -87,7 +87,7 @@ std::error_code ReplicaState::ReceiveSnapshot(protocol::SnapshotRequest request,
 }
 
 std::error_code ReplicaState::InstallSnapshot(uint64_t id, const StagedInstall* stage,
-                                              protocol::SnapshotResponse& response) {
+                                              protocol::SnapshotResponse& response, InstallProgress* progress) {
   Status status;
   if (auto ec = GetStatus(status)) {
     return ec;
@@ -139,7 +139,7 @@ std::error_code ReplicaState::InstallSnapshot(uint64_t id, const StagedInstall* 
   }
 
   failed_ = true;
-  if (auto ec = CommitSnapshotInstall(*storage_, position, *keep, stage->actions)) {
+  if (auto ec = CommitSnapshotInstall(*storage_, position, *keep, stage->actions, progress)) {
     return ec;
   }
 

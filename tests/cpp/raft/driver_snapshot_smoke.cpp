@@ -115,7 +115,9 @@ void RejectUnreadableSnapshotBoundary() {
 
   disk.unreadable_term = 1;
   protocol::SnapshotResponse reply{};
-  const auto ec = follower->CompleteSnapshotInstall(2, std::get<uint64_t>(admission), &stage, reply);
+  InstallProgress progress;
+  const auto ec = follower->CompleteSnapshotInstall(2, std::get<uint64_t>(admission), &stage, reply, &progress);
+  assert(progress.suffix == InstallProgress::Suffix::kUndecided && !progress.cut.index);
   assert(ec == std::errc::illegal_byte_sequence);
   assert(!published && !reply.success);
   assert(disk.first == 1 && disk.log.size() == 2 && disk.log.back().data == "value");
@@ -443,8 +445,16 @@ void IgnoreSnapshotDownloadFromClosedDriver() {
                                               loaded = true;
                                               return std::error_code{};
                                             }}};
-  assert(!driver->CompleteSnapshotInstall(5, current, &stage, reply) && reply.success);
+  InstallProgress progress;
+  assert(!driver->CompleteSnapshotInstall(5, current, &stage, reply, &progress) && reply.success);
   assert(published && loaded && driver->AppliedIndex() == 3);
+  assert(progress.suffix == InstallProgress::Suffix::kDiscard && progress.cut.index == 3);
+  assert(progress.through == InstallProgress::Step::kLoadReturned && progress.first_index == 1);
+
+  // A duplicate ticket cannot inherit the observations from its first use.
+  assert(!driver->CompleteSnapshotInstall(6, current, &stage, reply, &progress) && !reply.success);
+  assert(progress.suffix == InstallProgress::Suffix::kUndecided && !progress.cut.index);
+  assert(progress.through == InstallProgress::Step::kNone && !progress.first_index);
 }
 
 void ReopenAfterSecondSnapshotLoadFailure() {
@@ -483,6 +493,7 @@ void ReopenAfterSecondSnapshotLoadFailure() {
   };
   auto driver = open(0);
   const std::error_code load_error = std::make_error_code(std::errc::io_error);
+  InstallProgress progress;
   const auto install = [&](TimeMs now, const SnapshotMetadata& image, bool fail, protocol::SnapshotResponse& reply) {
     const protocol::SnapshotRequest offer{
         .route = {.group = "g", .from = "b", .to = "a"}, .term = image.position.term, .snapshot = image};
@@ -507,12 +518,14 @@ void ReopenAfterSecondSnapshotLoadFailure() {
                                                 state = {"one", "two"};
                                                 return fail ? load_error : std::error_code{};
                                               }}};
-    return driver->CompleteSnapshotInstall(now, std::get<uint64_t>(admission), &stage, reply);
+    return driver->CompleteSnapshotInstall(now, std::get<uint64_t>(admission), &stage, reply, &progress);
   };
 
   protocol::SnapshotResponse reply;
   const SnapshotMetadata first{.position = {.term = 2, .index = 2}, .voters = Config().initial_voters};
   assert(!install(1, first, false, reply) && reply.success);
+  assert(progress.suffix == InstallProgress::Suffix::kKeep && progress.first_index == 1);
+  assert(progress.through == InstallProgress::Step::kLoadReturned && progress.cut.index == 2);
   assert(disk.log.size() == 2 && driver->AppliedIndex() == 2);
 
   protocol::AppendResponse append_reply;
@@ -526,6 +539,8 @@ void ReopenAfterSecondSnapshotLoadFailure() {
   const SnapshotMetadata second{.position = {.term = 3, .index = 4}, .voters = Config({"b", "c"}).initial_voters};
   reply = {.term = 99, .success = false};
   assert(install(3, second, true, reply) == load_error);
+  assert(progress.suffix == InstallProgress::Suffix::kDiscard && progress.first_index == 3);
+  assert(progress.through == InstallProgress::Step::kCompacted && progress.cut.index == 4);
   assert(reply.term == 99 && !reply.success);
   assert(disk.log.empty() && disk.term_vote.term == 3);
   ReplicaView view;

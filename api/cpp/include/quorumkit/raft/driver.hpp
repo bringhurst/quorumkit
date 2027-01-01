@@ -281,8 +281,12 @@ class Driver final {
   [[nodiscard]] std::error_code BeginSnapshotInstall(TimeMs now, protocol::SnapshotRequest request,
                                                      const std::function<std::error_code()>& prepare,
                                                      SnapshotAdmission& admission);
+  // Optional progress belongs to this call, including on error. A stale
+  // ticket or an already covered cut has no new suffix decision. A load
+  // callback can queue activation. Finish that work before replying.
   [[nodiscard]] std::error_code CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
-                                                        protocol::SnapshotResponse& reply);
+                                                        protocol::SnapshotResponse& reply,
+                                                        InstallProgress* progress = nullptr);
   // The cut includes the last applied entry. At INT64_MAX the next log
   // index would not fit on disk. Refuse that cut before calling capture.
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const CaptureSnapshot& capture);

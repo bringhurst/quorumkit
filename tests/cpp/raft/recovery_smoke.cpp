@@ -10,6 +10,7 @@
 
 namespace {
 
+using quorumkit::raft::InstallProgress;
 enum class Step { kPublish, kTruncate, kCompact, kLoad };
 
 class RecoveryFixture final : public quorumkit::raft::Storage {
@@ -189,7 +190,10 @@ void RequireRoomForFirstIndex() {
 void KeepMatchingSuffixOnInstall() {
   RecoveryFixture storage;
   const quorumkit::raft::LogPosition snapshot{.term = 2, .index = 2};
-  assert(!quorumkit::raft::CommitSnapshotInstall(storage, snapshot, true, storage.Actions()));
+  InstallProgress progress;
+  assert(!quorumkit::raft::CommitSnapshotInstall(storage, snapshot, true, storage.Actions(), &progress));
+  assert(progress.suffix == InstallProgress::Suffix::kKeep && progress.first_index == 1);
+  assert(progress.through == InstallProgress::Step::kLoadReturned && progress.cut.index == 2);
   const std::vector<Step> expected{Step::kPublish, Step::kCompact, Step::kLoad};
   assert(storage.steps == expected);
   assert(storage.FirstIndex() == 3 && storage.LastIndex() == 3);
@@ -199,18 +203,26 @@ void KeepMatchingSuffixOnInstall() {
 void StopSnapshotInstallAtFirstError() {
   const quorumkit::raft::LogPosition snapshot{.term = 3, .index = 2};
   const std::vector<Step> order{Step::kPublish, Step::kTruncate, Step::kCompact, Step::kLoad};
+  // Only the steps before the injected error can appear as finished.
+  using Done = InstallProgress::Step;
+  const std::vector<Done> before{Done::kNone, Done::kPublished, Done::kTruncated, Done::kCompacted};
+  InstallProgress progress;
   std::vector<Step> expected;
   for (auto step : order) {
     RecoveryFixture storage;
     storage.fail_at = step;
     expected.push_back(step);
 
-    assert(quorumkit::raft::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()) == std::errc::io_error);
+    assert(quorumkit::raft::CommitSnapshotInstall(storage, snapshot, false, storage.Actions(), &progress) ==
+           std::errc::io_error);
     assert(storage.steps == expected);
+    assert(progress.cut.term == 3 && progress.cut.index == 2 && progress.first_index == 1);
+    assert(progress.suffix == InstallProgress::Suffix::kDiscard && progress.through == before.at(expected.size() - 1));
   }
 
   RecoveryFixture storage;
-  assert(!quorumkit::raft::CommitSnapshotInstall(storage, snapshot, false, storage.Actions()));
+  assert(!quorumkit::raft::CommitSnapshotInstall(storage, snapshot, false, storage.Actions(), &progress));
+  assert(progress.through == Done::kLoadReturned && progress.suffix == InstallProgress::Suffix::kDiscard);
   assert(storage.steps == order);
   assert(storage.FirstIndex() == 3 && storage.LastIndex() == 2);
 }
