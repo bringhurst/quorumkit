@@ -8,6 +8,7 @@ mod demand;
 mod diagnostics;
 mod installations;
 mod membership;
+mod offer;
 mod policy;
 mod saves;
 mod seed;
@@ -23,6 +24,8 @@ pub use demand::{SnapshotInterest, SnapshotPlace, SnapshotWait};
 pub use installations::{
     InstallPublication, InstallStep, Installations, OfferOutcome, SuffixDecision,
 };
+pub(super) use offer::Hold;
+pub use offer::{TransferLimits, TransferPool};
 pub use policy::{LogSize, LogUsage, SnapshotAction, SnapshotCheck, SnapshotPlan, SnapshotPolicy};
 pub(super) use saves::Batch;
 pub use saves::{SaveResult, SnapshotSave, SnapshotSaves};
@@ -250,7 +253,7 @@ impl Handle {
         check(unsafe { quorumkit_raft_peer_prepared(self.0.as_ptr(), ticket) })
     }
 
-    pub fn next(&mut self) -> Result<Option<Effect<'_>>, PeerError> {
+    pub fn next(&mut self, shared: bool) -> Result<Option<Effect<'_>>, PeerError> {
         let mut output = std::mem::MaybeUninit::uninit();
 
         // SAFETY: The handle is exclusive and the output fits one effect.
@@ -283,10 +286,17 @@ impl Handle {
                     .map_err(|_| PeerError::Stopped)?
                     .to_owned();
 
+                let hold = if shared {
+                    self.hold_transfer(output.ticket)?
+                } else {
+                    None
+                };
+
                 Ok(Some(Effect::Send(Request {
                     destination,
                     data: data.to_vec(),
                     ticket: output.ticket,
+                    _hold: hold,
                 })))
             }
             _ => Err(PeerError::Stopped),

@@ -358,6 +358,14 @@ with raft.TransferPool(
     south.share_snapshot_transfers(pool)
 ```
 
+In Rust, `TransferPool::new` takes `TransferLimits`. Use `jobs: 1`,
+`memory_bytes: 204 << 20`, `packet_copies: 2`,
+`turn: Duration::from_millis(500)` and `shared_origin: None` for the
+same live profile. Call `share_snapshot_transfers(&pool)` on each
+voter. Move the whole `Request` to the transport and drop it after
+the last use of the packet. For a shared virtual clock, pass the same
+start instant to both voters and set `shared_origin: Some(start)`.
+
 In C, call `quorumkit_raft_transfer_pool_open` and
 `quorumkit_raft_peer_share_snapshot_transfers`. Close the pool handle
 after attaching both voters. On `SEND`, call

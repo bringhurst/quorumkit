@@ -4,7 +4,7 @@ use super::{Registry, Sign};
 use quorumkit::raft::{
     Peer, PeerError, SaveResult, SnapshotAction, SnapshotAdmission, SnapshotCheck, SnapshotGrace,
     SnapshotLimits, SnapshotPlace, SnapshotPolicy, SnapshotPool, SnapshotRate, SnapshotRequest,
-    SnapshotSkip, SnapshotTicket, StateMachine,
+    SnapshotSkip, SnapshotTicket, StateMachine, TransferLimits, TransferPool,
 };
 use std::sync::mpsc;
 use std::thread;
@@ -187,6 +187,94 @@ fn separate_clock_origins() -> Result<(), PeerError> {
             .join()
             .unwrap()
     })?;
+    Ok(())
+}
+
+// Both groups have an A and a B. Each B needs its own image before
+// the leader can send the next entry.
+fn prepare_offer(
+    registry: &Registry,
+    group: &str,
+    start: Instant,
+    pool: &TransferPool,
+) -> Result<Peer<Sign>, PeerError> {
+    let mut a = Peer::create(
+        group,
+        "a",
+        registry.0.join("a"),
+        &["a"],
+        Sign::default(),
+        start,
+    )?;
+    a.share_snapshot_transfers(pool)?;
+    assert!(matches!(
+        a.share_snapshot_transfers(pool),
+        Err(PeerError::Invalid)
+    ));
+    let now = start + Duration::from_secs(3);
+    a.tick(now)?;
+    let term = a.status()?.term;
+    a.propose(now, term, b"Steve")?;
+    a.snapshot(now)?;
+
+    let mut b = Peer::join_as_learner(group, "b", registry.0.join("b"), Sign::default(), now)?;
+    let read = a.read_membership(now, term)?;
+    let current = a.check_membership(read)?.unwrap();
+    let _change = a.add_voter(now, "b", &current)?;
+    super::round(&mut a, &mut b, now)?;
+    Ok(a)
+}
+
+#[test]
+fn transfer_slot_outlives_both_handles() -> Result<(), PeerError> {
+    let start = Instant::now();
+    let limits = TransferLimits {
+        jobs: 1,
+        memory_bytes: 204 << 20,
+        packet_copies: 2,
+        turn: Duration::from_millis(500),
+        shared_origin: Some(start),
+    };
+    for turn in [
+        Duration::ZERO,
+        Duration::from_nanos(1),
+        Duration::from_secs(u64::MAX),
+    ] {
+        assert!(matches!(
+            TransferPool::new(TransferLimits { turn, ..limits }),
+            Err(PeerError::Invalid)
+        ));
+    }
+
+    let pool = TransferPool::new(limits)?;
+    let wrong = Registry::new();
+    let mut late = wrong.create("a", &["a"], start + Duration::from_secs(1))?;
+    assert!(matches!(
+        late.share_snapshot_transfers(&pool),
+        Err(PeerError::Invalid)
+    ));
+    let first = Registry::new();
+    let second = Registry::new();
+    let mut north = prepare_offer(&first, "north", start, &pool)?;
+    let mut south = prepare_offer(&second, "south", start, &pool)?;
+    drop(pool);
+
+    let now = start + Duration::from_millis(3100);
+    north.tick(now)?;
+    let mut packets = north.take_requests()?;
+    assert_eq!(packets.len(), 1);
+    let packet = packets.pop().unwrap();
+    north.complete(now, "b", packet.ticket, &[])?;
+    drop(north);
+    south.tick(now)?;
+    assert!(south.take_requests()?.is_empty());
+    assert_eq!(south.snapshot_transfers()?.encoded, 0);
+
+    // Only the transport owns the last packet reference now.
+    thread::spawn(move || drop(packet)).join().unwrap();
+    south.tick(now + Duration::from_millis(100))?;
+    assert_eq!(south.take_requests()?.len(), 1);
+    assert_eq!(south.snapshot_transfers()?.encoded, 1);
     Ok(())
 }
 
