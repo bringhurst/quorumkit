@@ -126,8 +126,10 @@ void FreezeBook(const std::filesystem::path& path) {
   using Action = quorumkit::raft::SnapshotPlan::Action;
   static_assert(std::is_nothrow_move_constructible_v<Pool::Ticket>);
   static_assert(!std::is_copy_constructible_v<Pool::Ticket>);
+  static_assert(!std::is_default_constructible_v<Pool::Wait>);
 
   const Pool pool({1, 1 << 20, 1 << 20, 4096});
+  std::optional<Pool::Wait> bob;
   Refuses<std::invalid_argument>([] { Pool bad({1, 1 << 20, 1 << 20, 4096, Pool::Rate{0, 0}}); });
   int total = 0;
   auto apply = [&](AppliedData entry) { total += std::stoi(entry.data); };
@@ -155,7 +157,14 @@ void FreezeBook(const std::filesystem::path& path) {
       go.wait();
       return std::pair{std::move(job), std::to_string(frozen)};
     });
+    const auto joined = Pool::Ask(a, 0, now);
+    assert(joined.place == Pool::Place::kJoin && !joined.base && joined.wanted == first.index);
+    bob = joined.wait;
+    assert(bob.value().Target() == first.index);
+
     const auto later = a.Propose(term, "2", now);
+    const auto carol = Pool::Ask(a, later.index, now);
+    assert(carol.place == Pool::Place::kDefer && carol.wait.value().Target() == later.index);
     assert(total == 9 && skip().reason == Pool::Reason::kRunning);
     Refuses<Peer::Busy>([&] { a.Snapshot("9", now); });
     resume.set_value();
@@ -167,6 +176,10 @@ void FreezeBook(const std::filesystem::path& path) {
       assert(skip().reason == Pool::Reason::kRunning);
     }
     assert(!a.LatestSnapshotSave());
+    const auto retry = Pool::Check(a, *bob, now);
+    assert(retry.place == Pool::Place::kReady && retry.wanted == later.index);
+    assert(retry.wait.value().Target() == first.index);
+    request.minimum = retry.wanted;
 
     // Unwinding on the worker must also free the slot.
     struct BadCodec {};
@@ -192,12 +205,19 @@ void FreezeBook(const std::filesystem::path& path) {
     }
     const auto covered = skip();
     assert(covered.reason == Pool::Reason::kUnchanged && covered.base == later.index);
+    for (auto wait : {*bob, carol.wait.value()}) {
+      const auto done = Pool::Check(a, wait, now);
+      assert(done.place == Pool::Place::kCovered && !done.wanted && !done.wait);
+      assert(done.base.value().index == later.index && done.base->term == later.term);
+    }
     assert(a.TakeSnapshotSaves().records.size() == 1);
   }
 
   total = 0;
   auto reopened = Peer::Reopen(options, 0);
   assert(total == 9 && reopened.GetDiagnostics().last_restore.value().index == 3);
+  Refuses<std::invalid_argument>([&] { (void)Pool::Check(reopened, bob.value(), 0); });
+  assert(Pool::Ask(reopened, 2, 0).place == Pool::Place::kCovered);
 }
 
 void One(const std::filesystem::path& path) {
