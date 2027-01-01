@@ -854,9 +854,17 @@ impl<M: StateMachine> Peer<M> {
     /// The pool can serve several voters. Each attaches on its own thread.
     pub fn share_snapshot_transfers(&mut self, pool: &TransferPool) -> Result<(), PeerError> {
         let start = self.start;
-        self.with_handle(|handle| handle.share_transfers(pool, start))?;
+        self.with_handle(|handle| handle.share_transfers(pool, start, false))?;
         self.shared_transfers = true;
         Ok(())
+    }
+
+    /// Attach a separate incoming stage allowance before the first offer.
+    /// Covered retries require no slot. Budget the receive queue and the
+    /// application state separately.
+    pub fn share_snapshot_installs(&mut self, pool: &TransferPool) -> Result<(), PeerError> {
+        let start = self.start;
+        self.with_handle(|handle| handle.share_transfers(pool, start, true))
     }
 
     /// Set the outbound snapshot rate once per open. A 68 MiB burst covers

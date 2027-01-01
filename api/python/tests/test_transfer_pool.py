@@ -72,6 +72,8 @@ def test_last_packet(tmp_path: Path) -> None:
             other.share_snapshot_transfers(pool)
             with pytest.raises(ValueError, match="attach"):
                 other.share_snapshot_transfers(pool)
+            with pytest.raises(ValueError, match="attach"):
+                other.share_snapshot_installs(pool)
         north.start(a)
         south.start(other)
 
@@ -91,6 +93,32 @@ def test_last_packet(tmp_path: Path) -> None:
         (retry,) = south.tick(other)
         sent = other.snapshot_transfers
         assert retry.destination == "b" and sent.encoded == 1
+
+
+def test_receiver_slot(tmp_path: Path) -> None:
+    north = District(tmp_path / "north")
+    with north.voter("a") as a:
+        north.start(a)
+        (offer,) = north.tick(a)
+        # Reopen B's empty log after the probe. Repeating the packet
+        # can acknowledge the same cut without another activation.
+        with raft.Peer(
+            "north",
+            "b",
+            north.root / "b",
+            apply=lambda entry: None,
+            prepare_restore=lambda image: lambda: None,
+            snapshot_format="total/1",
+            clock_ms=lambda: north.now,
+        ) as b:
+            with slots() as pool:
+                b.share_snapshot_installs(pool)
+                with pytest.raises(ValueError, match="attach"):
+                    b.share_snapshot_transfers(pool)
+            assert b.receive("a", offer.data)
+            assert b.receive("a", offer.data)
+            seen = b.installations
+            assert seen.activated == 1 and seen.covered == 1
 
 
 def test_discard_unsent(tmp_path: Path) -> None:

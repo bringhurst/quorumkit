@@ -955,6 +955,17 @@ class Peer(Session):
 
     def share_snapshot_transfers(self, pool: TransferPool) -> None:
         """Attach once per open before sending the first snapshot."""
+        self._share(pool, incoming=False)
+
+    def share_snapshot_installs(self, pool: TransferPool) -> None:
+        """Attach a separate stage allowance before receiving offers.
+
+        A covered retry uses no slot. Give the incoming transport queue
+        and application state their own space.
+        """
+        self._share(pool, incoming=True)
+
+    def _share(self, pool: TransferPool, *, incoming: bool) -> None:
         with self._call():
             if not isinstance(pool, TransferPool):
                 raise TypeError("Pass a TransferPool")
@@ -963,8 +974,9 @@ class Peer(Session):
 
             # An interruption after C attaches must not skip the hold on
             # the next packet. An unpooled SEND simply returns EMPTY.
-            self._shared_transfers = True
-            status = pool._attach(self._handle)
+            if not incoming:
+                self._shared_transfers = True
+            status = pool._attach(self._handle, incoming=incoming)
             if status == native.INVALID:
                 raise ValueError("Cannot attach transfer pool")
             if status == native.BUSY:

@@ -208,6 +208,10 @@ fn prepare_offer(
     )?;
     a.share_snapshot_transfers(pool)?;
     assert!(matches!(
+        a.share_snapshot_installs(pool),
+        Err(PeerError::Invalid)
+    ));
+    assert!(matches!(
         a.share_snapshot_transfers(pool),
         Err(PeerError::Invalid)
     ));
@@ -309,6 +313,13 @@ fn replay_uses_the_voter_clock() -> Result<(), PeerError> {
     a.snapshot(now)?;
     let edit = a.propose(now, term, b"Steve")?;
     let mut b = Peer::join_as_learner("registry", "b", registry.0.join("b"), Sign::default(), now)?;
+    b.share_snapshot_installs(&TransferPool::new(TransferLimits {
+        jobs: 1,
+        memory_bytes: 204 << 20,
+        packet_copies: 2,
+        turn: Duration::from_millis(500),
+        shared_origin: Some(now),
+    })?)?;
     let read = a.read_membership(now, term)?;
     let current = a.check_membership(read)?.unwrap();
     let _change = a.add_voter(now, "b", &current)?;

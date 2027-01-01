@@ -7,7 +7,7 @@ use std::ffi::{c_int, c_void};
 use std::ptr::{self, NonNull};
 use std::time::{Duration, Instant};
 
-/// One allowance for whole outgoing snapshots across voter threads.
+/// One allowance for outgoing snapshots or incoming stages across voter threads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TransferLimits {
     /// Concurrent offers, from 1 through 4096.
@@ -22,8 +22,9 @@ pub struct TransferLimits {
     pub shared_origin: Option<Instant>,
 }
 
-/// Attach this pool once per open before the first outgoing snapshot.
-/// Dropping the pool leaves attached voters and packet holds intact.
+/// Attach this pool once per open before the first snapshot offer.
+/// The first attachment chooses the direction. Use separate pools for
+/// sending and receiving. Dropping a pool leaves attached voters intact.
 pub struct TransferPool {
     handle: NonNull<c_void>,
     origin: Option<Instant>,
@@ -85,16 +86,21 @@ impl Handle {
         &mut self,
         pool: &TransferPool,
         start: Instant,
+        incoming: bool,
     ) -> Result<(), PeerError> {
         if pool.origin.is_some_and(|origin| origin != start) {
             return Err(PeerError::Invalid);
         }
 
+        let attach = if incoming {
+            quorumkit_raft_peer_share_snapshot_installs
+        } else {
+            quorumkit_raft_peer_share_snapshot_transfers
+        };
+
         // SAFETY: Both handles live through attachment. The owner thread
         // has exclusive access to the voter and C keeps its own pool copy.
-        check(unsafe {
-            quorumkit_raft_peer_share_snapshot_transfers(self.0.as_ptr(), pool.handle.as_ptr())
-        })
+        check(unsafe { attach(self.0.as_ptr(), pool.handle.as_ptr()) })
     }
 
     pub(super) fn hold_transfer(&self, ticket: Ticket) -> Result<Option<Hold>, PeerError> {
@@ -123,6 +129,10 @@ struct Limits {
 unsafe extern "C" {
     fn quorumkit_raft_transfer_pool_open(limits: *const Limits, out: *mut *mut c_void) -> c_int;
     fn quorumkit_raft_transfer_pool_close(pool: *mut c_void);
+    fn quorumkit_raft_peer_share_snapshot_installs(
+        voter: *mut c_void,
+        pool: *const c_void,
+    ) -> c_int;
     fn quorumkit_raft_peer_share_snapshot_transfers(
         voter: *mut c_void,
         pool: *const c_void,
