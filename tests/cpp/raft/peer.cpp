@@ -96,11 +96,24 @@ void SnapshotSizes(const std::filesystem::path& path) {
   total = 0;
   auto a = Peer::Reopen(options, 0);
   assert(total == 3 && !a.LatestSnapshotSave());
-  a.Tick(a.GetStatus().deadline_ms);
+  using quorumkit::raft::SnapshotCheck;
+  using Action = quorumkit::raft::SnapshotPlan::Action;
+  const quorumkit::raft::SnapshotPolicy policy{.max_age_ms = 10};
+  const auto now = a.GetStatus().deadline_ms;
+  const auto opening = a.PlanSnapshot(policy, SnapshotCheck::kRoutine, now);
+  assert(opening.action == Action::kUnchanged && !opening.Due());
+  assert(opening.usage.waiting.entries == 2 && opening.usage.waiting.bytes == 50);
+  a.Tick(now);
   assert(total == 5 && a.Progress().last_update.value().index == 6);
   const auto replayed = a.GetDiagnostics();
   assert(replayed.log.value().snapshot.value().index == 4 && replayed.log->first_index == 5);
   assert(replayed.last_restore.value().index == 4 && replayed.last_update.value().index == 6);
+  const auto due = a.PlanSnapshot(policy, SnapshotCheck::kRoutine, now);
+  assert(due.action == Action::kRecovered && due.Due());
+  assert(due.usage.since_snapshot.bytes == 74 && due.usage.since_snapshot.entries == 3);
+  assert(due.usage.changes.value().latest_index == 6 && !due.usage.changes->oldest_ms);
+  Refuses<std::invalid_argument>([&] { (void)a.PlanSnapshot({.min_gap = 0}, SnapshotCheck::kManual, now); });
+  assert(!a.LatestSnapshotSave() && a.GetStatus().applied == 7);
 }
 
 void One(const std::filesystem::path& path) {

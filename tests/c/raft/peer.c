@@ -316,11 +316,27 @@ static void One(void) {
   assert(quorumkit_raft_peer_diagnostics(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
   const quorumkit_raft_diagnostics waiting = Diagnostics(a);
   assert(waiting.has_log && waiting.needs_drain && waiting.log.applied == 2 && !waiting.last_update.index);
+  const quorumkit_raft_snapshot_policy policy = {.max_age_ms = {true, 10}, .min_gap = 1};
+  quorumkit_raft_snapshot_advice check = {.applied = 99};
+  const uint8_t routine = QUORUMKIT_RAFT_SNAPSHOT_ROUTINE;
+  assert(quorumkit_raft_peer_plan_snapshot(a, now, &policy, routine, &check) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
+  assert(check.applied == 99 && !Diagnostics(a).last_update.index);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   Drained(a);
   Progress(a, "registry", edit.position);
+
+  // The no-op and the empty command each use a 24-byte header. Only
+  // the command starts the age clock. A future check cannot fire it.
+  assert(quorumkit_raft_peer_plan_snapshot(a, now + 9, &policy, routine, &check) == QUORUMKIT_RAFT_PEER_OK);
+  assert(check.decision.action == QUORUMKIT_RAFT_PLAN_WAIT && check.decision.deadline_ms == now + 10);
+  assert(check.has_bytes && check.applied_bytes == 48 && !check.waiting_bytes && check.applied == 2);
+  assert(check.has_oldest && check.oldest_ms == now && check.latest_change == 2);
+  assert(quorumkit_raft_peer_plan_snapshot(a, now + 10, &policy, routine, &check) == QUORUMKIT_RAFT_PEER_OK);
+  assert(check.decision.action == QUORUMKIT_RAFT_PLAN_AGE && !check.decision.deadline_ms);
+  assert(quorumkit_raft_peer_plan_snapshot(a, now, &policy, 255, &check) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(check.decision.action == QUORUMKIT_RAFT_PLAN_AGE && !check.snapshot.index);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_OK);
   assert(quorumkit_raft_peer_check_read(a, second) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(quorumkit_raft_peer_check_applied(a, edit) == QUORUMKIT_RAFT_PEER_OK);
@@ -331,6 +347,9 @@ static void One(void) {
   const quorumkit_raft_diagnostics saved = Diagnostics(a);
   assert(saved.has_log && !saved.stopped && !saved.needs_drain && saved.log.snapshot.index == 2);
   assert(saved.log.tip.index == 2 && saved.log.first_index == 3 && !saved.last_restore.index);
+  assert(quorumkit_raft_peer_plan_snapshot(a, now, &policy, routine, &check) == QUORUMKIT_RAFT_PEER_OK);
+  assert(check.decision.action == QUORUMKIT_RAFT_PLAN_UNCHANGED && check.snapshot.index == 2);
+  assert(!check.has_oldest && !check.latest_change && !check.applied_bytes);
   quorumkit_raft_peer_close(a);
   assert(!waiting.log.snapshot.index && !waiting.last_update.index);
   assert(Reopen("registry", "b", "one", 0, &other) == QUORUMKIT_RAFT_PEER_STOPPED);

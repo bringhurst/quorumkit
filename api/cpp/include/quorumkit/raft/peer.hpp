@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "quorumkit/raft/peer.h"
+#include "quorumkit/raft/policy.hpp"
 #include "quorumkit/raft/snapshot.hpp"
 #include "quorumkit/raft/types.hpp"
 
@@ -589,6 +590,47 @@ class Peer final {
   // pass the original destination and an empty reply.
   void Complete(Ticket ticket, const std::string& sender, std::string_view reply, uint64_t now_ms = Now()) {
     Finish(quorumkit_raft_peer_complete(Handle(), now_ms, Name(sender), ticket.value_, Borrow(reply)));
+  }
+
+  // Check the current prefix after application. A plan is local to this
+  // event. Check again if the host takes another step before freezing.
+  [[nodiscard]] SnapshotPlan PlanSnapshot(const SnapshotPolicy& policy, SnapshotCheck request, TimeMs now_ms = Now()) {
+    auto* peer = Handle();
+    if (!restore_) throw std::logic_error("Open the voter with a snapshot reader");
+
+    const auto limit = [](std::optional<uint64_t> value) {
+      return quorumkit_raft_snapshot_threshold{value.has_value(), value.value_or(0)};
+    };
+    const quorumkit_raft_snapshot_policy limits{limit(policy.max_log_entries), limit(policy.max_log_bytes),
+                                                limit(policy.max_age_ms), policy.min_gap};
+    quorumkit_raft_snapshot_advice advice;
+    const auto result =
+        quorumkit_raft_peer_plan_snapshot(peer, now_ms, &limits, static_cast<uint8_t>(request), &advice);
+    if (result == QUORUMKIT_RAFT_PEER_BUSY) throw Busy();
+    if (result == QUORUMKIT_RAFT_PEER_INVALID) throw std::invalid_argument("Invalid snapshot policy or clock");
+    if (result != QUORUMKIT_RAFT_PEER_OK) {
+      Stop();
+      throw Stopped();
+    }
+
+    SnapshotPlan plan;
+    plan.action = static_cast<SnapshotPlan::Action>(advice.decision.action);
+    if (advice.decision.deadline_ms) plan.deadline_ms = advice.decision.deadline_ms;
+    auto& usage = plan.usage;
+    usage.snapshot = {advice.snapshot.term, advice.snapshot.index};
+    usage.applied = advice.applied;
+    usage.tip = {advice.tip.term, advice.tip.index};
+    usage.since_snapshot.entries = usage.applied - usage.snapshot.index;
+    usage.waiting.entries = usage.tip.index - usage.applied;
+    if (advice.has_bytes) {
+      usage.since_snapshot.bytes = advice.applied_bytes;
+      usage.waiting.bytes = advice.waiting_bytes;
+    }
+    if (advice.latest_change) {
+      usage.changes = LogUsage::Changes{advice.latest_change, std::nullopt};
+      if (advice.has_oldest) usage.changes->oldest_ms = advice.oldest_ms;
+    }
+    return plan;
   }
 
   // Read without consuming. A dropped save still updates this copy.
