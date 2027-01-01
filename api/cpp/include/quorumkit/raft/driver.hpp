@@ -240,6 +240,8 @@ class AppendWrite {
 // The host owns the clock, authenticated transport, and application. Call
 // on one thread with nondecreasing times. Drain the outbox after each event.
 // Callbacks run on this thread and must not reenter the driver or throw.
+// If an exception escapes a snapshot write or install, discard the driver
+// and reopen the latest complete store. The change may already be durable.
 class Driver final {
  public:
   using Apply = std::function<std::error_code(uint64_t index, LogEntry entry)>;
@@ -429,6 +431,8 @@ class Driver final {
   [[nodiscard]] std::error_code AdvanceClock(TimeMs now);
   [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
   [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
+  void StopEvent(std::error_code error);
+  [[nodiscard]] std::error_code SaveSnapshotAt(TimeMs now, uint64_t through, const CaptureSnapshot& capture);
   [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
   [[nodiscard]] std::error_code AppendProposals(TimeMs now, EntryKind kind, std::span<const Proposal> proposals,
                                                 LogPosition& last, const Appended& appended);

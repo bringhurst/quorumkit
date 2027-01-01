@@ -128,6 +128,41 @@ void RejectUnreadableSnapshotBoundary() {
   assert(follower->GetView(view) == ec);
 }
 
+// Interrupt the install on either side of the first-index change. A
+// failed load can leave a complete image as the only source of the fee.
+void InterruptedInstall(bool load) {
+  Disk disk;
+  auto follower = Open(disk, "c");
+  const protocol::SnapshotRequest offer{.route = {.group = "g", .from = "a", .to = "c"},
+                                        .term = 2,
+                                        .snapshot = {.position = {.term = 1, .index = 2}, .voters = kVoters}};
+  SnapshotAdmission admission;
+  assert(!follower->BeginSnapshotInstall(1, offer, [] { return std::error_code{}; }, admission));
+
+  struct Lost {};
+  bool published = false;
+  const StagedInstall stage{.verify = [](const auto&) { return std::error_code{}; },
+                            .actions = {.publish =
+                                            [&] {
+                                              published = true;
+                                              if (!load) throw Lost{};
+                                              return std::error_code{};
+                                            },
+                                        .load = []() -> std::error_code { throw Lost{}; }}};
+  protocol::SnapshotResponse reply{};
+  try {
+    (void)follower->CompleteSnapshotInstall(2, std::get<uint64_t>(admission), &stage, reply);
+    assert(false);
+  } catch (const Lost&) {
+  }
+
+  assert(published && !reply.success && disk.term_vote.term == 2);
+  assert(disk.first == (load ? 3u : 1u));
+  ReplicaView view;
+  assert(follower->GetView(view) == std::errc::io_error);
+  assert(follower->TakeRequests().empty());
+}
+
 // Deliver one request and report the other peer as unreachable.
 OutboundRequest SendOnlyTo(Driver& leader, TimeMs now, std::string_view peer) {
   auto requests = leader.TakeRequests();
@@ -703,6 +738,48 @@ void PublishFrozenPrefix() {
   assert(published == std::vector<uint64_t>{2});
 }
 
+// A publisher can lose its result before reporting whether it renamed
+// the image. Even a request queued before the failure must stay local.
+void LostPublication(bool frozen, bool switched) {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, LogEntry) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+  LogPosition fee;
+  assert(!driver->Submit(41, 1, "7", fee));
+  SnapshotCut cut;
+  if (frozen) assert(!driver->PrepareSnapshot(42, cut));
+
+  MembershipRead read;
+  MembershipView current;
+  assert(!driver->BeginMembershipRead(43, 1, read) && !driver->CheckMembershipRead(read, current));
+  assert(!driver->ChangeVoters(43, current, {"a", "b"}));
+  std::optional<SnapshotMetadata> saved;
+  struct Lost {};
+  const auto publish = [&](const SnapshotMetadata& image) -> SnapshotPublication {
+    assert(image.position.index == fee.index);
+    if (switched) saved = image;
+    throw Lost{};
+  };
+  try {
+    if (frozen) {
+      (void)driver->PublishSnapshot(44, cut, publish);
+    } else {
+      (void)driver->SaveSnapshot(44, publish);
+    }
+    assert(false);
+  } catch (const Lost&) {
+  }
+
+  assert(saved.has_value() == switched && disk.first == 1 && disk.log.size() == 2);
+  assert(driver->TakeRequests().empty());
+  ReplicaView view;
+  assert(driver->GetView(view) == std::errc::io_error);
+  assert(driver->Tick(50) == std::errc::io_error);
+}
+
 void IgnoreOldSnapshotWriter() {
   Disk disk;
   const auto open = [&] {
@@ -783,6 +860,8 @@ void CaptureUpdatesSnapshotPosition() {
 int main() {
   quorumkit::raft::test::LastSnapshotCut();
   quorumkit::raft::test::RejectUnreadableSnapshotBoundary();
+  quorumkit::raft::test::InterruptedInstall(false);
+  quorumkit::raft::test::InterruptedInstall(true);
   quorumkit::raft::test::RetryAfterFollowerCompaction();
   quorumkit::raft::test::RestoreBeforeTraffic();
   quorumkit::raft::test::RotateOffers();
@@ -795,6 +874,10 @@ int main() {
   quorumkit::raft::test::OldestChange(false);
   quorumkit::raft::test::OldestChange(true);
   quorumkit::raft::test::PublishFrozenPrefix();
+  for (bool frozen : {false, true}) {
+    quorumkit::raft::test::LostPublication(frozen, false);
+    quorumkit::raft::test::LostPublication(frozen, true);
+  }
   quorumkit::raft::test::IgnoreOldSnapshotWriter();
   quorumkit::raft::test::CaptureUpdatesSnapshotPosition();
 }
