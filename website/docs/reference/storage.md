@@ -123,8 +123,9 @@ for the position that actually reached disk.
 
 The query uses [the same rule][trigger] as `quorumkit_raft_plan_snapshot`
 in `<quorumkit/raft/policy.h>`. It does no work on the disk and starts no
-timer. Reserve space and finish applying through the sampled position
-before calling `SaveSnapshot`. If another event runs first, check again.
+timer. [Reserve a snapshot slot](../raft/freeze.md) and finish applying
+through the sampled position before saving. If another event runs first,
+check again.
 The [proof][trigger-proof] checks that every requested cut leaves a
 representable successor and that each alarm lies in the future.
 

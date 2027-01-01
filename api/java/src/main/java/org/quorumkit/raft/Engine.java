@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -16,6 +17,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.quorumkit.internal.NativeHandle;
+import org.quorumkit.internal.SnapshotSlots;
 import org.quorumkit.machine.StateMachine;
 import org.quorumkit.raft.NativeDriver.Op;
 import org.quorumkit.raft.NativeDriver.Request;
@@ -195,9 +197,12 @@ final class Engine<S, C, R> {
   /// Let every waiter inspect this batch before the next event clears its results. A failed
   /// application callback can leave Java behind the driver, so stop the replica on failure.
   private Response event(Op op, Request request) {
+    return event(op, request, loop.now());
+  }
+
+  private Response event(Op op, Request request, long started) {
     try {
       applied.clear();
-      long started = loop.now();
       var turn =
           driver.step(
               started,
@@ -603,6 +608,73 @@ final class Engine<S, C, R> {
           var plan = driver.planSnapshot(loop.now(), policy, check);
           return () -> Optional.of(plan);
         });
+  }
+
+  SnapshotPool.Result saveUnderPolicy(
+      SnapshotPool pool, SnapshotPool.Request request, Duration timeout)
+      throws InterruptedException {
+    return ask(
+        timeout,
+        pending -> {
+          try {
+            var result = capture(pool, request, pending);
+            return () -> Optional.of(result);
+          } finally {
+            // An interrupted waiter cannot free buffers still in use by the owner.
+            // The release runs after the last codec or bridge call, even on failure.
+            driver.releaseCapture();
+          }
+        });
+  }
+
+  private SnapshotPool.Result capture(
+      SnapshotPool pool, SnapshotPool.Request request, Pending<?> pending) {
+    var codec =
+        machine
+            .snapshots()
+            .orElseThrow(() -> new IllegalStateException("Configure a snapshot codec"));
+    long now = loop.now();
+    long tick = pool.tick(loop, now);
+    SnapshotSlots.Offer offer;
+    try {
+      offer = pool.reserve(driver, request, now, tick, pending.deadline);
+    } catch (IllegalStateException failure) {
+      stop(failure);
+      throw failure;
+    }
+    if (offer.outcome() != 1) {
+      return SnapshotPool.skip(offer, currentCut(), now, tick);
+    }
+
+    // The owner runs no intervening events. Freeze the bytes before giving
+    // the decoder a chance to change its input. Discard its private state.
+    var state = codec.encode(local());
+    if (state.length > request.maxStateBytes()) {
+      throw new RejectedException("Snapshot exceeds the declared encoder limit");
+    }
+    var image = new Request(state);
+    Objects.requireNonNull(codec.decode(state));
+
+    // Withdrawal or expiration wins up to this point. Use the same instant
+    // for the native ticket check. After admission a lost answer is unknown.
+    ensureOpen();
+    long started = loop.now();
+    pending.admit(started);
+    requireSuccess(event(Op.PUBLISH_CAPTURE, image, started));
+    var cut = currentCut().orElseThrow();
+    if (cut.index() != offer.index()) {
+      var failure = new IllegalStateException("Raft published a different snapshot cut");
+      stop(failure);
+      throw failure;
+    }
+    return new SnapshotPool.Saved(cut, NativeDriver.action(offer.trigger()));
+  }
+
+  private Optional<CommitPosition> currentCut() {
+    return diagnostics
+        .log()
+        .snapshot()
+        .map(cut -> new CommitPosition(config.group, cut.term(), cut.index()));
   }
 
   void snapshot() throws InterruptedException {

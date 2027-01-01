@@ -165,6 +165,22 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
     engine.snapshot();
   }
 
+  /// Reserve space before the owner encodes and checks its application state. A failed codec leaves
+  /// the log in place. Check [#latestSnapshotSave()] after a lost answer.
+  ///
+  /// @param pool shared staging allowance for this volume
+  /// @param request local trigger, encoder limits and current space reading
+  /// @param timeout time for admission, encoding and publication
+  /// @return the durable cut or the reason the encoder did not run
+  /// @throws InterruptedException if interrupted before publication starts
+  /// @throws RequestTimeoutException if the deadline passes before publication starts
+  /// @throws OutcomeUnknownException if the caller loses the answer after admission
+  public SnapshotPool.Result saveSnapshot(
+      SnapshotPool pool, SnapshotPool.Request request, Duration timeout)
+      throws InterruptedException {
+    return engine.saveUnderPolicy(pool, request, timeout);
+  }
+
   /// Copy a published snapshot into a private local queue. The worker reserves space before the
   /// voter selects the image. The selected bytes survive later saves and close. Losing a waiter
   /// does not cancel a copy. Inspect the original job before trying again.

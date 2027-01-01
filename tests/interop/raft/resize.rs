@@ -1,7 +1,9 @@
 //! Can a new learner recover Steve and see Shirley with the other four?
 
 use quorumkit::raft::{
-    CommitPosition, Entry, LogPosition, Membership, Peer, PeerError, SaveResult, StateMachine,
+    CommitPosition, Entry, LogPosition, Membership, Peer, PeerError, SaveResult, SnapshotAction,
+    SnapshotAdmission, SnapshotCheck, SnapshotLimits, SnapshotPolicy, SnapshotPool,
+    SnapshotRequest, SnapshotSkip, StateMachine,
 };
 use std::error::Error;
 use std::path::Path;
@@ -46,6 +48,63 @@ impl<const PADDED: bool> StateMachine for Edits<PADDED> {
         let text = std::str::from_utf8(image.data).map_err(io::Error::other)?;
         Ok(Self(vec![text.to_owned()]))
     }
+}
+
+// Both image formats use the same allowance. Refuse the low reading
+// before the worker can allocate or fill the 64 MiB state buffer.
+fn capture<const PADDED: bool>(
+    peer: &mut Peer<Edits<PADDED>>,
+    term: u64,
+) -> Result<(), Box<dyn Error>> {
+    let index = if PADDED { 2 } else { 20 };
+    let now = Instant::now();
+    let pool = SnapshotPool::new(
+        now,
+        SnapshotLimits {
+            jobs: 1,
+            memory_bytes: 512 << 20,
+            staging_bytes: 68 << 20,
+            reserve_bytes: 16 << 20,
+            pace: None,
+        },
+    )?;
+    let mut request = SnapshotRequest {
+        policy: SnapshotPolicy {
+            max_log_entries: Some(index),
+            ..SnapshotPolicy::default()
+        },
+        check: SnapshotCheck::Routine,
+        max_state_bytes: IMAGE_SIZE as u64,
+        host_bytes: 128 << 20,
+        growth_bytes: 8 << 20,
+        block_bytes: 4096,
+        minimum: index,
+        deadline: now + Duration::from_secs(9),
+        free_bytes: Some(16 << 20),
+    };
+    assert!(matches!(
+        pool.reserve(peer, now, request)?,
+        SnapshotAdmission::Skipped(SnapshotSkip::Reserve)
+    ));
+
+    request.free_bytes = Some(128 << 20);
+    {
+        let SnapshotAdmission::Reserved(mut job) = pool.reserve(peer, Instant::now(), request)?
+        else {
+            return Err("expected space for the full stage".into());
+        };
+        assert_eq!(job.trigger(), SnapshotAction::Entries);
+        assert_eq!(job.index(), index);
+        let state = peer.state()?.snapshot()?;
+        assert_eq!(
+            job.publish(peer, Instant::now(), &state)?,
+            Some(LogPosition { term, index })
+        );
+    }
+    assert!(
+        matches!(pool.reserve(peer, Instant::now(), request)?, SnapshotAdmission::Skipped(SnapshotSkip::Unchanged(Some(base))) if base == index)
+    );
+    Ok(())
 }
 
 fn check_image<const PADDED: bool>(
@@ -262,7 +321,7 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
         term = peer.status()?.term;
         if PADDED {
             peer.propose(Instant::now(), term, b"Steve")?;
-            peer.snapshot(Instant::now())?;
+            capture(&mut peer, term)?;
             peer.propose(Instant::now(), term, b"Shirley")?;
             change(&mut peer, term, Edit::Add, &["b"])?;
             membership(&mut peer, term)?;
@@ -272,7 +331,7 @@ fn run<const PADDED: bool>(args: &[String]) -> Result<(), Box<dyn Error>> {
             membership(&mut peer, term)?.retire("b", disk)?;
 
             if phase == "snapshot" {
-                peer.snapshot(Instant::now())?;
+                capture(&mut peer, term)?;
             }
 
             peer.propose(Instant::now(), term, b"Gus")?;

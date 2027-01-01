@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "quorumkit/raft/capture.h"
 #include "quorumkit/raft/peer.h"
 
 enum { kImageSize = 64 * 1024 * 1024 };
@@ -71,6 +72,47 @@ static void Effects(struct Registry* registry) {
 static void Drain(struct Registry* registry, quorumkit_raft_peer_result status) {
   Effects(registry);
   assert(status == QUORUMKIT_RAFT_PEER_OK);
+}
+
+// Give every writer the same two volume readings. The first leaves
+// just the reserve. The second admits one full image before allocation.
+static void Capture(struct Registry* registry) {
+  const uint64_t index = registry->transfer ? 2 : 20;
+  const quorumkit_raft_capture_limits limits = {1, 512 << 20, 68 << 20, 16 << 20, 0, 0};
+  quorumkit_raft_capture_pool* pool;
+  assert(quorumkit_raft_capture_pool_open(&limits, &pool) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_capture_request request = {.policy = {.max_log_entries = {true, index}, .min_gap = 1},
+                                            .check = QUORUMKIT_RAFT_SNAPSHOT_ROUTINE,
+                                            .max_state_bytes = kImageSize,
+                                            .host_bytes = 128 << 20,
+                                            .growth_bytes = 8 << 20,
+                                            .block_bytes = 4096,
+                                            .minimum = index,
+                                            .deadline_ms = Now() + 9000,
+                                            .has_free_bytes = true,
+                                            .free_bytes = 16 << 20};
+  quorumkit_raft_capture_admission result;
+  assert(quorumkit_raft_peer_reserve_capture(registry->peer, pool, Now(), &request, &result) == QUORUMKIT_RAFT_PEER_OK);
+  assert(result.outcome == QUORUMKIT_RAFT_CAPTURE_RESERVE && !result.ticket);
+
+  request.free_bytes = 128 << 20;
+  assert(quorumkit_raft_peer_reserve_capture(registry->peer, pool, Now(), &request, &result) == QUORUMKIT_RAFT_PEER_OK);
+  assert(result.outcome == QUORUMKIT_RAFT_CAPTURE_RESERVED && result.ticket && result.index == index);
+  assert(result.trigger == QUORUMKIT_RAFT_PLAN_ENTRIES);
+  const size_t size = registry->transfer ? kImageSize : registry->used;
+  uint8_t* bytes = calloc(size, 1);
+  assert(bytes);
+  memcpy(bytes, registry->edits, registry->used);
+  quorumkit_raft_log_position cut;
+  const quorumkit_raft_bytes state = {bytes, size};
+  Drain(registry, quorumkit_raft_peer_publish_capture(registry->peer, Now(), result.ticket, state, &cut));
+  free(bytes);
+  quorumkit_raft_capture_ticket_close(result.ticket);
+  assert(cut.term == registry->term && cut.index == index);
+
+  assert(quorumkit_raft_peer_reserve_capture(registry->peer, pool, Now(), &request, &result) == QUORUMKIT_RAFT_PEER_OK);
+  assert(result.outcome == QUORUMKIT_RAFT_CAPTURE_UNCHANGED && result.index == index && !result.ticket);
+  quorumkit_raft_capture_pool_close(pool);
 }
 
 // A local save leaves the application in place. A learner and a new
@@ -253,12 +295,7 @@ int main(int argc, char** argv) {
     if (transfer) {
       Post(&registry, "Steve");
       assert(strcmp(registry.edits, "Steve") == 0);
-      uint8_t* bytes = calloc(kImageSize, 1);
-      assert(bytes);
-      memcpy(bytes, registry.edits, registry.used);
-      const quorumkit_raft_bytes state = {bytes, kImageSize};
-      Drain(&registry, quorumkit_raft_peer_snapshot(registry.peer, Now(), state));
-      free(bytes);
+      Capture(&registry);
 
       Post(&registry, "Shirley");
       Change(&registry, "b", true);
@@ -268,10 +305,7 @@ int main(int argc, char** argv) {
       const quorumkit_raft_membership current = Membership(&registry);
       assert(quorumkit_raft_peer_retire("b", argv[9], &current) == QUORUMKIT_RAFT_PEER_OK);
 
-      if (snapshot) {
-        const quorumkit_raft_bytes state = {(const uint8_t*)registry.edits, registry.used};
-        Drain(&registry, quorumkit_raft_peer_snapshot(registry.peer, Now(), state));
-      }
+      if (snapshot) Capture(&registry);
 
       Post(&registry, "Gus");
     } else {
