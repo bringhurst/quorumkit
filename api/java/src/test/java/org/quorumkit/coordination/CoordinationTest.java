@@ -5,12 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.quorumkit.machine.Codec;
 import org.quorumkit.raft.RequestTimeoutException;
 import org.quorumkit.raft.Simulation;
@@ -103,6 +107,127 @@ class CoordinationTest {
         assertTrue(recovered.status().snapshotIndex() > 0);
         assertEquals(1L, session.counter("/count").addAndGet(1));
         assertEquals(3L, session.counter("/count").addAndGet(2));
+      }
+    }
+  }
+
+  @ParameterizedTest(name = "sequential create, save first: {0}")
+  @ValueSource(booleans = {true, false})
+  void recoverTheAssignedNumber(boolean before, @TempDir Path path) throws InterruptedException {
+    try (var disk = new SessionDisk(path, TTL);
+        var alice = Coordination.connect(disk);
+        var bob = Coordination.connect(disk.service)) {
+      var queue = alice.node("/queue", Codec.utf8());
+      var reader = bob.node("/queue", Codec.utf8());
+      assertTrue(queue.create("jobs"));
+      long early = before ? disk.cut() : 0;
+      var reply =
+          disk.lose(() -> queue.createChild("p-", "Steve", Node.Mode.PERSISTENT_SEQUENTIAL));
+      assertEquals(Session.State.SUSPENDED, alice.state());
+      assertEquals("/queue/p-00000000000000000004", reply.path());
+      assertEquals(4, reply.revision());
+      var posted = reader.watch();
+      Watch.Observation<String> original;
+      try (posted) {
+        original = posted.next(TTL);
+      }
+      disk.reopen(before ? early : disk.cut());
+
+      assertEquals(reply.path(), alice.resume().orElseThrow());
+      disk.checkRetry(false);
+      assertThrows(IllegalStateException.class, alice::resume);
+      try (var watch = reader.watch()) {
+        assertEquals(original, watch.next(TTL));
+        assertEquals(List.of(reply.path()), original.childPaths());
+        var next = queue.createChild("p-", "Shirley", Node.Mode.PERSISTENT_SEQUENTIAL);
+        assertEquals("/queue/p-00000000000000000005", next.path());
+        var changed = watch.next(TTL);
+        assertEquals(5, changed.revision());
+        assertEquals(List.of(reply.path(), next.path()), changed.childPaths());
+      }
+    }
+  }
+
+  @ParameterizedTest(name = "printer registration and expiry, save first: {0}")
+  @ValueSource(booleans = {true, false})
+  void recoverTheOwnerAndThenItsExpiry(boolean before, @TempDir Path path)
+      throws InterruptedException {
+    try (var disk = new SessionDisk(path, TTL);
+        var alice = Coordination.connect(disk);
+        var bob = Coordination.connect(disk.service)) {
+      var root = alice.node("/", Codec.utf8());
+      var printer = bob.node("/printer", Codec.utf8());
+      long registration = before ? disk.cut() : 0;
+      var reply = disk.lose(() -> root.createChild("printer", "north", Node.Mode.EPHEMERAL));
+      assertEquals("/printer", reply.path());
+      var original = printer.read();
+      assertEquals(new Version("/printer", 3, 3), original.version());
+      disk.reopen(before ? registration : disk.cut());
+      assertEquals(reply.path(), alice.resume().orElseThrow());
+      disk.checkRetry(false);
+      assertEquals(original, printer.read());
+
+      // Leave Alice suspended on another registration. Only Bob renews
+      // between the two service sweeps on this term's clock.
+      disk.lose(() -> root.createChild("spare", "south", Node.Mode.EPHEMERAL));
+      disk.service.expireIdleSessions(0);
+      bob.renew();
+      long expiry = before ? disk.cut() : 0;
+      disk.service.expireIdleSessions(TTL.toMillis());
+      Watch.Observation<String> gone;
+      try (var watch = bob.node("/", Codec.utf8()).watch()) {
+        gone = watch.next(TTL);
+        assertTrue(gone.childPaths().isEmpty());
+      }
+      disk.reopen(before ? expiry : disk.cut());
+      assertThrows(IllegalStateException.class, alice::resume);
+      disk.checkRetry(true);
+      assertEquals(Session.State.EXPIRED, alice.state());
+      assertThrows(
+          IllegalStateException.class,
+          () -> root.createChild("printer", "north", Node.Mode.EPHEMERAL));
+      try (var watch = bob.node("/", Codec.utf8()).watch()) {
+        assertEquals(gone, watch.next(TTL));
+        assertTrue(printer.create("replacement"));
+        assertEquals(List.of("/printer"), watch.next(TTL).childPaths());
+        assertFalse(printer.compareAndSet(original.version(), "old owner"));
+      }
+    }
+  }
+
+  @ParameterizedTest(name = "version check, save first: {0}")
+  @ValueSource(booleans = {true, false})
+  void recoverTheComparisonReply(boolean before, @TempDir Path path) throws InterruptedException {
+    try (var disk = new SessionDisk(path, TTL);
+        var alice = Coordination.connect(disk);
+        var bob = Coordination.connect(disk.service)) {
+      var name = alice.node("/1042", Codec.utf8());
+      var file = bob.node("/1042", Codec.utf8());
+      assertTrue(name.create("Dave"));
+      var first = file.read().version();
+      long early = before ? disk.cut() : 0;
+      var corrected = disk.lose(() -> name.compareAndSet(first, "Steve"));
+      assertEquals(Tree.Result.OK, corrected.result());
+      var current = file.read();
+      assertEquals(new Version("/1042", 3, 4), current.version());
+      disk.reopen(before ? early : disk.cut());
+      // Repeating the version check would now fail. The server must
+      // return the saved success and leave Steve at the same revision.
+      assertEquals("/1042", alice.resume().orElseThrow());
+      disk.checkRetry(false);
+      assertEquals(current, file.read());
+      long next = before ? disk.cut() : 0;
+      var refused = disk.lose(() -> name.compareAndSet(first, "Dave"));
+      assertEquals(Tree.Result.CONFLICT, refused.result());
+      assertEquals(5, refused.revision());
+      disk.reopen(before ? next : disk.cut());
+      assertTrue(alice.resume().isEmpty());
+      disk.checkRetry(false);
+      try (var watch = file.watch()) {
+        var seen = watch.next(TTL);
+        assertEquals(5, seen.revision());
+        assertEquals(current, seen.current().orElseThrow());
+        assertEquals("Steve", current.value());
       }
     }
   }
