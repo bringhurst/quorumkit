@@ -55,6 +55,7 @@ if(QUORUMKIT_INSTALL)
                 "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/peer.h"
                 "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/seed.h"
                 "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/backup.hpp"
+                "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/capture.hpp"
                 "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/peer.hpp"
                 "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/seed.hpp"
           DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/quorumkit/raft")

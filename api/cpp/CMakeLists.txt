@@ -179,7 +179,8 @@ if(QUORUMKIT_INSTALL)
                   quorumkit_fast_paxos quorumkit_ring_paxos quorumkit_history quorumkit_sharding
           EXPORT QuorumKitTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(DIRECTORY include/ core/include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-          PATTERN "bpcon" EXCLUDE PATTERN "raft/peer.hpp" EXCLUDE PATTERN "swim.hpp" EXCLUDE)
+          PATTERN "bpcon" EXCLUDE PATTERN "raft/peer.hpp" EXCLUDE PATTERN "raft/capture.hpp" EXCLUDE
+          PATTERN "swim.hpp" EXCLUDE)
 
   if(TARGET quorumkit_swim)
     install(TARGETS quorumkit_swim EXPORT QuorumKitTargets)

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -15,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "quorumkit/raft/capture.hpp"
 #include "quorumkit/raft/driver.hpp"
 
 // A saves an edit. What if B loses power before learning the commit?
@@ -114,6 +116,88 @@ void SnapshotSizes(const std::filesystem::path& path) {
   assert(due.usage.changes.value().latest_index == 6 && !due.usage.changes->oldest_ms);
   Refuses<std::invalid_argument>([&] { (void)a.PlanSnapshot({.min_gap = 0}, SnapshotCheck::kManual, now); });
   assert(!a.LatestSnapshotSave() && a.GetStatus().applied == 7);
+}
+
+// The worker starts with 7. Let the owner apply 2 before the worker
+// returns. Only the job that sees both fees can publish through index 3.
+void FreezeBook(const std::filesystem::path& path) {
+  using Pool = quorumkit::raft::SnapshotPool;
+  using Check = quorumkit::raft::SnapshotCheck;
+  using Action = quorumkit::raft::SnapshotPlan::Action;
+  static_assert(std::is_nothrow_move_constructible_v<Pool::Ticket>);
+  static_assert(!std::is_copy_constructible_v<Pool::Ticket>);
+
+  const Pool pool({1, 1 << 20, 1 << 20, 4096});
+  Refuses<std::invalid_argument>([] { Pool bad({1, 1 << 20, 1 << 20, 4096, Pool::Rate{0, 0}}); });
+  int total = 0;
+  auto apply = [&](AppliedData entry) { total += std::stoi(entry.data); };
+  auto load = Sign([&](AppliedData image) { total = std::stoi(image.data); });
+  Peer::Options options{"fees", "a", path, apply, load, "total/1"};
+  {
+    auto a = Peer::Create(options, {"a"}, 0);
+    const auto now = a.GetStatus().deadline_ms;
+    a.Tick(now);
+    const auto term = a.GetStatus().term;
+    const auto first = a.Propose(term, "7", now);
+    Pool::Request request{{.max_age_ms = 10}, Check::kRoutine, 8, 256, 4096, 4096, now + 100, 1 << 20};
+    const auto reserve = [&] { return pool.Reserve(a, request, now); };
+    const auto skip = [&] { return std::get<Pool::Skipped>(reserve()); };
+    const auto start = [&] { return std::get<Pool::Ticket>(reserve()); };
+    const auto wait = skip();
+    assert(wait.reason == Pool::Reason::kWait && wait.retry_ms == now + 10);
+    request.check = Check::kManual;
+    request.free_bytes.reset();
+    assert(skip().reason == Pool::Reason::kUnknownSpace);
+    request.free_bytes = 1 << 20;
+
+    std::promise<void> resume;
+    auto worker = std::async(std::launch::async, [job = start(), frozen = total, go = resume.get_future()]() mutable {
+      go.wait();
+      return std::pair{std::move(job), std::to_string(frozen)};
+    });
+    const auto later = a.Propose(term, "2", now);
+    assert(total == 9 && skip().reason == Pool::Reason::kRunning);
+    Refuses<Peer::Busy>([&] { a.Snapshot("9", now); });
+    resume.set_value();
+    {
+      auto [job, state] = worker.get();
+      assert(state == "7" && job.Index() == first.index && job.Trigger() == Action::kManual);
+      assert(!job.Publish(a, state, now));
+      Refuses<std::logic_error>([&] { (void)job.Publish(a, state, now); });
+      assert(skip().reason == Pool::Reason::kRunning);
+    }
+    assert(!a.LatestSnapshotSave());
+
+    // Unwinding on the worker must also free the slot.
+    struct BadCodec {};
+    Refuses<BadCodec>([&] {
+      std::async(std::launch::async, [job = start()] {
+        assert(job.Index() == 3);
+        throw BadCodec{};
+      }).get();
+    });
+    Refuses<std::length_error>([&] {
+      auto job = start();
+      (void)job.Publish(a, "too large", now);
+    });
+    {
+      auto job = start();
+      std::thread other([&] {
+        Refuses<std::logic_error>([&] { (void)reserve(); });
+        Refuses<std::logic_error>([&] { (void)job.Publish(a, "9", now); });
+      });
+      other.join();
+      const auto cut = job.Publish(a, std::to_string(total), now).value();
+      assert(cut.index == later.index && cut.term == later.term);
+    }
+    const auto covered = skip();
+    assert(covered.reason == Pool::Reason::kUnchanged && covered.base == later.index);
+    assert(a.TakeSnapshotSaves().records.size() == 1);
+  }
+
+  total = 0;
+  auto reopened = Peer::Reopen(options, 0);
+  assert(total == 9 && reopened.GetDiagnostics().last_restore.value().index == 3);
 }
 
 void One(const std::filesystem::path& path) {
@@ -744,6 +828,7 @@ int main() {
   const std::filesystem::path root(directory);
 
   SnapshotSizes(root / "sizes");
+  FreezeBook(root / "capture");
   One(root / "one");
   Three(root / "three");
   Payments(root / "payments");

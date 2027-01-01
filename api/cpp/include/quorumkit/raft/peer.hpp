@@ -598,11 +598,7 @@ class Peer final {
     auto* peer = Handle();
     if (!restore_) throw std::logic_error("Open the voter with a snapshot reader");
 
-    const auto limit = [](std::optional<uint64_t> value) {
-      return quorumkit_raft_snapshot_threshold{value.has_value(), value.value_or(0)};
-    };
-    const quorumkit_raft_snapshot_policy limits{limit(policy.max_log_entries), limit(policy.max_log_bytes),
-                                                limit(policy.max_age_ms), policy.min_gap};
+    const auto limits = Policy(policy);
     quorumkit_raft_snapshot_advice advice;
     const auto result =
         quorumkit_raft_peer_plan_snapshot(peer, now_ms, &limits, static_cast<uint8_t>(request), &advice);
@@ -682,6 +678,7 @@ class Peer final {
 
  private:
   friend class Backup;
+  friend class SnapshotPool;
   using Owner = std::unique_ptr<quorumkit_raft_peer, decltype(&quorumkit_raft_peer_close)>;
 
   Peer(Options options, quorumkit_raft_start start, const std::vector<std::string>& voters, uint64_t now_ms)
@@ -767,6 +764,13 @@ class Peer final {
     quorumkit_raft_voter_change change;
     Finish(edit(peer, now_ms, &guard, Name(name), &change));
     return VoterChange(change);
+  }
+
+  static quorumkit_raft_snapshot_policy Policy(const SnapshotPolicy& policy) {
+    const auto limit = [](std::optional<uint64_t> value) {
+      return quorumkit_raft_snapshot_threshold{value.has_value(), value.value_or(0)};
+    };
+    return {limit(policy.max_log_entries), limit(policy.max_log_bytes), limit(policy.max_age_ms), policy.min_gap};
   }
 
   static quorumkit_raft_bytes Borrow(std::string_view bytes) {
