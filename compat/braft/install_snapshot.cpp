@@ -5,6 +5,7 @@
 
 #include "packets.hpp"
 #include "peer_endpoint.hpp"
+#include "quorumkit/braft/driver.hpp"
 #include "replica_state.hpp"
 #include "storage/file.hpp"
 
@@ -162,18 +163,27 @@ raft::StagedInstall StageInstall(const std::filesystem::path& directory, const S
           .actions = std::move(actions)};
 }
 
+// Build the same private image for inline and background saves. Only
+// the driver thread can make the directory visible to recovery.
+static std::unique_ptr<StagedSnapshot> WriteImage(const std::filesystem::path& directory,
+                                                  const raft::SnapshotMetadata& metadata,
+                                                  const StagedSnapshot::Capture& capture, std::error_code& ec) {
+  if (!capture) {
+    ec = Invalid();
+    return {};
+  }
+
+  if ((ec = MakeSnapshotDirectory(directory))) {
+    return {};
+  }
+
+  return StagedSnapshot::CaptureLocal(directory, ToManifest(metadata), capture, ec);
+}
+
 raft::CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const StagedSnapshot::Capture& capture) {
   return [&directory, &capture](const raft::SnapshotMetadata& metadata) -> raft::SnapshotPublication {
-    if (!capture) {
-      return {.error = Invalid()};
-    }
-
-    if (auto ec = MakeSnapshotDirectory(directory)) {
-      return {.error = ec};
-    }
-
     std::error_code ec;
-    auto stage = StagedSnapshot::CaptureLocal(directory, ToManifest(metadata), capture, ec);
+    auto stage = WriteImage(directory, metadata, capture, ec);
     if (ec) {
       return {.error = ec};
     }
@@ -185,6 +195,48 @@ raft::CaptureSnapshot CaptureIn(const std::filesystem::path& directory, const St
 }
 
 }  // namespace detail
+
+std::error_code SnapshotWrite::Run(const StagedSnapshot::Capture& write) {
+  if (directory_.empty()) {
+    return Invalid();
+  }
+
+  std::error_code ec;
+  stage_ = detail::WriteImage(std::exchange(directory_, {}), cut_.Metadata(), write, ec);
+  return ec;
+}
+
+std::error_code Driver::PrepareSnapshot(TimeMs now, SnapshotWrite& write) {
+  if (snapshot_backend_ || snapshot_directory_.empty()) {
+    return std::make_error_code(std::errc::operation_not_supported);
+  }
+
+  SnapshotWrite job;
+  if (auto ec = driver_->PrepareSnapshot(now, job.cut_)) {
+    return ec;
+  }
+
+  job.directory_ = snapshot_directory_;
+  write = std::move(job);
+  return {};
+}
+
+std::error_code Driver::PublishSnapshot(TimeMs now, SnapshotWrite& write) {
+  auto* stage = write.stage_.get();
+  if (!stage || stage->Publication() != SnapshotPublication::kUnchanged ||
+      stage->Directory().parent_path() != snapshot_directory_) {
+    return Invalid();
+  }
+
+  return driver_->PublishSnapshot(now, write.cut_, [stage](const auto& expected) -> raft::SnapshotPublication {
+    if (!SameSnapshotMetadata(stage->Manifest(), ToManifest(expected))) {
+      return {.error = Invalid()};
+    }
+
+    const auto ec = stage->Publish();
+    return {.error = ec, .published = stage->Publication() != SnapshotPublication::kUnchanged};
+  });
+}
 
 std::error_code FollowerReceiver::BeginSnapshotInstall(const RpcPacket& request,
                                                        std::optional<SnapshotDownloadTask>& download,

@@ -82,12 +82,53 @@ std::error_code Driver::PlanSnapshot(TimeMs now, const SnapshotPolicy& policy, S
 }
 
 std::error_code Driver::SaveSnapshot(TimeMs now, const CaptureSnapshot& capture) {
+  return SaveSnapshotAt(now, applied_, capture);
+}
+
+std::error_code Driver::SaveSnapshotAt(TimeMs now, uint64_t through, const CaptureSnapshot& capture) {
   Status before;
   if (auto ec = BeginEvent(now, before)) {
     return ec;
   }
 
-  return EndEvent(before, replica_->CaptureAt(applied_, capture));
+  std::error_code result;
+  try {
+    result = replica_->CaptureAt(through, capture);
+  } catch (...) {
+    // No publication result means either image could be on disk.
+    // Preserve the exception for the host and stop further traffic.
+    StopEvent(std::make_error_code(std::errc::io_error));
+    throw;
+  }
+  return EndEvent(before, result);
+}
+
+std::error_code Driver::PrepareSnapshot(TimeMs now, SnapshotCut& cut) {
+  Status before;
+  if (auto ec = BeginEvent(now, before)) {
+    return ec;
+  }
+
+  SnapshotCut next;
+  if (auto ec = EndEvent(before, replica_->SnapshotAt(applied_, next.metadata_))) {
+    return ec;
+  }
+
+  next.origin_ = origin_;
+  cut = std::move(next);
+  return {};
+}
+
+std::error_code Driver::PublishSnapshot(TimeMs now, const SnapshotCut& cut, const CaptureSnapshot& publish) {
+  // The same group can reopen with the same term, position and voters.
+  // Only the driver that chose this cut can vouch for the staged bytes.
+  if (cut.origin_ != origin_) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  // The applied prefix cannot change. CaptureAt rejects a cut overtaken
+  // by another snapshot and leaves every entry after the cut in the log.
+  return SaveSnapshotAt(now, cut.metadata_.position.index, publish);
 }
 
 std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const StagedInstall* stage,
@@ -102,7 +143,14 @@ std::error_code Driver::CompleteSnapshotInstall(TimeMs now, uint64_t id, const S
 
   protocol::SnapshotResponse response;
   const auto old_commit = replica_->CommitIndex();
-  const auto result = replica_->InstallSnapshot(id, stage, response, progress);
+  std::error_code result;
+  try {
+    result = replica_->InstallSnapshot(id, stage, response, progress);
+  } catch (...) {
+    // Loading the application can fail after the log has moved.
+    StopEvent(std::make_error_code(std::errc::io_error));
+    throw;
+  }
 
   // Loading the image already applied this prefix. Skip it when
   // EndEvent delivers the remaining entries to the application.

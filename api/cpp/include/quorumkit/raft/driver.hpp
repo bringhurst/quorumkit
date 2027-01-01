@@ -159,6 +159,19 @@ struct ReplicaView {
 
 using SnapshotAdmission = std::variant<protocol::SnapshotResponse, uint64_t>;
 
+// A committed prefix on one open driver. The application freezes its
+// state at this position before letting the driver apply more entries.
+class SnapshotCut {
+ public:
+  [[nodiscard]] const SnapshotMetadata& Metadata() const { return metadata_; }
+
+ private:
+  friend class Driver;
+
+  SnapshotMetadata metadata_{};
+  std::shared_ptr<const detail::RequestOrigin> origin_;
+};
+
 class ReadBarrier {
  public:
   [[nodiscard]] LogPosition Position() const { return position_; }
@@ -227,6 +240,8 @@ class AppendWrite {
 // The host owns the clock, authenticated transport, and application. Call
 // on one thread with nondecreasing times. Drain the outbox after each event.
 // Callbacks run on this thread and must not reenter the driver or throw.
+// If an exception escapes a snapshot write or install, discard the driver
+// and reopen the latest complete store. The change may already be durable.
 class Driver final {
  public:
   using Apply = std::function<std::error_code(uint64_t index, LogEntry entry)>;
@@ -301,6 +316,17 @@ class Driver final {
   // The cut includes the last applied entry. At INT64_MAX the next log
   // index would not fit on disk. Refuse that cut before calling capture.
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const CaptureSnapshot& capture);
+
+  // For a slow save, prepare a cut on the driver thread. Write the frozen
+  // state and its metadata to private files on a storage thread. Drop the
+  // cut on failure. The driver can keep serving requests during the write.
+  [[nodiscard]] std::error_code PrepareSnapshot(TimeMs now, SnapshotCut& cut);
+
+  // Return to the same driver thread. Publish and sync these files in the
+  // callback. A foreign cut or a position already covered by a snapshot
+  // returns invalid_argument without invoking publish. A failure after
+  // publication stops the driver. Drain writers before reopening the store.
+  [[nodiscard]] std::error_code PublishSnapshot(TimeMs now, const SnapshotCut& cut, const CaptureSnapshot& publish);
 
   // Pause new data proposals on this replica. Followers report the setting
   // in heartbeat replies. Configuration changes and snapshots remain active.
@@ -405,6 +431,8 @@ class Driver final {
   [[nodiscard]] std::error_code AdvanceClock(TimeMs now);
   [[nodiscard]] std::error_code BeginEvent(TimeMs now, Status& before);
   [[nodiscard]] std::error_code EndEvent(Status before, std::error_code result, bool reset_election = false);
+  void StopEvent(std::error_code error);
+  [[nodiscard]] std::error_code SaveSnapshotAt(TimeMs now, uint64_t through, const CaptureSnapshot& capture);
   [[nodiscard]] std::error_code CheckLeader(uint64_t expected_term, Status before) const;
   [[nodiscard]] std::error_code AppendProposals(TimeMs now, EntryKind kind, std::span<const Proposal> proposals,
                                                 LogPosition& last, const Appended& appended);

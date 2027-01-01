@@ -321,16 +321,20 @@ void Driver::UpdateQuorumDeadline(bool became_leader) {
   quorum_configuration_index_ = configuration;
 }
 
+// A failed write can leave memory and disk out of sync. Drop every
+// queued request and report the original error until the host reopens.
+void Driver::StopEvent(std::error_code error) {
+  stop_error_ = error;
+  transfer_.reset();
+  catchup_deadline_.reset();
+  outgoing_.clear();
+  pending_votes_.clear();
+}
+
 std::error_code Driver::EndEvent(Status before, std::error_code result, bool reset_election) {
   Status after;
   if (auto ec = GetStatus(after)) {
-    // A failed write can leave memory and disk out of sync. Drop every
-    // queued request and report the original error until the host reopens.
-    stop_error_ = result ? result : ec;
-    transfer_.reset();
-    catchup_deadline_.reset();
-    outgoing_.clear();
-    pending_votes_.clear();
+    StopEvent(result ? result : ec);
     return stop_error_;
   }
 

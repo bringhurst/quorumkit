@@ -71,6 +71,8 @@ void LastSnapshotCut() {
   LogPosition fee{};
   assert(!driver->Submit(42, 2, "7", fee) && fee.index == INT64_MAX);
   assert(driver->SaveSnapshot(43, save) == std::errc::invalid_argument);
+  SnapshotCut cut;
+  assert(driver->PrepareSnapshot(44, cut) == std::errc::invalid_argument);
   assert(captures == 1 && disk.first == INT64_MAX && disk.log.size() == 1);
   assert(!driver->CheckApplied("g", fee));
   std::optional<AppliedData> entry;
@@ -124,6 +126,41 @@ void RejectUnreadableSnapshotBoundary() {
 
   ReplicaView view;
   assert(follower->GetView(view) == ec);
+}
+
+// Interrupt the install on either side of the first-index change. A
+// failed load can leave a complete image as the only source of the fee.
+void InterruptedInstall(bool load) {
+  Disk disk;
+  auto follower = Open(disk, "c");
+  const protocol::SnapshotRequest offer{.route = {.group = "g", .from = "a", .to = "c"},
+                                        .term = 2,
+                                        .snapshot = {.position = {.term = 1, .index = 2}, .voters = kVoters}};
+  SnapshotAdmission admission;
+  assert(!follower->BeginSnapshotInstall(1, offer, [] { return std::error_code{}; }, admission));
+
+  struct Lost {};
+  bool published = false;
+  const StagedInstall stage{.verify = [](const auto&) { return std::error_code{}; },
+                            .actions = {.publish =
+                                            [&] {
+                                              published = true;
+                                              if (!load) throw Lost{};
+                                              return std::error_code{};
+                                            },
+                                        .load = []() -> std::error_code { throw Lost{}; }}};
+  protocol::SnapshotResponse reply{};
+  try {
+    (void)follower->CompleteSnapshotInstall(2, std::get<uint64_t>(admission), &stage, reply);
+    assert(false);
+  } catch (const Lost&) {
+  }
+
+  assert(published && !reply.success && disk.term_vote.term == 2);
+  assert(disk.first == (load ? 3u : 1u));
+  ReplicaView view;
+  assert(follower->GetView(view) == std::errc::io_error);
+  assert(follower->TakeRequests().empty());
 }
 
 // Deliver one request and report the other peer as unreachable.
@@ -352,6 +389,9 @@ void CheckQuorumAfterSlowSnapshot(TimeMs poll_delay, bool learner_replies) {
   MembershipView voters;
   assert(!driver->BeginMembershipRead(40, 3, read));
   assert(!driver->CheckMembershipRead(read, voters) && voters.configuration_index == 4);
+
+  SnapshotCut cut;
+  assert(!driver->PrepareSnapshot(40, cut));
   assert(!driver->ChangeVoters(40, voters, {"a", "b"}));
 
   const auto take = [&](RequestKind kind) {
@@ -394,6 +434,17 @@ void CheckQuorumAfterSlowSnapshot(TimeMs poll_delay, bool learner_replies) {
   assert(!driver->Complete(poll + 11, take(RequestKind::kAppend), &final_reply));
   assert(!driver->GetView(view) && view.role == Role::kLeader && view.applied == 7 && !view.changing_voters);
   assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
+
+  // The local writer froze the opening entry before B joined. Keep both
+  // configuration changes in the suffix when that writer catches up.
+  assert(!driver->PublishSnapshot(poll + 12, cut, [&](const SnapshotMetadata& image) {
+    assert(image.position.index == 5 && image.voters.peers == config.initial_voters.peers);
+    assert(image.voters.old_peers.empty());
+    return SnapshotPublication{.error = {}, .published = true};
+  }));
+  assert(!driver->GetView(view) && view.configuration_index == 7 && view.snapshot.index == 5);
+  assert((view.voters.peers == std::vector<std::string>{"a", "b"}));
+  assert(disk.first == 6 && disk.log.size() == 2);
 }
 
 void IgnoreSnapshotDownloadFromClosedDriver() {
@@ -635,6 +686,143 @@ void OldestChange(bool keep_first) {
   assert(plan.action == Action::kAge && plan.Due());
 }
 
+// A disk worker can still be saving Dave when the application changes
+// the name to Steve. Only the earlier prefix belongs in the snapshot.
+void PublishFrozenPrefix() {
+  Disk disk;
+  std::error_code error;
+  auto driver = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, const LogEntry&) { return std::error_code{}; }, error);
+  assert(driver && !error);
+
+  SnapshotCut first, second;
+  assert(driver->PrepareSnapshot(0, first) == std::errc::invalid_argument);
+  assert(!driver->Tick(40));
+  LogPosition position;
+  assert(!driver->Submit(41, 1, "Dave", position));
+  assert(!driver->PrepareSnapshot(42, first));
+  assert(first.Metadata().position.index == 2 && first.Metadata().position.term == 1);
+  assert(first.Metadata().voters.peers == Config({"a"}).initial_voters.peers);
+
+  assert(!driver->Submit(43, 1, "Steve", position));
+  assert(!driver->PrepareSnapshot(44, second));
+  assert(second.Metadata().position.index == 3 && driver->AppliedIndex() == 3);
+  LogUsage usage;
+  assert(!driver->GetLogUsage(usage) && usage.changes.value().oldest_ms == 41);
+
+  std::vector<uint64_t> published;
+  const auto publish = [&](const SnapshotMetadata& metadata) {
+    published.push_back(metadata.position.index);
+    return SnapshotPublication{.error = {}, .published = true};
+  };
+  assert(driver->PublishSnapshot(45, {}, publish) == std::errc::invalid_argument);
+  assert(!driver->PublishSnapshot(45, first, publish));
+  assert(driver->AppliedIndex() == 3 && disk.first == 3 && disk.log.size() == 1 && disk.log[0].data == "Steve");
+  assert(driver->PublishSnapshot(46, first, publish) == std::errc::invalid_argument);
+
+  // Dave's timestamp no longer describes the suffix above this cut.
+  assert(!driver->GetLogUsage(usage) && usage.changes.value().latest_index == 3 && !usage.changes->oldest_ms);
+
+  // The host can abandon a stage before rename. An error syncing the
+  // rename leaves recovery to decide which snapshot is on disk.
+  const auto io = std::make_error_code(std::errc::io_error);
+  for (bool renamed : {false, true}) {
+    const auto fail = [&](const auto&) { return SnapshotPublication{.error = io, .published = renamed}; };
+    assert(driver->PublishSnapshot(47, second, fail) == io);
+    ReplicaView view;
+    assert(driver->GetView(view) == (renamed ? io : std::error_code{}));
+    assert(disk.first == 3 && disk.log.size() == 1);
+  }
+
+  assert(published == std::vector<uint64_t>{2});
+}
+
+// A publisher can lose its result before reporting whether it renamed
+// the image. Even a request queued before the failure must stay local.
+void LostPublication(bool frozen, bool switched) {
+  Disk disk;
+  std::error_code ec;
+  auto driver = Driver::Open(
+      Config({"a"}), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+      [](uint64_t, LogEntry) { return std::error_code{}; }, ec);
+  assert(driver && !ec && !driver->Tick(40));
+  LogPosition fee;
+  assert(!driver->Submit(41, 1, "7", fee));
+  SnapshotCut cut;
+  if (frozen) assert(!driver->PrepareSnapshot(42, cut));
+
+  MembershipRead read;
+  MembershipView current;
+  assert(!driver->BeginMembershipRead(43, 1, read) && !driver->CheckMembershipRead(read, current));
+  assert(!driver->ChangeVoters(43, current, {"a", "b"}));
+  std::optional<SnapshotMetadata> saved;
+  struct Lost {};
+  const auto publish = [&](const SnapshotMetadata& image) -> SnapshotPublication {
+    assert(image.position.index == fee.index);
+    if (switched) saved = image;
+    throw Lost{};
+  };
+  try {
+    if (frozen) {
+      (void)driver->PublishSnapshot(44, cut, publish);
+    } else {
+      (void)driver->SaveSnapshot(44, publish);
+    }
+    assert(false);
+  } catch (const Lost&) {
+  }
+
+  assert(saved.has_value() == switched && disk.first == 1 && disk.log.size() == 2);
+  assert(driver->TakeRequests().empty());
+  ReplicaView view;
+  assert(driver->GetView(view) == std::errc::io_error);
+  assert(driver->Tick(50) == std::errc::io_error);
+}
+
+void IgnoreOldSnapshotWriter() {
+  Disk disk;
+  const auto open = [&] {
+    std::error_code error;
+    auto driver = Driver::Open(
+        Config(), kTiming, std::make_unique<MemoryStorage>(disk), {}, 0,
+        [](uint64_t, const LogEntry&) { return std::error_code{}; }, error);
+    assert(driver && !error);
+    return driver;
+  };
+
+  // The same heartbeat commits index one after each open. Metadata
+  // alone cannot tell which application instance froze the image.
+  disk.term_vote.term = 3;
+  disk.log = {{.term = 3, .kind = EntryKind::kData, .data = "Dave", .voters = {}}};
+  const auto prepare = [](Driver& driver) {
+    const protocol::AppendHeader heartbeat{.route = {.group = "g", .from = "b", .to = "a"},
+                                           .term = 3,
+                                           .previous = {.term = 3, .index = 1},
+                                           .leader_commit = 1};
+    protocol::AppendResponse reply;
+    assert(!driver.ReceiveAppend(1, heartbeat, {}, reply) && reply.success);
+    SnapshotCut cut;
+    assert(!driver.PrepareSnapshot(2, cut));
+    return cut;
+  };
+
+  auto driver = open();
+  const auto old = prepare(*driver);
+  driver.reset();
+  driver = open();
+  const auto current = prepare(*driver);
+  unsigned calls = 0;
+  const auto publish = [&](const auto&) {
+    ++calls;
+    return SnapshotPublication{.error = {}, .published = true};
+  };
+  assert(driver->PublishSnapshot(3, old, publish) == std::errc::invalid_argument);
+  assert(calls == 0 && disk.first == 1);
+  assert(!driver->PublishSnapshot(4, current, publish));
+  assert(calls == 1 && disk.first == 2);
+}
+
 void CaptureUpdatesSnapshotPosition() {
   Disk disk;
   std::error_code ec;
@@ -672,6 +860,8 @@ void CaptureUpdatesSnapshotPosition() {
 int main() {
   quorumkit::raft::test::LastSnapshotCut();
   quorumkit::raft::test::RejectUnreadableSnapshotBoundary();
+  quorumkit::raft::test::InterruptedInstall(false);
+  quorumkit::raft::test::InterruptedInstall(true);
   quorumkit::raft::test::RetryAfterFollowerCompaction();
   quorumkit::raft::test::RestoreBeforeTraffic();
   quorumkit::raft::test::RotateOffers();
@@ -683,5 +873,11 @@ int main() {
   quorumkit::raft::test::ReopenAfterSecondSnapshotLoadFailure();
   quorumkit::raft::test::OldestChange(false);
   quorumkit::raft::test::OldestChange(true);
+  quorumkit::raft::test::PublishFrozenPrefix();
+  for (bool frozen : {false, true}) {
+    quorumkit::raft::test::LostPublication(frozen, false);
+    quorumkit::raft::test::LostPublication(frozen, true);
+  }
+  quorumkit::raft::test::IgnoreOldSnapshotWriter();
   quorumkit::raft::test::CaptureUpdatesSnapshotPosition();
 }

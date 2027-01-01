@@ -94,6 +94,21 @@ struct ReplicaView {
   std::vector<raft::PeerReplication> replication{};
 };
 
+// Own the private files for one local checkpoint. Destroying an unfinished
+// job removes its stage. The job never borrows the driver or live state.
+class SnapshotWrite final {
+ public:
+  // Run once on a storage thread. Write only the state frozen at prepare.
+  [[nodiscard]] std::error_code Run(const StagedSnapshot::Capture& write);
+
+ private:
+  friend class Driver;
+
+  raft::SnapshotCut cut_;
+  std::filesystem::path directory_;
+  std::unique_ptr<StagedSnapshot> stage_;
+};
+
 // Call on one thread. The host owns the clock, network, and application.
 // Drain requests after each call and pass the token back with each result.
 // Apply runs on the same thread and must not call back into the driver.
@@ -139,6 +154,12 @@ class Driver final {
   // Capture application state on the driver thread at AppliedIndex(). The
   // callback must not call back into the driver.
   [[nodiscard]] std::error_code SaveSnapshot(TimeMs now, const StagedSnapshot::Capture& capture);
+
+  // For local files, freeze the application at AppliedIndex() and hand
+  // the job to a storage thread. Finish a successful write on this driver.
+  // Drain and destroy private stages before the next open of this store.
+  [[nodiscard]] std::error_code PrepareSnapshot(TimeMs now, SnapshotWrite& write);
+  [[nodiscard]] std::error_code PublishSnapshot(TimeMs now, SnapshotWrite& write);
   [[nodiscard]] std::optional<TimeMs> NextDeadline() const;
 
   // The position identifies a durable local entry. Appended runs before

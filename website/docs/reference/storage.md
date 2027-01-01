@@ -68,6 +68,13 @@ replay every time the engine starts?
 at that index, sync it, and publish the image before reporting success.
 Only then does the driver compact the log.
 
+Return failures from the callback. If a rename may have succeeded,
+report `published = true` with the error. An exception during publication
+can lose that distinction. The driver drops queued requests, stops and
+passes the exception back to the owner. The same rule applies when a
+receiver loses control during `CompleteSnapshotInstall`. Send no reply.
+Reopen the store to find the durable image and log.
+
 Use `Driver::GetLogUsage` between events to count entries above the
 last cut. `since_snapshot` ends at the driver's applied index. `waiting`
 starts at the next entry and includes the tip. Finish the application
