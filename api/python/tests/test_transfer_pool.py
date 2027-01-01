@@ -133,9 +133,19 @@ def test_discard_unsent(tmp_path: Path) -> None:
         a.tick()
         assert a.snapshot_transfers.encoded == 1
         assert not south.tick(other)
+        # Five bytes for the group, two one-byte peer names and the
+        # counted route fields occupy 28 bytes outside the checked image.
+        cost = 3 * a.snapshot_transfers.request_bytes - 28
+        busy = pool.usage
+        assert busy == raft.TransferUsage(1, cost, 1, cost, 1)
         a.close()
         gc.collect()
+        assert pool.usage == raft.TransferUsage(0, 0, 1, cost, 1)
         assert len(south.tick(other)) == 1
+        assert pool.usage == raft.TransferUsage(1, cost, 1, cost, 0)
+    assert busy.jobs == 1
+    with pytest.raises(RuntimeError, match="stopped"):
+        _ = pool.usage
 
 
 def test_limits_and_owners(tmp_path: Path) -> None:

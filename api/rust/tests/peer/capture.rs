@@ -261,7 +261,10 @@ fn transfer_slot_outlives_both_handles() -> Result<(), PeerError> {
     let second = Registry::new();
     let mut north = prepare_offer(&first, "north", start, &pool)?;
     let mut south = prepare_offer(&second, "south", start, &pool)?;
-    drop(pool);
+    assert_eq!(
+        pool.usage()?.unwrap(),
+        quorumkit::raft::TransferUsage::default()
+    );
 
     let now = start + Duration::from_millis(3100);
     north.tick(now)?;
@@ -274,8 +277,18 @@ fn transfer_slot_outlives_both_handles() -> Result<(), PeerError> {
     assert!(south.take_requests()?.is_empty());
     assert_eq!(south.snapshot_transfers()?.encoded, 0);
 
+    // Read from another thread. The five-byte district name, two peer
+    // names, method, counts and term add 28 bytes to each image.
+    let busy = thread::scope(|scope| scope.spawn(|| pool.usage()).join().unwrap())?.unwrap();
+    let cost = 3 * packet.data.len() as u64 - 28;
+    assert_eq!((busy.jobs, busy.bytes, busy.waiting), (1, cost, 1));
+
     // Only the transport owns the last packet reference now.
     thread::spawn(move || drop(packet)).join().unwrap();
+    let next = pool.usage()?.unwrap();
+    assert_eq!((next.jobs, next.bytes, next.waiting), (0, 0, 1));
+    assert_eq!((next.peak_jobs, next.peak_bytes), (1, cost));
+    drop(pool);
     south.tick(now + Duration::from_millis(100))?;
     assert_eq!(south.take_requests()?.len(), 1);
     assert_eq!(south.snapshot_transfers()?.encoded, 1);

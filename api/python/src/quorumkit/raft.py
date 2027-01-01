@@ -85,7 +85,7 @@ from quorumkit._snapshot_pool import (
     SnapshotTicket,
     SnapshotWait,
 )
-from quorumkit._transfer_pool import TransferPool
+from quorumkit._transfer_pool import TransferPool, TransferUsage
 from quorumkit._voters import Voters
 
 __all__ = [
@@ -148,6 +148,7 @@ __all__ = [
     "Status",
     "SuffixDecision",
     "TransferPool",
+    "TransferUsage",
     "Transition",
     "Voter",
     "VoterChange",

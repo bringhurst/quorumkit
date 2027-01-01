@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+from dataclasses import dataclass
 from threading import Lock
 from typing import Self
 from weakref import finalize
@@ -28,6 +29,21 @@ def _word(value: int) -> int:
     return value
 
 
+@dataclass(frozen=True, slots=True)
+class TransferUsage:
+    """Current jobs, charged bytes and waiting voters on one pool.
+
+    Each peak starts at pool creation. Count each reservation once,
+    including any packet still owned by the transport after a timeout.
+    """
+
+    jobs: int
+    bytes: int
+    peak_jobs: int
+    peak_bytes: int
+    waiting: int
+
+
 class TransferPool(Session):
     """Share snapshot capacity across voters in one process.
 
@@ -37,7 +53,7 @@ class TransferPool(Session):
     Count one image and packet_copies whole packets per job. Include the
     native packet and Python's copy. Set turn_ms above the heartbeat period.
     Use shared_ticks only for voters on the same virtual millisecond clock.
-    Close the handle after attaching. The voters keep their own references.
+    Close after the last reading. The voters keep their own references.
     """
 
     def __init__(
@@ -78,6 +94,29 @@ class TransferPool(Session):
     def _stop(self) -> None:
         with self._lease:
             super()._stop()
+
+    @property
+    def usage(self) -> TransferUsage | None:
+        """Sample on the opening thread. A racing change can hide a sample."""
+        # Only this thread can close the handle. Reading needs no lock
+        # shared with the voters that attach to the pool.
+        with self._call():
+            sample = native.TransferUsage()
+            status = self._lib.quorumkit_raft_transfer_pool_read(
+                self._handle, sample
+            )
+            if status == native.EMPTY:
+                return None
+            if status != native.OK:
+                raise RuntimeError("Cannot read transfer pool")
+
+            return TransferUsage(
+                sample.jobs,
+                sample.bytes,
+                sample.peak_jobs,
+                sample.peak_bytes,
+                sample.waiting,
+            )
 
     def _attach(self, peer: ctypes.c_void_p, *, incoming: bool) -> int:
         # Borrow only for attachment. Never wait on another voter or
