@@ -44,7 +44,7 @@ final class Engine<S, C, R> {
   private Transport.Registration registration = () -> {};
   private Runnable cancelTick = () -> {};
   private volatile View<S> view;
-  private volatile Optional<CommitPosition> lastUpdate = Optional.empty();
+  private volatile Diagnostics diagnostics;
   private long voterChange;
 
   /// Replay the store before binding the network route. A simulation can pass the same native
@@ -75,8 +75,12 @@ final class Engine<S, C, R> {
       long started = loop.now();
       var first =
           driver.step(
-              started, restart.isPresent() ? Op.RESTART : Op.OPEN, request, machine.snapshots());
-      var engine = new Engine<>(config, machine, loop, driver, simulated, first.response().status);
+              started,
+              restart.isPresent() ? Op.RESTART : Op.OPEN,
+              request,
+              machine.snapshots(),
+              ignored -> {});
+      var engine = new Engine<>(config, machine, loop, driver, simulated, first.response());
       engine.accept(first, started);
       config.transport.ifPresent(network ->
           engine.registration = network.bind(config.group, config.peer, engine::receive));
@@ -96,13 +100,14 @@ final class Engine<S, C, R> {
       EventLoop loop,
       NativeDriver driver,
       boolean simulated,
-      Status initial) {
+      Response initial) {
     this.config = config;
     this.machine = machine;
     this.loop = loop;
     this.driver = driver;
     this.simulated = simulated;
-    view = new View<>(machine.initialState(), initial);
+    view = new View<>(machine.initialState(), initial.status);
+    diagnostics = Diagnostics.opened(initial.log);
   }
 
   Status status() {
@@ -110,8 +115,8 @@ final class Engine<S, C, R> {
     return view.status();
   }
 
-  Optional<CommitPosition> lastUpdate() {
-    return lastUpdate;
+  Diagnostics diagnostics() {
+    return diagnostics;
   }
 
   S local() {
@@ -135,8 +140,11 @@ final class Engine<S, C, R> {
       var position = new CommitPosition(config.group, events.number(), events.number());
       if (kind == 2) {
         // The owner decoded this image before the driver changed the log.
-        state = turn.candidate().orElseThrow();
+        var candidate = turn.candidate().orElseThrow();
+        diagnostics = diagnostics.applying(response.log, Optional.of(candidate.image()));
+        state = candidate.state();
       } else {
+        diagnostics = diagnostics.applying(response.log, Optional.empty());
         var next = machine.apply(state, machine.commands().decode(events.bytes()));
         state = next.state();
         applied.put(position.index(), new Applied<>(position, next.result()));
@@ -144,7 +152,7 @@ final class Engine<S, C, R> {
 
       // A later callback in this batch can fail before we publish the view. Keep this
       // position for diagnosis. A reader must still wait for the whole batch.
-      lastUpdate = Optional.of(position);
+      diagnostics = diagnostics.applied(position, kind == 2);
     }
 
     view = new View<>(state, response.status);
@@ -162,6 +170,7 @@ final class Engine<S, C, R> {
       new Exchange(id, peer, deadline).send(packet);
     }
 
+    diagnostics = diagnostics.drained(response.log);
     cancelTick.run();
     cancelTick =
         loop.schedule(
@@ -179,7 +188,13 @@ final class Engine<S, C, R> {
     try {
       applied.clear();
       long started = loop.now();
-      var turn = driver.step(started, op, request, machine.snapshots());
+      var turn =
+          driver.step(
+              started,
+              op,
+              request,
+              machine.snapshots(),
+              image -> diagnostics = diagnostics.preparing(image));
       accept(turn, started);
       var response = turn.response();
 
@@ -688,6 +703,7 @@ final class Engine<S, C, R> {
       return;
     }
 
+    diagnostics = diagnostics.stop();
     cancelTick.run();
     waiting.forEach(waiter -> waiter.fail(failure));
     waiting.clear();

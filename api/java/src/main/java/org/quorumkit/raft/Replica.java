@@ -45,7 +45,15 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   ///
   /// @return the last successful update, empty before the first, available after shutdown
   public Optional<CommitPosition> lastUpdate() {
-    return engine.lastUpdate();
+    return diagnostics().lastUpdate();
+  }
+
+  /// Read one immutable observation, even after a callback failed or the owner closed. This cannot
+  /// acknowledge an update, send a reply or establish leadership.
+  ///
+  /// @return this open's driver positions and application progress
+  public Diagnostics diagnostics() {
+    return engine.diagnostics();
   }
 
   /// Inspect the last local observation without contacting other peers. A metrics callback can read

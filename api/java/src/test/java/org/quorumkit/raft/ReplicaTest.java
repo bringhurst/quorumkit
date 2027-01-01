@@ -2,6 +2,7 @@ package org.quorumkit.raft;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -80,6 +81,11 @@ class ReplicaTest {
       cut = replica.awaitLeadership(WAIT).submitWithPosition(7L).position();
       replica.saveSnapshot();
       assertEquals(replica.status().appliedIndex(), replica.status().snapshotIndex());
+      var saved = replica.diagnostics();
+      assertTrue(saved.lastRestore().isEmpty());
+      assertEquals(
+          new Diagnostics.Position(cut.term(), cut.index()), saved.log().snapshot().orElseThrow());
+      assertEquals(cut.index() + 1, saved.log().firstIndex());
 
       position = replica.submitWithPosition(5L).position();
       assertThrows(CompletionException.class, () -> local.open(SUMS));
@@ -89,9 +95,19 @@ class ReplicaTest {
     assertThrows(CompletionException.class, () -> local.localPeer("b").open(SUMS));
     try (var recovered = local.open(SUMS)) {
       assertEquals(7L, recovered.readLocal());
-      assertEquals(cut, recovered.lastUpdate().orElseThrow());
+      var loaded = recovered.diagnostics();
+      assertEquals(cut, loaded.lastRestore().orElseThrow());
+      assertEquals(cut, loaded.lastUpdate().orElseThrow());
+      assertEquals(
+          new Diagnostics.Position(position.term(), position.index()),
+          loaded.log().tip().orElseThrow());
+      assertEquals(cut.index(), loaded.log().committed());
       assertEquals(12L, recovered.readAtLeast(position, WAIT));
-      assertEquals(position, recovered.lastUpdate().orElseThrow());
+      var replayed = recovered.diagnostics();
+      assertFalse(replayed.stopped() || replayed.needsDrain());
+      assertEquals(cut, replayed.lastRestore().orElseThrow());
+      assertEquals(position, replayed.lastUpdate().orElseThrow());
+      assertEquals(cut, loaded.lastUpdate().orElseThrow());
       assertEquals(13L, recovered.submit(1L));
     }
   }
@@ -313,7 +329,10 @@ class ReplicaTest {
       Files.createDirectory(data.resolve("quorumkit/image"));
       assertThrows(IllegalStateException.class, replica::saveSnapshot);
       assertThrows(IllegalStateException.class, replica::readLocal);
-      assertEquals(first.position(), replica.lastUpdate().orElseThrow());
+      var failed = replica.diagnostics();
+      assertTrue(failed.stopped());
+      assertTrue(failed.log().snapshot().isEmpty());
+      assertEquals(first.position(), failed.lastUpdate().orElseThrow());
     }
   }
 
@@ -337,6 +356,10 @@ class ReplicaTest {
       assertThrows(IllegalStateException.class, replica::readLocal);
       assertEquals("fees", replica.group());
       assertEquals(first.position(), replica.lastUpdate().orElseThrow());
+      var failed = replica.diagnostics();
+      assertTrue(failed.stopped() && failed.needsDrain());
+      assertEquals(first.position().index() + 1, failed.log().applied());
+      assertEquals(first.position(), failed.lastUpdate().orElseThrow());
     }
   }
 }
