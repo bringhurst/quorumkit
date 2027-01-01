@@ -10,8 +10,9 @@ from threading import Lock
 from typing import Self
 
 from quorumkit import _raft_peer as native
-from quorumkit._live import BusyError, LogPosition, Peer, _directory
+from quorumkit._live import BusyError, Peer, _directory
 from quorumkit._native import uint64
+from quorumkit._raft_progress import LogPosition
 from quorumkit._session import Session
 from quorumkit._voters import encode_name
 
