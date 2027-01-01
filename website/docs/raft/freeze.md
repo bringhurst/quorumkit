@@ -38,6 +38,7 @@ Expect:
 ```text
 low space RESERVE
 discard 7 at 2
+Bob 2 Carol 3 wanted 3
 save 9 at 3 by ENTRIES
 retry 1 reply 7
 total 9
@@ -57,9 +58,12 @@ growth and the reserve, it fits. These readings are synthetic. A real
 host must measure space outside the voter and account for other writers
 on the volume.
 
-The first ticket covers 7. Another fee changes the applied prefix
-before publication. The old ticket returns `None`. The next ticket
-covers both fees. A publishes the two bytes `07 09` and compacts through
+Bob asks for a copy through index 2. His request joins the first job.
+Carol's fee changes the applied prefix before publication. She asks for
+index 3. The old ticket returns `None`. Checking Bob's wait again shows
+his original target of 2 and a pending minimum of 3 across both requests.
+
+The next ticket covers both fees. A publishes the two bytes `07 09` and compacts through
 index 3. Each byte is the saved result of one payment. On restart the
 book can check the amount for payment 1 and return 7. The total stays 9.
 
@@ -93,6 +97,37 @@ written the stage, so only elapsed time restores rate credit. In C, set
 `has_pool_ms` and `pool_ms` when each voter counts time from its own
 open. A pacing alarm uses the pool clock. An age alarm uses the voter
 clock. The host arranges the next check.
+
+## Can two callers share a save?
+
+Each voter keeps one pending index. [The queue rule][demand] keeps
+the greatest requested minimum until the published cut covers it.
+A zero minimum selects the applied index when the owner handles the
+request. A minimum ahead of application stays with the caller. Ask
+again after those entries apply.
+
+| Host | Request a local cut | Check the original target |
+| --- | --- | --- |
+| C | `quorumkit_raft_peer_request_capture` | `quorumkit_raft_peer_check_capture` |
+| C++ | `SnapshotPool::Ask` | `SnapshotPool::Check` |
+| Java | `replica.requestSnapshot` | `replica.checkSnapshot` |
+| Python | `pool.ask` | `pool.check` |
+| Rust | `SnapshotPool::ask` | `wait.check` |
+
+On `READY`, try to reserve through `wanted`. `JOIN` means the current
+job can cover the request. `DEFER` means an older worker still owns
+the slot. Neither answer guarantees a save. Check after an event or a
+worker completion. On `COVERED`, read `base` for the actual position.
+Before the first applied entry the base can be empty. A new owner
+rejects old waits. Give it the original minimum in a fresh request.
+
+[The proof][queue-proof] assumes the owner reports only completed cuts.
+It shows that an empty queue after an accepted request implies coverage
+through the original target. Progress still needs space, a working codec
+and a writer that can finish on the selected prefix.
+
+[demand]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Capture/Demand.lean
+[queue-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/Demand.lean
 
 ## Run the book
 
@@ -191,12 +226,21 @@ def main() -> None:
             if isinstance(job, raft.SnapshotSkipped):
                 raise RuntimeError(job.reason)
             frozen = check(replies)
+            bob = pool.ask(a).wait
             a.propose(term, bytes([2, 2]))
+            carol = pool.ask(a).wait
+            if bob is None or carol is None:
+                raise RuntimeError("Expected two pending requests")
             if job.publish(frozen) is not None:
                 raise RuntimeError("Published stale state")
             print(f"discard {frozen[-1]} at {job.index}")
             del frozen
 
+        wanted = pool.check(a, bob).wanted
+        if wanted is None:
+            raise RuntimeError("Missing request")
+        print(f"Bob {bob.target} Carol {carol.target} wanted {wanted}")
+        request = replace(request, minimum=wanted)
         with pool.reserve(a, request) as current:
             if isinstance(current, raft.SnapshotSkipped):
                 raise RuntimeError(current.reason)
@@ -206,6 +250,10 @@ def main() -> None:
             print(
                 f"save {replies[-1]} at {cut.index} by {current.trigger.name}"
             )
+        for caller in (bob, carol):
+            answer = pool.check(a, caller)
+            if answer.base != cut or answer.wanted is not None:
+                raise RuntimeError("Incomplete snapshot")
 
     replies = b""
     with voter(create=False) as back:
