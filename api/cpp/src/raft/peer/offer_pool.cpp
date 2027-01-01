@@ -25,7 +25,7 @@ struct Release {
 
 struct OfferPool::Ledger {
   struct Wait {
-    std::weak_ptr<const Sender> owner;
+    std::weak_ptr<const Voter> owner;
     uint64_t checked;
   };
 
@@ -96,9 +96,22 @@ struct OfferPool::Ledger {
   size_t peak_jobs = 0;
   uint64_t peak_bytes = 0;
   std::atomic_flag selecting{};
+  std::atomic<int> direction{-1};
 };
 
 OfferPool::OfferPool(OfferLimits limits, Clock clock) : ledger_(std::make_shared<Ledger>(limits, clock)) {}
+
+OfferPool::Owner OfferPool::Attach(Direction direction) const {
+  auto owner = std::make_shared<const Voter>();
+  // Concurrent first attachments may agree on one direction. A pool
+  // keeps this choice even after its last voter closes.
+  const auto side = static_cast<int>(direction);
+  int unset = -1;
+  if (!ledger_->direction.compare_exchange_strong(unset, side) && unset != side) {
+    throw std::invalid_argument("Use separate transfer pools for sending and receiving");
+  }
+  return owner;
+}
 
 OfferPool::Credit OfferPool::Try(const Owner& owner, size_t image, size_t packet, uint64_t owner_ms) const {
   if (!owner || !image || image > kImage || packet < image || packet - image > kInstallHeader) return {};

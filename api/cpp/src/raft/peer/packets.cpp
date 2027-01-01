@@ -12,8 +12,9 @@ namespace wire = braft::detail;
 // Send the whole image in one call. The driver decides whether
 // to accept the image and when to publish, compact and load it.
 std::optional<protocol::SnapshotResponse> Offer(Driver& driver, TimeMs now, const protocol::Route& route, Reader input,
-                                                const Store& store, std::optional<Candidate>& candidate,
-                                                Installations& installs) {
+                                                const Store& store, const std::optional<OfferLane>& receiver,
+                                                std::optional<Candidate>& candidate, Installations& installs) {
+  const auto packet = 1 + input.data.size();  // Include the method byte.
   if (input.Name() != route.group || input.Name() != route.from || input.Name() != route.to) {
     throw InvalidPacket();
   }
@@ -35,13 +36,28 @@ std::optional<protocol::SnapshotResponse> Offer(Driver& driver, TimeMs now, cons
     return *done;
   }
 
+  // The driver has already saved any higher term. A covered retry
+  // returned above without a stage. If this image cannot fit, finish
+  // its download ticket with no stage and return Raft's refusal.
+  const auto ticket = std::get<uint64_t>(admission);
+  OfferPool::Credit credit;
+  if (receiver) {
+    credit = receiver->Try(input.data.size(), packet, now);
+    if (!credit) {
+      protocol::SnapshotResponse response;
+      CheckDriver(driver.CompleteSnapshotInstall(now, ticket, nullptr, response));
+      installs.Replied(response.success, false);
+      return response;
+    }
+  }
+
   // The transport can reuse its request after this event. Rebase the
   // state view onto our own immutable copy before the callback runs.
   const auto offset = static_cast<size_t>(image.state.data() - input.data.data());
   auto record = std::make_shared<const std::string>(input.data);
   const auto state = std::string_view(*record).substr(offset, image.state.size());
   candidate.emplace(
-      Candidate{NewInstance(), std::get<uint64_t>(admission), std::move(image.snapshot), std::move(record), state});
+      Candidate{NewInstance(), ticket, std::move(image.snapshot), std::move(credit), std::move(record), state});
   installs.outcome = Installations::Outcome::kChecking;
   return std::nullopt;
 }
@@ -121,7 +137,8 @@ std::string Encode(const OutboundRequest& request, Store& store) {
 }
 
 std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Reader input, const Store& store,
-                    std::optional<Candidate>& candidate, Installations& installs) {
+                    const std::optional<OfferLane>& receiver, std::optional<Candidate>& candidate,
+                    Installations& installs) {
   const auto method = static_cast<braft::RpcMethod>(input.Byte());
   braft::RpcPacket reply;
 
@@ -130,7 +147,7 @@ std::string Receive(Driver& driver, TimeMs now, const protocol::Route& route, Re
       throw InvalidPacket();
     }
 
-    auto result = Offer(driver, now, route, input, store, candidate, installs);
+    auto result = Offer(driver, now, route, input, store, receiver, candidate, installs);
     if (!result) {
       return {};
     }
