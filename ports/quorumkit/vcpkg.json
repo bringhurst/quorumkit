@@ -1,7 +1,7 @@
 {
   "name": "quorumkit",
   "version-date": "2026-12-30",
-  "port-version": 18,
+  "port-version": 19,
   "description": "ABD, Paxos, Raft and sharding with Lean rules, a C ABI and C++20 drivers",
   "homepage": "https://quorumkit.org",
   "license": "Apache-2.0",
