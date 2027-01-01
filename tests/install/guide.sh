@@ -13,7 +13,10 @@ lessons=(
 )
 
 case "${language}" in
-  python) extension=py ;;
+  python)
+    extension=py
+    lessons+=("raft/last-update:last_update:1")
+    ;;
   rust) extension=rs ;;
   *) exit 2 ;;
 esac

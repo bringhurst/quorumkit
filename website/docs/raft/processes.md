@@ -151,6 +151,9 @@ skip the application. In C, asking for the next effect confirms the
 previous update. If application fails, record progress and close the
 voter without asking for another effect.
 
+[Stop a fee book during replay](./last-update.md) to compare the
+snapshot, driver cursor and last successful update in one view.
+
 Keep the log intact. Reopen with a fresh application. Shirley's entry
 may already have committed. Check her [saved result](./client-history.md)
 before retrying.

@@ -9,6 +9,7 @@ function section(label, items, id) {
 const raft = section('Raft', [
   section('Examples', [
     'raft/processes',
+    'raft/last-update',
     'raft/backup',
     'raft/recover-book',
     'raft/first-vote',
