@@ -17,7 +17,7 @@ namespace {
 constexpr uint64_t kPacketBytes = kImage + kInstallHeader;
 constexpr uint64_t kFull = kImage + 2 * kPacketBytes;
 
-OfferPool::Owner Open() { return std::make_shared<const OfferPool::Sender>(); }
+OfferPool::Owner Open() { return std::make_shared<const OfferPool::Voter>(); }
 
 void CheckLimits() {
   const auto invalid = [](OfferLimits limits) {
@@ -117,6 +117,32 @@ void StoppedOrQuiet() {
   assert(pool.Try(a, 100, 125, UINT64_MAX));
 }
 
+// Two offices configure the same allowance in opposite directions.
+// The first attachment fixes the direction for the life of the pool.
+void FirstAttachment() {
+  using Side = OfferPool::Direction;
+  const OfferPool pool({1, kFull, 2, 50});
+  std::barrier start(2);
+  const auto attach = [&](Side side) {
+    try {
+      return static_cast<bool>(pool.Attach(side));
+    } catch (const std::invalid_argument&) {
+      return false;
+    }
+  };
+
+  bool sending = false;
+  std::thread other([&] {
+    start.arrive_and_wait();
+    sending = attach(Side::kSend);
+  });
+  start.arrive_and_wait();
+  const auto receiving = attach(Side::kReceive);
+  other.join();
+  assert(receiving != sending);
+  assert(attach(Side::kSend) == sending && attach(Side::kReceive) == receiving);
+}
+
 void Race() {
   // All winners keep their slots until every thread has tried. The
   // byte limit permits three packets on four workers.
@@ -155,5 +181,6 @@ int main() {
   Rotate(16);
   Rotate(100);
   StoppedOrQuiet();
+  FirstAttachment();
   Race();
 }

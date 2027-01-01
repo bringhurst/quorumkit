@@ -609,6 +609,75 @@ void ShareOffers(const fs::path& root) {
   north.ShareTransfers(pool);
 }
 
+// B receives a newer term while another district owns the single
+// incoming slot. It must save the term even though it refuses the image.
+void ShareInstalls(const fs::path& root) {
+  using namespace raft::peer;
+  const OfferPool pool({1, 204 << 20, 2, 100}, OfferPool::Clock::kSharedTicks);
+  const raft::DriverOptions timing{.election_jitter_ms = 0, .heartbeat_ms = 10};
+  Endpoint north({"book", "a", {{"a"}, {}}}, timing, "", true, "book/1", 0);
+  Endpoint south({"fees", "a", {{"a"}, {}}}, timing, "", true, "book/1", 0);
+  Endpoint one({"book", "b", {}}, timing, root / "north", true, "book/1", 0);
+  Endpoint two({"fees", "b", {}}, timing, root / "south", true, "book/1", 0);
+  one.ShareInstalls(pool);
+  two.ShareInstalls(pool);
+  try {
+    north.ShareTransfers(pool);
+    assert(false);
+  } catch (const std::invalid_argument&) {
+    assert(pool.Usage()->jobs == 0);
+  }
+
+  PrepareOffers(north, 1, timing);
+  PrepareOffers(south, 1, timing);
+  const auto now = Tick(north);
+  assert(Tick(south) == now);
+  const auto first = ToB(north, now);
+  const auto second = ToB(south, now);
+  assert(first.packet.size() == 88 && second.packet.size() == 88);
+  assert(one.Receive(now, "a", first.packet).empty());
+  assert(one.Pending() && pool.Usage()->bytes == 61 + 2 * 88);
+
+  const auto reply = two.Receive(now, "a", second.packet);
+  assert(!reply.empty() && !two.Pending() && two.TakeUpdates().empty());
+  assert(two.Installs().refused == 1 && !two.Installs().validated && !two.Installs().published);
+  assert(!View(two).snapshot.index && View(two).term == View(south).term);
+  assert(!south.Complete(now, "b", second.id, reply));
+  assert(!fs::exists(root / "south/quorumkit/image"));
+  assert(pool.Usage()->jobs == 1 && pool.Usage()->waiting == 1);
+  two.Restart(now);
+  assert(View(two).term == View(south).term && pool.Usage()->waiting == 0);
+  two.ShareInstalls(pool);
+
+  // One valid ticket frees the reservation after publication. A
+  // repeated offer to this voter needs no free slot and no activation.
+  assert(!one.Prepared(now, one.Pending()->ticket).empty());
+  assert(one.TakeUpdates().at(0).kind == Update::Kind::kSnapshot);
+  assert(pool.Usage()->jobs == 0);
+  assert(two.Receive(now, "a", second.packet).empty());
+  const auto old = two.Pending()->ticket;
+  assert(!one.Receive(now, "a", first.packet).empty());
+  assert(one.Installs().covered == 1 && one.TakeUpdates().empty());
+  assert(pool.Usage()->jobs == 1 && !pool.Usage()->waiting);
+
+  // A crash during preparation frees the private copy. Reopen and
+  // retry the same packet. Only the new decoder can finish this call.
+  two.Restart(now);
+  assert(!two.Pending() && !View(two).snapshot.index && !pool.Usage()->jobs);
+  two.ShareInstalls(pool);
+  assert(two.Receive(now, "a", second.packet).empty());
+  assert(two.Pending()->ticket != old && two.Pending()->State() == "7");
+  try {
+    two.Prepared(now, old);
+    assert(false);
+  } catch (const InvalidPacket&) {
+    assert(pool.Usage()->jobs == 1 && two.Pending());
+  }
+  assert(!two.Prepared(now, two.Pending()->ticket).empty());
+  assert(two.TakeUpdates().at(0).position.index == 2 && two.Installs().published == 1);
+  assert(!pool.Usage()->bytes && pool.Usage()->peak_jobs == 1);
+}
+
 // Give B and the ferry a shared burst. Fail the first send and take
 // the file away. No retry may read it or spend the next ticket early.
 void PaceOffers(const fs::path& root) {
@@ -769,6 +838,7 @@ int main() {
   Saturate();
   PaceOffers(fs::path(path) / "pacing");
   ShareOffers(fs::path(path) / "sharing");
+  ShareInstalls(fs::path(path) / "receiving");
   WaitingBytes(fs::path(path) / "waiting");
   ProtectSuffix(fs::path(path) / "caught-up", false);
   ProtectSuffix(fs::path(path) / "expired", true);

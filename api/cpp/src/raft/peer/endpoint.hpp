@@ -51,6 +51,7 @@ struct Candidate {
   uint64_t ticket;
   std::optional<uint64_t> download;
   SnapshotMetadata snapshot;
+  OfferPool::Credit credit;  // Drop the checked record before returning the slot.
   std::shared_ptr<const std::string> record;
   std::string_view state;  // Borrows record until the host finishes preparation.
 
@@ -87,6 +88,7 @@ class Endpoint final {
   // every retry. A refusal consumes no ticket or image read.
   void PaceTransfers(ByteRate rate);
   void ShareTransfers(const OfferPool& pool);
+  void ShareInstalls(const OfferPool& pool);
   std::optional<Deferred> TransferWait() const noexcept { return transfer_wait_; }
   const Candidate* Pending() const { return candidate_ ? &*candidate_ : nullptr; }
   std::string Prepared(TimeMs now, uint64_t ticket);
@@ -131,8 +133,8 @@ class Endpoint final {
   std::unique_ptr<Store> store_;
   std::vector<Update> updates_;
   std::optional<ByteBucket> transfers_;
-  std::optional<OfferPool> pool_;
-  OfferPool::Owner sender_;
+  std::optional<OfferLane> sender_;
+  std::optional<OfferLane> receiver_;
   std::optional<Deferred> transfer_wait_;
   SnapshotSaves saves_;
   Installations installs_;

@@ -38,7 +38,7 @@ void Endpoint::Stop() noexcept {
   updates_.clear();
   transfers_.reset();
   sender_.reset();
-  pool_.reset();
+  receiver_.reset();
   transfer_wait_.reset();
   saves_ = {};
   installs_ = {};
@@ -59,8 +59,8 @@ void Endpoint::Restart(TimeMs now) {
   // Check the file before opening the log. Even ordinary log recovery
   // can repair a torn tail or remove an obsolete segment.
   if (auto image = store_->Pin()) {
-    candidate_.emplace(Candidate{NewInstance(), std::nullopt, std::move(image->view.snapshot), std::move(image->record),
-                                 image->view.state});
+    candidate_.emplace(Candidate{
+        NewInstance(), std::nullopt, std::move(image->view.snapshot), {}, std::move(image->record), image->view.state});
     return;
   }
 
@@ -140,14 +140,20 @@ void Endpoint::PaceTransfers(ByteRate rate) {
 }
 
 void Endpoint::ShareTransfers(const OfferPool& pool) {
-  if (Format().empty() || pool_ || offers_.encoded || detail::DriverAccess::QueuedSnapshot(driver())) {
+  if (Format().empty() || sender_ || offers_.encoded || detail::DriverAccess::QueuedSnapshot(driver())) {
     throw std::invalid_argument("Attach one transfer pool before sending snapshots");
   }
 
-  auto sender = std::make_shared<const OfferPool::Sender>();
+  OfferLane sender(pool, OfferPool::Direction::kSend);
   CheckOffers();
   sender_ = std::move(sender);
-  pool_ = pool;
+}
+
+void Endpoint::ShareInstalls(const OfferPool& pool) {
+  if (Format().empty() || receiver_ || installs_.offers || Pending()) {
+    throw std::invalid_argument("Attach one receiver pool before accepting snapshots");
+  }
+  receiver_.emplace(pool, OfferPool::Direction::kReceive);
 }
 
 void Endpoint::CheckOffers() {
@@ -173,8 +179,8 @@ bool Endpoint::ReserveOffer(std::string_view peer, TimeMs now, detail::OfferCred
     }
   }
 
-  if (pool_) {
-    credit = pool_->Try(sender_, image, bytes, now);
+  if (sender_) {
+    credit = sender_->Try(image, bytes, now);
     if (!credit) {
       transfer_wait_ = Deferred{Deferred::Reason::kFull};
       return false;
@@ -285,7 +291,7 @@ std::string Endpoint::Receive(TimeMs now, std::string_view sender, std::string_v
   }
 
   const protocol::Route route{config_.group_id, std::string(sender), config_.local_peer};
-  return peer::Receive(driver(), now, route, Reader{packet}, *store_, candidate_, installs_);
+  return peer::Receive(driver(), now, route, Reader{packet}, *store_, receiver_, candidate_, installs_);
 }
 
 std::error_code Endpoint::Complete(TimeMs now, std::string_view sender, uint64_t id, std::string_view reply) {
