@@ -175,6 +175,20 @@ fn check_image<const PADDED: bool>(
         assert_eq!(seen.image_bytes, seen.offers * (IMAGE_SIZE as u64 + 66));
     }
 
+    let sent = peer.snapshot_transfers()?;
+    assert!(!sent.saturated && sent.outstanding == 0);
+    assert_eq!(sent.replies + sent.no_reply, sent.encoded);
+    if PADDED && !restored {
+        assert_eq!(sent.latest, Some(cut));
+        assert_eq!(sent.encoded, sent.retries + 1);
+        assert!(sent.replies > 0);
+        assert_eq!(sent.peak_request_bytes, IMAGE_SIZE as u64 + 97);
+        assert_eq!(sent.request_bytes, sent.encoded * (IMAGE_SIZE as u64 + 97));
+        assert_eq!(sent.retry_bytes, sent.retries * (IMAGE_SIZE as u64 + 97));
+    } else {
+        assert_eq!((sent.encoded, sent.latest), (0, None));
+    }
+
     let batch = peer.take_snapshot_saves()?;
     assert_eq!(batch.dropped, 0);
     assert_eq!(batch.records.len(), usize::from(!restored));

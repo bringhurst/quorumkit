@@ -318,6 +318,34 @@ how fast each packet travels. Leave time for both waits in the learner
 budget. Account for other groups on the same link and keep the
 [local staging rate](./freeze.md#keep-the-slot-with-the-bytes) separate.
 
+## Did A send it twice?
+
+| Host | Read the sender counters |
+| --- | --- |
+| C | `quorumkit_raft_peer_snapshot_transfers` |
+| C++ | `peer.GetSnapshotTransfers()` |
+| Java | `replica.snapshotTransfers()` |
+| Python | `peer.snapshot_transfers` |
+| Rust | `peer.snapshot_transfers()?` |
+
+One `encoded` packet names one destination. A rate check that defers
+an offer adds one to `paced`. It creates no ticket. `outstanding` counts
+issued calls waiting for the host to finish. A decoded answer adds one
+to `replies`, even if Raft rejects it. A failed call or malformed answer
+adds one to `no_reply`. These three counts sum to `encoded` until a
+counter saturates. A stopped owner can leave calls outstanding.
+
+Lose B's answer. If A encodes the same image again for B, count a retry.
+Send it to D for the first time. That adds no retry. Changing leaders or
+removing and adding a destination starts a fresh replication row. A host
+can also deliver the same packet twice without asking A for a second
+copy. Compare the sender counts with the [receiver's observations](#did-b-install-the-image-twice).
+
+`request_bytes` counts every packet. `retry_bytes` counts just the
+repeated offers. `peak_request_bytes` gives the size of the largest
+packet. `latest` names the last encoded cut. Each open starts at zero
+with no latest cut. Read the report before closing the C handle.
+
 ## Can B receive a full 64 MiB?
 
 Give A one vote and start B as an empty learner. A saves Steve at
@@ -329,6 +357,10 @@ The [launcher][grow] runs each of the 25 pairs in separate processes
 over TLS. B needs the whole image and the next entry. The joint entry
 at 4 needs A and B. The final list at 5 gives them one vote each.
 Now ask A to add Gus. Both computers must report `SteveShirleyGus`.
+
+Count the outbound bytes on A. The image adds 66 bytes to the state.
+The method, three counted names and term add 31 more. One offer costs
+67,108,961 bytes. These counts cover the native packet before TLS.
 
 After both close, the [disk reader][records] checks every byte of the
 image, its checksum and the four entries above the cut. It also checks

@@ -81,6 +81,18 @@ void CheckImage(Peer& peer, uint64_t term, bool transfer, bool restored) {
     assert(seen.offers == 1 + seen.covered && seen.image_bytes == seen.offers * (kImageSize + 66));
   }
 
+  const auto sent = peer.GetSnapshotTransfers();
+  assert(!sent.saturated && !sent.outstanding && sent.replies + sent.no_reply == sent.encoded);
+  if (transfer && !restored) {
+    assert(sent.encoded == sent.retries + 1 && sent.replies && sent.latest.value().term == term &&
+           sent.latest->index == cut);
+    assert(sent.peak_request_bytes == kImageSize + 97);
+    assert(sent.request_bytes == sent.encoded * (kImageSize + 97));
+    assert(sent.retry_bytes == sent.retries * (kImageSize + 97));
+  } else {
+    assert(!sent.encoded && !sent.latest);
+  }
+
   const auto batch = peer.TakeSnapshotSaves();
   assert(!batch.dropped && batch.records.size() == (restored ? 0u : 1u));
   assert(peer.LatestSnapshotSave().has_value() == !restored);
