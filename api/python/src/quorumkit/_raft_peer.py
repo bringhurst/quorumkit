@@ -125,6 +125,38 @@ class Effect(ctypes.Structure):
     ]
 
 
+class Threshold(ctypes.Structure):
+    _fields_ = [("enabled", ctypes.c_bool), ("value", _word)]
+
+
+class Policy(ctypes.Structure):
+    _fields_ = [
+        ("max_log_entries", Threshold),
+        ("max_log_bytes", Threshold),
+        ("max_age_ms", Threshold),
+        ("min_gap", _word),
+    ]
+
+
+class Decision(ctypes.Structure):
+    _fields_ = [("action", ctypes.c_uint8), ("deadline_ms", _word)]
+
+
+class Advice(ctypes.Structure):
+    _fields_ = [
+        ("decision", Decision),
+        ("snapshot", Position),
+        ("tip", Position),
+        ("applied", _word),
+        ("applied_bytes", _word),
+        ("waiting_bytes", _word),
+        ("latest_change", _word),
+        ("oldest_ms", _word),
+        ("has_bytes", ctypes.c_bool),
+        ("has_oldest", ctypes.c_bool),
+    ]
+
+
 class SnapshotBytes(ctypes.Structure):
     # Only the input uses c_char_p to borrow immutable Python bytes.
     # The native reader uses size, including bytes after the first zero.
@@ -367,6 +399,13 @@ def library() -> ctypes.CDLL:
         _name,
         Ticket,
         Bytes,
+    ]
+    lib.quorumkit_raft_peer_plan_snapshot.argtypes = [
+        _handle,
+        _word,
+        ctypes.POINTER(Policy),
+        ctypes.c_uint8,
+        ctypes.POINTER(Advice),
     ]
     lib.quorumkit_raft_peer_snapshot.argtypes = [_handle, _word, SnapshotBytes]
     return lib

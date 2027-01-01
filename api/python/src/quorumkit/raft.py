@@ -64,6 +64,14 @@ from quorumkit._seed import (
 )
 from quorumkit._simulation import SimulationSession
 from quorumkit._simulation import timeout as _timeout
+from quorumkit._snapshot_policy import (
+    LogSize,
+    LogUsage,
+    SnapshotAction,
+    SnapshotCheck,
+    SnapshotPlan,
+    SnapshotPolicy,
+)
 from quorumkit._voters import Voters
 
 __all__ = [
@@ -87,6 +95,8 @@ __all__ = [
     "Leader",
     "LogPosition",
     "LogProgress",
+    "LogSize",
+    "LogUsage",
     "Membership",
     "MembershipRead",
     "NotLeaderError",
@@ -103,6 +113,10 @@ __all__ = [
     "SeedOptions",
     "SeedReceipt",
     "Simulation",
+    "SnapshotAction",
+    "SnapshotCheck",
+    "SnapshotPlan",
+    "SnapshotPolicy",
     "SnapshotSave",
     "SnapshotSaves",
     "StaleMembershipError",
