@@ -345,6 +345,19 @@ application state, scratch space and ordinary Raft traffic separate
 allowances. The pool counts payload bytes. Measure process memory
 separately.
 
+For Python voters running on this thread, attach each voter inside the
+pool's `with` block. The voters keep using the pool after the block
+ends. Keep the `raft.Request` with the transport until it releases the
+packet. A saved reference can keep the slot busy after a timeout.
+
+```python
+with raft.TransferPool(
+    jobs=1, memory_bytes=204 << 20, packet_copies=2, turn_ms=500
+) as pool:
+    north.share_snapshot_transfers(pool)
+    south.share_snapshot_transfers(pool)
+```
+
 In C, call `quorumkit_raft_transfer_pool_open` and
 `quorumkit_raft_peer_share_snapshot_transfers`. Close the pool handle
 after attaching both voters. On `SEND`, call

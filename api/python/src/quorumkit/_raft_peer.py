@@ -138,6 +138,16 @@ class Policy(ctypes.Structure):
     ]
 
 
+class TransferLimits(ctypes.Structure):
+    _fields_ = [
+        ("jobs", ctypes.c_uint32),
+        ("memory_bytes", _word),
+        ("packet_copies", ctypes.c_uint32),
+        ("turn_ms", ctypes.c_uint32),
+        ("shared_ticks", ctypes.c_bool),
+    ]
+
+
 class CaptureLimits(ctypes.Structure):
     _fields_ = [
         ("jobs", ctypes.c_uint32),
@@ -483,6 +493,23 @@ def library() -> ctypes.CDLL:
         Ticket,
         Bytes,
     ]
+    lib.quorumkit_raft_transfer_pool_open.argtypes = [
+        ctypes.POINTER(TransferLimits),
+        ctypes.POINTER(_handle),
+    ]
+    lib.quorumkit_raft_transfer_pool_close.argtypes = [_handle]
+    lib.quorumkit_raft_transfer_pool_close.restype = None
+    lib.quorumkit_raft_peer_share_snapshot_transfers.argtypes = [
+        _handle,
+        _handle,
+    ]
+    lib.quorumkit_raft_peer_hold_transfer.argtypes = [
+        _handle,
+        Ticket,
+        ctypes.POINTER(_handle),
+    ]
+    lib.quorumkit_raft_transfer_hold_close.argtypes = [_handle]
+    lib.quorumkit_raft_transfer_hold_close.restype = None
     lib.quorumkit_raft_peer_pace_snapshot_transfers.argtypes = [
         _handle,
         _word,
