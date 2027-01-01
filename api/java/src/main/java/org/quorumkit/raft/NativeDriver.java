@@ -281,6 +281,7 @@ final class NativeDriver implements AutoCloseable {
   static final class Response {
     // Bridge::Code distinguishes a stale approval from a busy leader.
     static final int STALE_MEMBERSHIP = 3;
+    static final int SNAPSHOT_FULL = 7;
 
     final Cursor events;
     final int code;
@@ -294,7 +295,7 @@ final class NativeDriver implements AutoCloseable {
     private Response(ByteBuffer input) {
       events = new Cursor(input);
       code = events.tag();
-      if (code < 0 || code > STALE_MEMBERSHIP) {
+      if (code < 0 || (code > STALE_MEMBERSHIP && code != SNAPSHOT_FULL)) {
         throw new IllegalStateException("Unknown Raft event result");
       }
       error = events.text();

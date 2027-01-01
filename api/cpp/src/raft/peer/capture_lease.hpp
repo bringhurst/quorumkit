@@ -43,6 +43,19 @@ struct CaptureInterest {
   uint64_t wanted;   // Greatest outstanding minimum. Zero means idle.
 };
 
+// A stale volume reading can admit a stage that runs out of space.
+// Delay only optional work on this open. A new base clears the debt.
+class CaptureRetry {
+ public:
+  void Full(uint64_t base, TimeMs now) noexcept;
+  std::optional<Deferred> Check(uint64_t base, TimeMs now) const noexcept;
+
+ private:
+  uint64_t base_ = 0;
+  TimeMs delay_ = 0;
+  std::optional<TimeMs> due_;
+};
+
 class Endpoint;
 
 // A lease can move to a worker with the frozen application bytes. Only

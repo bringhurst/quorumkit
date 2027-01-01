@@ -7,6 +7,7 @@
 #include <filesystem>
 
 #include "endpoint.hpp"
+#include "quorumkit/raft/capture.hpp"
 
 namespace quorumkit::raft::peer {
 namespace {
@@ -96,6 +97,127 @@ void CheckSaves(Endpoint& voter, TimeMs now, Fault fault, SaveBatch batch, bool 
   }
 }
 
+// A fresh allowance can be stale before the first write. Fill the
+// volume on either side of rename and check the same ENOSPC twice.
+void FullStage(bool renamed, bool retry) {
+  auto path = (fs::temp_directory_path() / "quorumkit-full.XXXXXX").string();
+  assert(mkdtemp(path.data()));
+  {
+    Endpoint a({"fees", "a", {{"a"}, {}}}, {}, path, true, "book/1", 0);
+    auto now = a.driver().NextDeadline().value();
+    assert(!a.driver().Tick(now));
+    ReplicaView view;
+    assert(!a.driver().GetView(view) && view.leader_ready);
+    LogPosition fee;
+    assert(!a.driver().Submit(now, view.term, "41:7", fee));
+    assert(a.TakeUpdates().at(0).position.index == 2 && !a.SaveSnapshot(now, kFirst));
+    assert(!a.driver().Submit(now, view.term, "42:2", fee));
+    assert(a.TakeUpdates().at(0).position.index == 3);
+
+    const CapturePool pool({1, 1 << 20, 1 << 20, 4096});
+    CaptureRequest request{
+        {.max_log_entries = 1}, SnapshotCheck::kRoutine, {32, 256, 4096, 4096}, 3, now + 100000, 1 << 20};
+    const auto reserve = [&] { return a.ReserveCapture(pool, now, request); };
+    const auto root = fs::path(path) / "quorumkit";
+    const auto full = renamed ? root : root / "image.quorumkit.tmp";
+    const char* fault = renamed ? "QUORUMKIT_FULL_AT_SYNC" : "QUORUMKIT_FULL_AT_CLOSE";
+    assert(setenv(fault, full.c_str(), 1) == 0);
+    const auto publish = [&] { return a.PublishCapture(now, std::get<CaptureLease>(reserve()), kNext); };
+    if (renamed) {
+      try {
+        (void)publish();
+        assert(false);
+      } catch (const ImageWriteError& failure) {
+        assert(failure.error == std::errc::no_space_on_device);
+      }
+      assert(a.Saves().Latest()->result == SaveResult::kUncertain);
+      assert(a.driver().GetView(view));
+    } else {
+      assert(publish() == std::errc::no_space_on_device);
+      assert(a.Saves().Latest()->result == SaveResult::kUnchanged);
+      assert(!a.driver().GetView(view) && view.applied == 3 && view.snapshot.index == 2);
+      assert(a.PinSnapshot(2)->view.state == kFirst);
+    }
+    if (retry) {
+      // The clock keeps running. Visits before the alarm do not call
+      // the writer. A second failure doubles the next delay.
+      const auto wait = std::get<Deferred>(reserve());
+      assert(wait.reason == Deferred::Reason::kBackoff && wait.retry_ms == now + 250);
+      assert(!a.driver().Tick(now + 249));
+      now += 249;
+      assert(std::get<Deferred>(reserve()).retry_ms == now + 1);
+      assert(a.Saves().Take().count == 2);
+      ++now;
+      assert(publish() == std::errc::no_space_on_device);
+      assert(std::get<Deferred>(reserve()).retry_ms == now + 500);
+      now += 500;
+    }
+    assert(unsetenv(fault) == 0);
+    if (retry) {
+      // Check the volume again. Reaching the deadline grants no space.
+      request.free_bytes = 4096;
+      assert(std::get<Deferred>(reserve()).reason == Deferred::Reason::kReserve);
+      request.free_bytes = 1 << 20;
+      assert(!publish());
+      const auto batch = a.Saves().Take();
+      assert(batch.count == 2 && batch.records[0].result == SaveResult::kUnchanged);
+      assert(batch.records[1].result == SaveResult::kSaved && batch.records[1].cut.index == 3);
+      assert(a.PinSnapshot(3)->view.state == kNext);
+    }
+  }
+  Reopen(path, renamed || retry);
+  Reopen(path, renamed || retry);
+  fs::remove_all(path);
+}
+
+// Exercise the public C entry points through the owning C++ ticket.
+// Only a private failure may reach a caller as Busy.
+void FullWriter(bool renamed) {
+  auto path = (fs::temp_directory_path() / "quorumkit-writer.XXXXXX").string();
+  assert(mkdtemp(path.data()));
+  {
+    auto apply = [](AppliedData) {};
+    auto prepare = [](AppliedData) { return [] {}; };
+    Peer::Options options{"fees", "a", path, apply, prepare, "book/1"};
+    auto a = Peer::Create(options, {"a"}, 0);
+    auto now = a.GetStatus().deadline_ms;
+    a.Tick(now);
+    const auto first = a.Propose(a.GetStatus().term, "41:7", now);
+    const SnapshotPool pool({1, 1 << 20, 1 << 20, 4096});
+    const SnapshotPool::Request request{{}, SnapshotCheck::kManual, 32, 256, 4096, 4096, now + 500, 1 << 20};
+    const auto reserve = [&] { return pool.Reserve(a, request, now); };
+
+    const auto root = fs::path(path) / "quorumkit";
+    const char* fault = renamed ? "QUORUMKIT_FULL_AT_SYNC" : "QUORUMKIT_FULL_AT_CLOSE";
+    const auto full = renamed ? root : root / "image.quorumkit.tmp";
+    assert(setenv(fault, full.c_str(), 1) == 0);
+    try {
+      auto job = std::get<SnapshotPool::Ticket>(reserve());
+      (void)job.Publish(a, kFirst, now);
+      assert(false);
+    } catch (const Peer::Busy&) {
+      assert(!renamed);
+    } catch (const Peer::Stopped&) {
+      assert(renamed);
+    }
+    assert(unsetenv(fault) == 0);
+    const auto view = a.GetDiagnostics();
+    assert(view.stopped == renamed && view.last_update.value().index == first.index);
+    assert(a.LatestSnapshotSave().value().result ==
+           (renamed ? Peer::SaveResult::kUncertain : Peer::SaveResult::kUnchanged));
+    if (!renamed) {
+      const auto wait = std::get<SnapshotPool::Skipped>(reserve());
+      assert(wait.reason == SnapshotPool::Reason::kBackoff && wait.retry_ms == now + 250);
+      const auto later = a.Propose(first.term, "42:2", now + 1);
+      now = *wait.retry_ms;
+      auto job = std::get<SnapshotPool::Ticket>(reserve());
+      assert(job.Publish(a, kNext, now).value().index == later.index);
+      assert(a.TakeSnapshotSaves().records.size() == 2);
+    }
+  }
+  fs::remove_all(path);
+}
+
 void Check(Fault fault, bool stalled) {
   auto path = (fs::temp_directory_path() / "quorumkit-image.XXXXXX").string();
   assert(mkdtemp(path.data()));
@@ -155,6 +277,11 @@ void Check(Fault fault, bool stalled) {
 
 int main() {
   using namespace quorumkit::raft::peer;
+  FullStage(false, false);
+  FullStage(false, true);
+  FullStage(true, false);
+  FullWriter(false);
+  FullWriter(true);
   for (auto fault : {Fault::kClose, Fault::kBeforeRename, Fault::kAfterRename, Fault::kSync, Fault::kLogSync}) {
     Check(fault, false);
     Check(fault, true);

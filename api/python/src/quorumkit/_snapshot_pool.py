@@ -95,6 +95,7 @@ class SnapshotSkip(Enum):
     PACED = 13
     CLOCK_LIMIT = 14
     BEHIND = 15
+    BACKOFF = 16
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,7 +318,11 @@ class SnapshotTicket(Session):
         return SnapshotAction(self._offer.trigger)
 
     def publish(self, state: bytes) -> LogPosition | None:
-        """Return the durable cut. None means the job expired or went stale."""
+        """Return the durable cut. None means the job expired or went stale.
+
+        On BusyError after an unchanged save, release the ticket and
+        reserve again for the retry time on the voter clock.
+        """
         with self._call(), self._peer._call():
             if self._spent:
                 raise RuntimeError("Snapshot ticket already spent")

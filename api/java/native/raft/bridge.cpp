@@ -239,7 +239,16 @@ class Bridge final : public quorumkit::java::Handle {
     }
     CheckDriver(status);
 
-    output.Byte(Code(op, error, view));
+    // Only the private file can fail for lack of space and still leave
+    // a usable driver. Return the alarm from that same owner turn.
+    if (op == Op::PublishCapture && error == std::errc::no_space_on_device) {
+      const auto retry = endpoint_->CaptureBackoff(view.snapshot.index, now);
+      if (!retry) throw std::logic_error("Missing snapshot retry deadline");
+      index = retry->retry_ms.value_or(0);
+      output.Byte(7);  // NativeDriver.Response.SNAPSHOT_FULL
+    } else {
+      output.Byte(Code(op, error, view));
+    }
     output.Bytes(error ? error.message() : "");
     output.Long(index);
     output.Bytes(reply);

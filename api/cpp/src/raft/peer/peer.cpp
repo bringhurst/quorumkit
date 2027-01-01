@@ -967,6 +967,9 @@ Result quorumkit_raft_peer_publish_capture(quorumkit_raft_peer* peer, uint64_t n
   bool stale = false;
   const auto result = Run(peer, now, [&] {
     const auto error = peer->endpoint.PublishCapture(now, std::move(lease), Borrow(state));
+    // A private stage can run out of space after admission. Run still
+    // checks the driver, so a failed prefix edit stops the voter.
+    if (error == std::errc::no_space_on_device) return std::make_error_code(std::errc::operation_in_progress);
     if (error == std::errc::timed_out || error == std::errc::operation_canceled) {
       stale = true;
       return std::error_code{};

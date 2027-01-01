@@ -58,6 +58,7 @@ class SnapshotPool final {
     kPaced = QUORUMKIT_RAFT_CAPTURE_PACED,
     kClockLimit = QUORUMKIT_RAFT_CAPTURE_CLOCK_LIMIT,
     kBehind = QUORUMKIT_RAFT_CAPTURE_BEHIND,
+    kBackoff = QUORUMKIT_RAFT_CAPTURE_BACKOFF,
   };
 
   struct Skipped {
@@ -121,6 +122,7 @@ class SnapshotPool final {
     // Empty means the ticket expired, the voter moved past this cut
     // or the owner changed. Free all encoder buffers before dropping
     // this ticket. Destruction returns the slot even after a failed save.
+    // On Busy after an unchanged save, reserve again for the retry time.
     [[nodiscard]] std::optional<LogPosition> Publish(Peer& voter, std::string_view state, TimeMs now = Peer::Now()) & {
       auto* peer = voter.Handle();
       if (!ticket_ || spent_) throw std::logic_error("Capture ticket already spent");

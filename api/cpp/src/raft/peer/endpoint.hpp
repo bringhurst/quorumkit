@@ -38,11 +38,13 @@ struct Candidate {
   std::string_view State() const { return state; }
 };
 
-// Hosts stop on a storage failure even if the driver can still describe
-// the old cut. Keep this separate from a recoverable request refusal.
+// The same storage error can occur on the private file or after rename.
+// Only the writer can say whether the published name may have changed.
 struct ImageWriteError final : std::runtime_error {
-  explicit ImageWriteError(std::error_code cause) : std::runtime_error(cause.message()), error(cause) {}
+  explicit ImageWriteError(SnapshotPublication result)
+      : std::runtime_error(result.error.message()), error(result.error), unchanged(!result.published) {}
   std::error_code error;
+  bool unchanged;
 };
 
 // One driver, its log and its outstanding calls. The owner applies the
@@ -74,6 +76,8 @@ class Endpoint final {
   [[nodiscard]] std::error_code RequestCapture(TimeMs now, uint64_t minimum, CaptureInterest& out);
   [[nodiscard]] CaptureAdmission ReserveCapture(const CapturePool& pool, TimeMs now, const CaptureRequest& request);
   [[nodiscard]] std::error_code PublishCapture(TimeMs now, CaptureLease&& lease, std::string_view data);
+  // Only a private ENOSPC above this base can arm the retry clock.
+  std::optional<Deferred> CaptureBackoff(uint64_t base, TimeMs now) const noexcept { return retry_.Check(base, now); }
 
   // The owner drains application work before export. No image means
   // the current published cut has yet to reach the requested index.
@@ -100,6 +104,7 @@ class Endpoint final {
   Installations installs_;
   uint64_t capture_owner_ = 0;
   uint64_t wanted_ = 0;
+  CaptureRetry retry_;
   std::weak_ptr<const CaptureLease::Job> job_;
   std::weak_ptr<CapturePool::Permit> capture_;
   std::optional<Candidate> candidate_;

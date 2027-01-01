@@ -63,8 +63,15 @@ public final class SnapshotPool implements AutoCloseable {
     }
   }
 
-  /// A completed local save or the reason it did not start.
-  public sealed interface Result permits Saved, Skipped {}
+  /// The result of a local capture request.
+  public sealed interface Result permits Saved, Skipped, Retry {}
+
+  /// The private stage ran out of space. Recheck the volume before trying again.
+  ///
+  /// @param base published position before the failed save
+  /// @param retryAfter time from the publication attempt to the next check, empty on clock overflow
+  public record Retry(Optional<CommitPosition> base, Optional<Duration> retryAfter)
+      implements Result {}
 
   /// The publication and prefix edit both finished.
   ///
@@ -109,7 +116,9 @@ public final class SnapshotPool implements AutoCloseable {
     /// The next alarm would exceed the clock range.
     CLOCK_LIMIT,
     /// The voter has yet to apply through the minimum.
-    BEHIND
+    BEHIND,
+    /// The previous private stage ran out of space. Wait for the retry alarm.
+    BACKOFF
   }
 
   private final SnapshotSlots slots;

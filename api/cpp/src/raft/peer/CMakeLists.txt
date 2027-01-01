@@ -19,7 +19,8 @@ set_target_properties(quorumkit_raft_host quorumkit_braft_packets quorumkit_braf
   PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 include("${PROJECT_SOURCE_DIR}/cmake/Exports.cmake")
-add_library(quorumkit_raft_peer SHARED capture_host.cpp export.cpp membership.cpp peer.cpp seed_host.cpp)
+set(peer_sources capture_host.cpp export.cpp membership.cpp peer.cpp seed_host.cpp)
+add_library(quorumkit_raft_peer SHARED ${peer_sources})
 set_target_properties(quorumkit_raft_peer PROPERTIES EXPORT_NAME RaftPeer)
 target_compile_options(quorumkit_raft_peer PRIVATE -Wall -Wextra -Werror)
 target_compile_features(quorumkit_raft_peer INTERFACE cxx_std_20)
@@ -75,8 +76,9 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   set_tests_properties(raft_session PROPERTIES LABELS simulation)
 
   if(TARGET quorumkit_sync_recovery)
-    # Use the same close, rename and directory sync failures as the braft records.
-    add_executable(raft_publication "${PROJECT_SOURCE_DIR}/tests/cpp/raft/publication.cpp")
+    # Link the peer entry points into the test so the Linux linker can
+    # wrap the same storage calls on both sides of the C API.
+    add_executable(raft_publication "${PROJECT_SOURCE_DIR}/tests/cpp/raft/publication.cpp" ${peer_sources})
     target_compile_options(raft_publication PRIVATE -UNDEBUG -Wall -Wextra -Werror)
     target_link_libraries(raft_publication PRIVATE quorumkit_raft_host)
     if(APPLE)

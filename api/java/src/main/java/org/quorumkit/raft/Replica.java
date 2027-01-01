@@ -192,7 +192,8 @@ public final class Replica<S, C, R> extends Operations<S, C, R> implements AutoC
   /// @param pool shared staging allowance for this volume
   /// @param request local trigger, encoder limits and current space reading
   /// @param timeout time for admission, encoding and publication
-  /// @return the durable cut or the reason the encoder did not run
+  /// @return the durable cut, a retry after a full private stage or the reason the encoder did not
+  ///   run
   /// @throws InterruptedException if interrupted before publication starts
   /// @throws RequestTimeoutException if the deadline passes before publication starts
   /// @throws OutcomeUnknownException if the caller loses the answer after admission

@@ -29,6 +29,8 @@ uint8_t Outcome(Deferred::Reason reason) {
       return QUORUMKIT_RAFT_CAPTURE_CLOCK_LIMIT;
     case Reason::kBehind:
       return QUORUMKIT_RAFT_CAPTURE_BEHIND;
+    case Reason::kBackoff:
+      return QUORUMKIT_RAFT_CAPTURE_BACKOFF;
     case Reason::kInvalid:
       return 0;
   }
