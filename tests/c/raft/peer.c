@@ -701,6 +701,16 @@ static void WaitForReplay(Peer* a, uint64_t now) {
 static void StopDuringRestore(void) {
   Peer *a, *b;
   assert(Create("snapshot", "a", "source", voters, 1, 0, &a) == QUORUMKIT_RAFT_PEER_OK);
+  quorumkit_raft_transfer_pool* pool = NULL;
+  quorumkit_raft_transfer_limits limits = {1, 204 << 20, 1, 500, true};
+  assert(quorumkit_raft_transfer_pool_open(&limits, &pool) == QUORUMKIT_RAFT_PEER_INVALID && !pool);
+  limits.packet_copies = 2;
+  assert(quorumkit_raft_transfer_pool_open(&limits, &pool) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_share_snapshot_transfers(a, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(quorumkit_raft_peer_share_snapshot_transfers(a, pool) == QUORUMKIT_RAFT_PEER_OK);
+  assert(quorumkit_raft_peer_share_snapshot_transfers(a, pool) == QUORUMKIT_RAFT_PEER_INVALID);
+  quorumkit_raft_transfer_pool_close(pool);
+
   uint64_t now = Inspect(a).deadline_ms;
   assert(quorumkit_raft_peer_tick(a, now) == QUORUMKIT_RAFT_PEER_OK);
   const uint64_t term = Inspect(a).term;
@@ -739,7 +749,14 @@ static void StopDuringRestore(void) {
   // The observation did not release the packet or spend its ticket.
   const Effect send = Take(a, QUORUMKIT_RAFT_SEND);
   assert(send.bytes.size == traffic.request_bytes && send.bytes.size == traffic.peak_request_bytes);
+  quorumkit_raft_transfer_hold* hold = NULL;
+  quorumkit_raft_ticket stale = send.ticket;
+  ++stale.number;
+  assert(quorumkit_raft_peer_hold_transfer(a, stale, &hold) == QUORUMKIT_RAFT_PEER_INVALID && !hold);
+  assert(quorumkit_raft_peer_hold_transfer(a, send.ticket, &hold) == QUORUMKIT_RAFT_PEER_OK && hold);
   Drained(a);
+  quorumkit_raft_transfer_hold* duplicate = NULL;
+  assert(quorumkit_raft_peer_hold_transfer(a, send.ticket, &duplicate) == QUORUMKIT_RAFT_PEER_INVALID && !duplicate);
   FailInstall(b, now, send.bytes, edit);
   quorumkit_raft_peer_close(b);
   assert(rmdir("target/quorumkit/image") == 0);
@@ -802,6 +819,7 @@ static void StopDuringRestore(void) {
   WaitForReplay(a, now);
   quorumkit_raft_peer_close(b);
   quorumkit_raft_peer_close(a);
+  quorumkit_raft_transfer_hold_close(hold);
 
   // On a new open, an unreadable log marker leaves no driver view.
   assert(truncate("target/quorumkit/log/log_meta", 1) == 0);

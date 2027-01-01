@@ -463,6 +463,41 @@ quorumkit_raft_peer_result quorumkit_raft_peer_snapshot_transfers(const quorumki
 quorumkit_raft_peer_result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer,
                                                                        uint64_t bytes_per_second, uint64_t burst_bytes);
 
+// Share one outbound snapshot allowance across voters in this process.
+// Each offer costs one checked image plus packet_copies times the exact
+// packet size. Include the native packet, bridge and transport copies.
+// Give ordinary traffic and incoming data their own capacity.
+typedef struct quorumkit_raft_transfer_pool quorumkit_raft_transfer_pool;
+typedef struct quorumkit_raft_transfer_hold quorumkit_raft_transfer_hold;
+typedef struct {
+  uint32_t jobs;           // 1 to 4096 concurrent offers.
+  uint64_t memory_bytes;   // Allow 68 MiB per copy plus 68 MiB for the image.
+  uint32_t packet_copies;  // At least two, including the native packet.
+  uint32_t turn_ms;        // Positive. Allow a waiting voter time to wake.
+  bool shared_ticks;       // Only for voters on one virtual millisecond clock.
+} quorumkit_raft_transfer_limits;
+
+// Only OK sets out. Close the handle after the last attach. Attached
+// voters keep the pool alive and start without a pool on the next open.
+quorumkit_raft_peer_result quorumkit_raft_transfer_pool_open(const quorumkit_raft_transfer_limits* limits,
+                                                             quorumkit_raft_transfer_pool** out);
+void quorumkit_raft_transfer_pool_close(quorumkit_raft_transfer_pool* pool);
+
+// Attach once after draining and before the first offer. Retry on the
+// ordinary heartbeat when no slot fits. Up to 4096 senders can wait in
+// order. A silent sender loses its turn after turn_ms with room to send.
+quorumkit_raft_peer_result quorumkit_raft_peer_share_snapshot_transfers(quorumkit_raft_peer* peer,
+                                                                        const quorumkit_raft_transfer_pool* pool);
+
+// Call on the latest SEND before advancing the cursor. EMPTY means this
+// packet uses no pool. Only OK sets out. Keep the hold with any copies
+// that can outlive completion or voter close. Release on any thread after
+// the last copy is gone. The hold owns credit only, never the packet.
+quorumkit_raft_peer_result quorumkit_raft_peer_hold_transfer(const quorumkit_raft_peer* peer,
+                                                             quorumkit_raft_ticket ticket,
+                                                             quorumkit_raft_transfer_hold** out);
+void quorumkit_raft_transfer_hold_close(quorumkit_raft_transfer_hold* hold);
+
 // One outcome for each local snapshot request that reached the owner.
 // Caller errors such as a stale clock or an unfinished drain do not count.
 enum {
