@@ -216,6 +216,29 @@ majorities. Confirm completion with a new membership read. Look for
 one applied list with A, B, C and D and no `target`. If the caller lost
 the reply, do this before asking for another change.
 
+## Can A commit a correction and step down on the next tick?
+
+A and B keep the Registry's sign. Both must save Alice's correction
+before A can commit it. A queues Steve at 1,100 ms. B saves the entry
+and replies at 1,101 ms. A's worker is busy. It handles the reply just
+before running an overdue quorum check. When does A step down?
+
+With a 1,000 ms election timeout, try these three wakeups in
+[`DelayedQuorumCheck`](https://github.com/bringhurst/quorumkit/blob/master/tests/cpp/raft/driver_smoke.cpp).
+Both voters use the same clock in this example.
+
+| A processes the reply and ticks | Age of the request | A commits Steve | A stays leader |
+| ---: | ---: | --- | --- |
+| 2,099 ms | 999 ms | Yes | Yes |
+| 2,100 ms | 1,000 ms | Yes | No |
+| 2,101 ms | 1,001 ms | Yes | No |
+
+B's acknowledgment establishes that it saved the entry. A uses the time
+it queued the request to check how recently it heard from a quorum.
+The reply could have spent the entire interval waiting for A's worker.
+At the timeout A needs a more recent request with a matching reply.
+After stepping down it refuses Shirley in the old term.
+
 ## Change leaders
 
 Once D is a caught-up voter, `TransferLeadership` can ask it to campaign.

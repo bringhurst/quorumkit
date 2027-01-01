@@ -450,6 +450,39 @@ Repeat with `hot` and spread leaders. The last district took 13 to 20 ms
 to answer its one call in both cases. Keep saves inline unless another
 group's disk work holds up this worker.
 
+### Why did the leader step down?
+
+The first office checks for recent quorum contact after 1,000 ms and
+then every 50 ms. It counts from the time it queued each request that
+got a matching reply. The five-second follower timeout controls when
+a follower starts a pre-vote. A busy leader can step down first. See
+[`DelayedQuorumCheck`](../tests/cpp/raft/driver_smoke.cpp) for the
+one-millisecond boundary.
+
+Try running these two processes together. Each starts three listeners
+and opens its own stores. They share the CPU and disk.
+
+```sh
+./build-live/benchmarks/raft_groups 8 1 each 25 &
+inline=$!
+./build-live/benchmarks/raft_groups 8 2 each 25 --append-workers 8 &
+queued=$!
+wait "$inline" || echo 'Inline run failed'
+wait "$queued" || echo 'Worker run failed'
+```
+
+On the M3, both programs lost leadership in all eight paired runs.
+We recorded the request ages at the failed quorum check. In district 3
+one check ran 714 ms late. The latest requests with replies from the
+two followers were 1,173 and 1,129 ms old. Neither counted. A timer
+delay below 1,000 ms can still leave a voter without a quorum.
+
+Keep the failed runs with the workload. A separate series of 91 single
+processes lost five leaders, all in `each` mode with eight districts.
+Another 91 with the age recorder finished. Load and scheduling vary.
+The tables above describe completed runs. They give no guarantee that
+the worker can keep up at that rate.
+
 ### Can Alice write while another district saves a snapshot?
 
 Add a [second group](raft_live/neighbor.cpp) at the front desk. It has
