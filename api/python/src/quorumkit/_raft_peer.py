@@ -499,6 +499,10 @@ def library() -> ctypes.CDLL:
     ]
     lib.quorumkit_raft_transfer_pool_close.argtypes = [_handle]
     lib.quorumkit_raft_transfer_pool_close.restype = None
+    lib.quorumkit_raft_peer_share_snapshot_installs.argtypes = [
+        _handle,
+        _handle,
+    ]
     lib.quorumkit_raft_peer_share_snapshot_transfers.argtypes = [
         _handle,
         _handle,

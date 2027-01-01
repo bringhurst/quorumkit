@@ -29,7 +29,10 @@ def _word(value: int) -> int:
 
 
 class TransferPool(Session):
-    """Share outgoing snapshot capacity across voters in one process.
+    """Share snapshot capacity across voters in one process.
+
+    Use separate pools for outgoing packets and incoming stages. The first
+    attachment chooses the direction for all voters using this allowance.
 
     Count one image and packet_copies whole packets per job. Include the
     native packet and Python's copy. Set turn_ms above the heartbeat period.
@@ -76,7 +79,7 @@ class TransferPool(Session):
         with self._lease:
             super()._stop()
 
-    def _attach(self, peer: ctypes.c_void_p) -> int:
+    def _attach(self, peer: ctypes.c_void_p, *, incoming: bool) -> int:
         # Borrow only for attachment. Never wait on another voter or
         # keep the pool lock through any packet or disk operation.
         if not self._lease.acquire(blocking=False):
@@ -84,11 +87,12 @@ class TransferPool(Session):
         try:
             if not self._handle:
                 raise RuntimeError("Use an open transfer pool")
-            return int(
-                self._lib.quorumkit_raft_peer_share_snapshot_transfers(
-                    peer, self._handle
-                )
+            attach = (
+                self._lib.quorumkit_raft_peer_share_snapshot_installs
+                if incoming
+                else self._lib.quorumkit_raft_peer_share_snapshot_transfers
             )
+            return int(attach(peer, self._handle))
         finally:
             self._lease.release()
 
