@@ -664,6 +664,9 @@ void ReplayGrace(const std::filesystem::path& path) {
   auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
   const auto term = a.GetStatus().term;
+  Refuses<std::invalid_argument>([&] { a.PaceSnapshotTransfers({4096, 4096}); });
+  a.PaceSnapshotTransfers({4096, 68 << 20});
+  Refuses<std::invalid_argument>([&] { a.PaceSnapshotTransfers({8192, 68 << 20}); });
   assert(a.Propose(term, "Dave", now).index == 2);
   a.Snapshot("Dave", now);
   const auto edit = a.Propose(term, "Steve", now);

@@ -432,6 +432,14 @@ quorumkit_raft_peer_result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer
                                                              const quorumkit_raft_snapshot_policy* policy,
                                                              uint8_t request, quorumkit_raft_snapshot_advice* out);
 
+// Set the outbound snapshot rate once on this open voter after draining
+// its effects. Start with a full burst. Charge each whole native request,
+// including retries. A 68 MiB burst covers the largest legal packet.
+// Use positive values with burst_bytes <= UINT64_MAX / 1000. An invalid
+// or repeated setting leaves the prior rate alone. Off on every reopen.
+quorumkit_raft_peer_result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer,
+                                                                       uint64_t bytes_per_second, uint64_t burst_bytes);
+
 // One outcome for each local snapshot request that reached the owner.
 // Caller errors such as a stale clock or an unfinished drain do not count.
 enum {

@@ -24,6 +24,7 @@ quorumkit_raft_peer_leadership
 quorumkit_raft_peer_next
 quorumkit_raft_peer_open
 quorumkit_raft_peer_pin
+quorumkit_raft_peer_pace_snapshot_transfers
 quorumkit_raft_peer_plan_snapshot
 quorumkit_raft_peer_prepared
 quorumkit_raft_peer_progress
