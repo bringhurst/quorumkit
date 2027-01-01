@@ -19,7 +19,7 @@ set_target_properties(quorumkit_raft_host quorumkit_braft_packets quorumkit_braf
   PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 include("${PROJECT_SOURCE_DIR}/cmake/Exports.cmake")
-add_library(quorumkit_raft_peer SHARED export.cpp membership.cpp peer.cpp seed_host.cpp)
+add_library(quorumkit_raft_peer SHARED capture_host.cpp export.cpp membership.cpp peer.cpp seed_host.cpp)
 set_target_properties(quorumkit_raft_peer PROPERTIES EXPORT_NAME RaftPeer)
 target_compile_options(quorumkit_raft_peer PRIVATE -Wall -Wextra -Werror)
 target_compile_features(quorumkit_raft_peer INTERFACE cxx_std_20)
@@ -51,6 +51,7 @@ if(QUORUMKIT_INSTALL)
 
   install(TARGETS quorumkit_raft_peer EXPORT QuorumKitTargets LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
   install(FILES "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/backup.h"
+                "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/capture.h"
                 "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/peer.h"
                 "${PROJECT_SOURCE_DIR}/api/c/include/quorumkit/raft/seed.h"
                 "${PROJECT_SOURCE_DIR}/api/cpp/include/quorumkit/raft/backup.hpp"
@@ -116,6 +117,13 @@ if(QUORUMKIT_BUILD_SIMULATION_TESTS)
   target_compile_features(raft_peer_c PRIVATE c_std_11)
   target_compile_options(raft_peer_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
   target_link_libraries(raft_peer_c PRIVATE QuorumKit::RaftPeer Threads::Threads)
+
+  add_executable(raft_capture_c "${PROJECT_SOURCE_DIR}/tests/c/raft/capture.c")
+  target_compile_features(raft_capture_c PRIVATE c_std_11)
+  target_compile_options(raft_capture_c PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(raft_capture_c PRIVATE QuorumKit::RaftPeer)
+  add_test(NAME raft_capture_c COMMAND raft_capture_c)
+  set_tests_properties(raft_capture_c PROPERTIES LABELS simulation TIMEOUT 20)
 
   add_executable(raft_writes "${PROJECT_SOURCE_DIR}/tests/c/raft/writes.c")
   target_compile_features(raft_writes PRIVATE c_std_11)
