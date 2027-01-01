@@ -104,6 +104,23 @@ scheduling another visit. `kMissingBytes` can still carry an age alarm.
 check can bypass the gap. Every capture still needs a new applied index.
 The default policy has no automatic triggers.
 
+For a live voter, configure the snapshot reader and finish any pending
+application work. Use these calls to inspect a routine check:
+
+| Host | Policy type | Check the current log |
+| --- | --- | --- |
+| C | `quorumkit_raft_snapshot_policy` | `quorumkit_raft_peer_plan_snapshot(peer, now, &policy, QUORUMKIT_RAFT_SNAPSHOT_ROUTINE, &out)` |
+| C++ | `raft::SnapshotPolicy` | `peer.PlanSnapshot(policy, raft::SnapshotCheck::kRoutine, now)` |
+| Java | `SnapshotPolicy` | `replica.planSnapshot(policy, SnapshotPolicy.Check.ROUTINE)` |
+| Python | `raft.SnapshotPolicy` | `peer.plan_snapshot(policy)` |
+| Rust | `SnapshotPolicy` | `peer.plan_snapshot(now, policy, SnapshotCheck::Routine)?` |
+
+Use whole milliseconds for the age. Rust returns an `Instant` on the
+same clock as `now`. Java and Python read the clock on the owner thread.
+A Java caller can receive a plan after the owner has moved on to another
+event. The next save takes its own cut. Check the [save result](../raft/last-update.md#did-the-save-finish)
+for the position that actually reached disk.
+
 The query uses [the same rule][trigger] as `quorumkit_raft_plan_snapshot`
 in `<quorumkit/raft/policy.h>`. It does no work on the disk and starts no
 timer. Reserve space and finish applying through the sampled position

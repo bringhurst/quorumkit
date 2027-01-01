@@ -63,6 +63,17 @@ def check_image(
     assert view.last_restore == (cut if restored else None)
     assert view.last_update == gus
 
+    size = 121 if transfer else 27
+    plan = peer.plan_snapshot(raft.SnapshotPolicy(max_log_bytes=size))
+    assert plan.action is raft.SnapshotAction.BYTES and plan.due
+    assert plan.usage.latest_change == gus.index
+    assert plan.usage.applied >= gus.index
+    # Entries after Gus are election no-ops with a 24-byte header.
+    assert plan.usage.since_snapshot == raft.LogSize(
+        plan.usage.applied - cut.index,
+        size + 24 * (plan.usage.applied - gus.index),
+    )
+
     seen = peer.installations
     assert seen.reopened + seen.activated == int(restored)
     assert seen.validated == seen.published == seen.ready == seen.activated

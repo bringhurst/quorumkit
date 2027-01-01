@@ -86,6 +86,17 @@ static void CheckImage(const struct Registry* registry, uint64_t term, bool rest
   assert(view.last_restore.index == (restored ? cut : 0) && view.last_restore.term == (restored ? term : 0));
   assert(view.last_update.index == gus && view.last_update.term == term);
 
+  // Four headers plus Shirley, both voter lists and Gus cost 121
+  // bytes. The single-voter suffix starts with just Gus at 27 bytes.
+  const uint64_t bytes = registry->transfer ? 121 : 27;
+  const quorumkit_raft_snapshot_policy policy = {.max_log_bytes = {true, bytes}, .min_gap = 1};
+  quorumkit_raft_snapshot_advice plan;
+  assert(quorumkit_raft_peer_plan_snapshot(registry->peer, Now(), &policy, QUORUMKIT_RAFT_SNAPSHOT_ROUTINE, &plan) ==
+         QUORUMKIT_RAFT_PEER_OK);
+  assert(plan.decision.action == QUORUMKIT_RAFT_PLAN_BYTES && plan.has_bytes);
+  assert(plan.snapshot.index == cut && plan.applied >= gus && plan.latest_change == gus);
+  assert(plan.applied_bytes == bytes + 24 * (plan.applied - gus));
+
   quorumkit_raft_installations seen;
   assert(quorumkit_raft_peer_installations(registry->peer, &seen) == QUORUMKIT_RAFT_PEER_OK);
   assert(seen.reopened + seen.activated == (uint64_t)restored);

@@ -31,6 +31,13 @@ void CheckImage(Peer& peer, uint64_t term, bool transfer, bool restored) {
   assert(!restored || (view.last_restore->term == term && view.last_restore->index == cut));
   assert(view.last_update.value().term == term && view.last_update->index == gus);
 
+  const uint64_t bytes = transfer ? 121 : 27;
+  const auto plan = peer.PlanSnapshot({.max_log_bytes = bytes}, quorumkit::raft::SnapshotCheck::kRoutine);
+  assert(plan.action == quorumkit::raft::SnapshotPlan::Action::kBytes && plan.Due());
+  assert(plan.usage.applied >= gus && plan.usage.changes.value().latest_index == gus);
+  assert(plan.usage.since_snapshot.entries == plan.usage.applied - cut);
+  assert(plan.usage.since_snapshot.bytes == bytes + 24 * (plan.usage.applied - gus));
+
   const auto seen = peer.GetInstallations();
   assert(seen.reopened + seen.activated == restored);
   assert(seen.validated == seen.published && seen.published == seen.ready && seen.ready == seen.activated);

@@ -71,6 +71,29 @@ fn check_image<const PADDED: bool>(
     assert_eq!(view.last_restore, restored.then_some(cut));
     assert_eq!(view.last_update, Some(gus));
 
+    let bytes = if PADDED { 121 } else { 27 };
+    let limits = quorumkit::raft::SnapshotPolicy {
+        max_log_bytes: Some(bytes),
+        ..Default::default()
+    };
+    let plan = peer.plan_snapshot(
+        Instant::now(),
+        limits,
+        quorumkit::raft::SnapshotCheck::Routine,
+    )?;
+    assert!(plan.due());
+    assert_eq!(plan.action, quorumkit::raft::SnapshotAction::Bytes);
+    assert!(plan.usage.applied >= gus.index);
+    assert_eq!(plan.usage.latest_change, Some(gus.index));
+    assert_eq!(
+        plan.usage.since_snapshot.entries,
+        plan.usage.applied - cut.index
+    );
+    assert_eq!(
+        plan.usage.since_snapshot.bytes,
+        Some(bytes + 24 * (plan.usage.applied - gus.index))
+    );
+
     let seen = peer.installations()?;
     assert_eq!(seen.reopened + seen.activated, u64::from(restored));
     assert_eq!(seen.validated, seen.published);
