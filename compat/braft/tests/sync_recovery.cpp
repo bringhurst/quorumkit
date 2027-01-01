@@ -248,6 +248,104 @@ void CheckAppendLimits() {
   std::filesystem::remove_all(directory);
 }
 
+// Place the second header across a 64 KiB read, then repeat with the
+// payload crossing instead. The third record spans two whole reads.
+void RecoverAcrossReads(std::size_t left) {
+  const auto directory = TempDirectory();
+  const auto file = directory / "log_inprogress_00000000000000000001";
+  constexpr std::size_t block = 64 * 1024;
+  constexpr std::size_t header = 24;
+  const std::string first(block - header - left, 'a');
+  const std::string large(2 * block + 1, 'b');
+  const compat::LogRecord entries[] = {{1, compat::EntryType::kData, first},
+                                       {2, compat::EntryType::kData, "Steve"},
+                                       {2, compat::EntryType::kData, large},
+                                       {3, compat::EntryType::kNoOp, {}}};
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, {}, ec);
+  assert(log && !ec && !log->ReplaceSuffix(0, entries));
+  log.reset();
+
+  // A local size limit cannot turn a complete record into a torn tail.
+  const auto size = std::filesystem::file_size(file);
+  assert(!compat::SegmentLog::Open(directory, {.max_entry_bytes = large.size() - 1}, ec));
+  assert(ec == std::errc::message_size && std::filesystem::file_size(file) == size);
+
+  log = compat::SegmentLog::Open(directory, {}, ec);
+  assert(log && !ec && log->LastIndex() == 4);
+  int64_t index = 0;
+  for (const auto& entry : entries) {
+    compat::StoredLogRecord read;
+    ++index;
+    assert(log->Term(index) == entry.term && log->Type(index) == entry.type);
+    assert(!log->Read(index, read) && read.payload == entry.payload);
+  }
+  log.reset();
+
+  // Lose the last byte of the large payload. Keep the correction and
+  // truncate through the last complete record, even after reading ahead.
+  std::filesystem::resize_file(file, size - header - 1);
+  log = compat::SegmentLog::Open(directory, {}, ec);
+  assert(log && !ec && log->LastIndex() == 2);
+  const auto end = block - left + header + 5;
+  assert(std::filesystem::file_size(file) == end);
+  log.reset();
+
+  // A complete record with a bad checksum must fail the open in place.
+  std::fstream damaged(file, std::ios::binary | std::ios::in | std::ios::out);
+  damaged.seekp(end - 1).put('X');
+  damaged.close();
+  assert(damaged && !compat::SegmentLog::Open(directory, {}, ec));
+  assert(ec == std::errc::illegal_byte_sequence && std::filesystem::file_size(file) == end);
+  std::filesystem::remove_all(directory);
+}
+
+void ReadCurrentSegment() {
+  const auto directory = TempDirectory();
+  const auto file = directory / "log_inprogress_00000000000000000001";
+  const auto previous = directory / "previous";
+  std::error_code ec;
+  auto log = compat::SegmentLog::Open(directory, {}, ec);
+  const compat::LogRecord entries[] = {{1, compat::EntryType::kData, "Dave"}, {2, compat::EntryType::kData, "Steve"}};
+  assert(log && !ec && !log->ReplaceSuffix(0, entries));
+
+  // Simulate losing the name after the first read. The descriptor can
+  // still read Steve. A missing segment must stop the replay.
+  compat::StoredLogRecord record;
+  assert(!log->Read(1, record) && record.payload == "Dave");
+  std::filesystem::rename(file, previous);
+  assert(log->Read(2, record) == std::errc::no_such_file_or_directory);
+  assert(record.payload == "Dave");
+  std::filesystem::rename(previous, file);
+
+  // Repeat with a damaged replacement under the original name. Then
+  // damage the same inode in place. Both reads must check the checksum.
+  assert(!log->Read(1, record));
+  std::filesystem::rename(file, previous);
+  std::filesystem::copy_file(previous, file);
+  const auto damage = [&] {
+    std::fstream out(file, std::ios::in | std::ios::out | std::ios::binary);
+    out.seekp(-1, std::ios::end).put('X');
+    out.close();
+    assert(out);
+  };
+  damage();
+  assert(log->Read(2, record) == std::errc::illegal_byte_sequence);
+  std::filesystem::rename(previous, file);
+  assert(!log->Read(1, record));
+  damage();
+  assert(log->Read(2, record) == std::errc::illegal_byte_sequence);
+
+  // Replacing the suffix under the directory lock must also drop the
+  // current reader. Reuse its next index for a different command.
+  assert(!log->Read(1, record));
+  const compat::LogRecord replacement{3, compat::EntryType::kData, "Shirley"};
+  assert(!log->ReplaceSuffix(1, {&replacement, 1}));
+  assert(!log->Read(2, record) && record.payload == "Shirley" && record.term == 3);
+  log.reset();
+  std::filesystem::remove_all(directory);
+}
+
 void RecoverAfterInterruptedSegmentCut() {
   const auto directory = TempDirectory();
   const auto log_path = directory / "log";
@@ -1101,6 +1199,11 @@ int main(int argc, char** argv) {
   }
 
   CheckAppendLimits();
+  for (const auto left : {0, 1, 23, 24, 25, 29}) {
+    RecoverAcrossReads(left);
+  }
+
+  ReadCurrentSegment();
   RecoverAfterInterruptedSegmentCut();
   for (unsigned survivors = 0; survivors < 8; ++survivors) {
     InterruptedPrefix(survivors);

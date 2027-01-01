@@ -8,6 +8,8 @@
 #include <array>
 #include <charconv>
 #include <limits>
+#include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -42,6 +44,48 @@ struct Segment {
   std::vector<RecordLocation> records;
 
   int64_t Last() const { return first - 1 + static_cast<int64_t>(records.size()); }
+};
+
+// Replay usually asks for the next record in the same file. Keep one
+// descriptor between reads. A successful read still needs the named
+// file and a fresh check of the record at its indexed offset.
+struct SegmentReader {
+  File file{-1};
+  int64_t next = 0;
+  dev_t device{};
+  ino_t inode{};
+
+  std::error_code Open(int directory, const Segment& segment, int64_t index) {
+    struct stat info{};
+    if (next == index) {
+      if (fstatat(directory, segment.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) < 0) {
+        return SysError();
+      }
+
+      if (info.st_dev == device && info.st_ino == inode) {
+        return {};
+      }
+    }
+
+    // Drop the old descriptor first. A seek needs only one open file.
+    file = File{-1};
+    file = File{openat(directory, segment.name.c_str(), kOpenFlags | O_RDONLY)};
+    if (file.Get() < 0) {
+      return SysError();
+    }
+
+    // A read at the tip will close the descriptor immediately.
+    if (index < segment.Last()) {
+      if (fstat(file.Get(), &info) < 0) {
+        return SysError();
+      }
+
+      device = info.st_dev;
+      inode = info.st_ino;
+    }
+
+    return {};
+  }
 };
 
 std::string IndexName(int64_t index) {
@@ -123,14 +167,17 @@ std::error_code ReadSegmentSize(int fd, off_t& size) {
   return {};
 }
 
-std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
+// Recovery and indexed reads must reject the same malformed records.
+// Only the source of the bytes differs between the two paths.
+template <class Read>
+static std::error_code ReadRecord(Read read, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
                                   StoredLogRecord& record) {
   if (bytes - offset < static_cast<off_t>(detail::kRecordHeaderSize)) {
     return std::make_error_code(std::errc::no_message);
   }
 
   std::array<char, detail::kRecordHeaderSize> raw;
-  if (auto ec = ReadAt(fd, offset, raw)) {
+  if (auto ec = read(offset, raw)) {
     return ec;
   }
 
@@ -149,7 +196,7 @@ std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_byt
   }
 
   record.payload.resize(header.length);
-  if (auto ec = ReadAt(fd, payload_offset, record.payload)) {
+  if (auto ec = read(payload_offset, record.payload)) {
     return ec;
   }
 
@@ -163,6 +210,12 @@ std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_byt
   return {};
 }
 
+std::error_code ReadSegmentRecord(int fd, off_t bytes, std::size_t max_entry_bytes, off_t& offset,
+                                  StoredLogRecord& record) {
+  const auto read = [fd](off_t at, std::span<char> data) { return ReadAt(fd, at, data); };
+  return ReadRecord(read, bytes, max_entry_bytes, offset, record);
+}
+
 std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t> closed_last,
                                    std::size_t max_entry_bytes, std::vector<RecordLocation>& records, off_t& bytes) {
   off_t size = 0;
@@ -170,12 +223,45 @@ std::error_code ScanSegmentRecords(int fd, int64_t first, std::optional<int64_t>
     return ec;
   }
 
+  // The scan reads consecutive headers and payloads. Fill one window
+  // for many terms. A header or a payload can span two windows.
+  constexpr off_t window = 64 * 1024;
+  const auto capacity = static_cast<std::size_t>(std::min(size, window));
+  auto buffer = std::make_unique_for_overwrite<char[]>(capacity);
+  std::span<const char> pending;
+  const auto read = [&](off_t at, std::span<char> out) -> std::error_code {
+    while (!out.empty()) {
+      if (pending.empty()) {
+        // Read large payloads straight into the caller's storage.
+        if (out.size() >= capacity) {
+          return ReadAt(fd, at, out);
+        }
+
+        const auto count = static_cast<std::size_t>(std::min(size - at, window));
+        std::span<char> block(buffer.get(), count);
+        if (auto ec = ReadAt(fd, at, block)) {
+          return ec;
+        }
+
+        pending = block;
+      }
+
+      const auto bytes = std::min(pending.size(), out.size());
+      std::copy_n(pending.begin(), bytes, out.begin());
+      pending = pending.subspan(bytes);
+      out = out.subspan(bytes);
+      at += static_cast<off_t>(bytes);
+    }
+
+    return {};
+  };
+
   auto last = first - 1;
   StoredLogRecord record;
   off_t offset = 0;
   while (offset < size) {
     const auto start = offset;
-    if (auto ec = ReadSegmentRecord(fd, size, max_entry_bytes, offset, record)) {
+    if (auto ec = ReadRecord(read, size, max_entry_bytes, offset, record)) {
       if (ec != std::errc::no_message) {
         return ec;
       }
@@ -605,6 +691,7 @@ struct SegmentLog::Impl {
   Options options;
   int64_t first = 1;
   std::vector<Segment> segments;
+  SegmentReader reader;
   bool failed = false;
 };
 
@@ -690,25 +777,32 @@ std::error_code SegmentLog::Read(int64_t index, StoredLogRecord& record) const {
     return std::make_error_code(std::errc::state_not_recoverable);
   }
 
+  // Release the file on any error, on the last record or before the
+  // next mutation. No reader can outlive a cut or a segment rotation.
+  auto reader = std::exchange(impl_->reader, {});
   const auto* segment = impl_->Find(index);
   if (segment == nullptr) {
     return std::make_error_code(std::errc::no_such_file_or_directory);
   }
 
-  File file{openat(impl_->directory.Get(), segment->name.c_str(), kOpenFlags | O_RDONLY)};
-  if (file.Get() < 0) {
-    return SysError();
+  if (auto ec = reader.Open(impl_->directory.Get(), *segment, index)) {
+    return ec;
   }
 
   const auto& location = segment->records[index - segment->first];
   auto offset = location.offset;
   StoredLogRecord data;
-  if (auto ec = ReadSegmentRecord(file.Get(), segment->bytes, impl_->options.max_entry_bytes, offset, data)) {
+  if (auto ec = ReadSegmentRecord(reader.file.Get(), segment->bytes, impl_->options.max_entry_bytes, offset, data)) {
     return ec;
   }
 
   if (data.term != location.term || data.type != location.type) {
     return Corruption();
+  }
+
+  if (index < segment->Last()) {
+    reader.next = index + 1;
+    impl_->reader = std::move(reader);
   }
 
   record = std::move(data);
@@ -735,6 +829,7 @@ std::error_code SegmentLog::ReplaceSuffix(int64_t keep_through, std::span<const 
     previous = record.term;
   }
 
+  impl_->reader = {};
   impl_->failed = true;
   if (keep_through != LastIndex()) {
     if (auto ec = impl_->Truncate(keep_through)) {
@@ -763,6 +858,7 @@ std::error_code SegmentLog::CompactPrefix(int64_t first_index) {
     return {};
   }
 
+  impl_->reader = {};
   impl_->failed = true;
   if (auto ec = SaveFirstLogIndex(impl_->path, first_index)) {
     return ec;
@@ -791,6 +887,7 @@ std::error_code SegmentLog::Reset(int64_t first_index) {
     return std::make_error_code(std::errc::invalid_argument);
   }
 
+  impl_->reader = {};
   impl_->failed = true;
   std::vector<Segment> files;
   if (auto ec = ListSegments(impl_->path, files)) {
