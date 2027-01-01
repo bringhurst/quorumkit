@@ -1,7 +1,9 @@
 """Can A post the next inspection after the other four voters go home?"""
 
 import sys
+import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from quorumkit import raft
@@ -45,6 +47,49 @@ def change(peer: raft.Peer, term: int, names: str, *, add: bool) -> None:
                 print("stale abc", flush=True)
             else:
                 raise AssertionError("Added E with the old voter list")
+
+
+def capture(
+    peer: raft.Peer, edits: list[raft.Entry], term: int, *, transfer: bool
+) -> None:
+    # Simulate a full volume before giving the writer 128 MiB to use.
+    index = 2 if transfer else 20
+    request = raft.SnapshotRequest(
+        policy=raft.SnapshotPolicy(max_log_entries=index),
+        check=raft.SnapshotCheck.ROUTINE,
+        max_state_bytes=IMAGE_SIZE,
+        host_bytes=128 << 20,
+        growth_bytes=8 << 20,
+        block_bytes=4096,
+        deadline_ms=time.monotonic_ns() // 1_000_000 + 9000,
+        free_bytes=16 << 20,
+        minimum=index,
+    )
+    with raft.SnapshotPool(
+        jobs=1,
+        memory_bytes=512 << 20,
+        staging_bytes=68 << 20,
+        reserve_bytes=16 << 20,
+    ) as pool:
+        with pool.reserve(peer, request) as low:
+            assert low == raft.SnapshotSkipped(raft.SnapshotSkip.RESERVE)
+
+        request = replace(request, free_bytes=128 << 20)
+        with pool.reserve(peer, request) as job:
+            assert isinstance(job, raft.SnapshotTicket)
+            assert (
+                job.index == index
+                and job.trigger is raft.SnapshotAction.ENTRIES
+            )
+            state = b"".join(edit.data for edit in edits)
+            if transfer:
+                state = state.ljust(IMAGE_SIZE, b"\0")
+            assert job.publish(state) == raft.LogPosition(term, index)
+            del state
+        with pool.reserve(peer, request) as covered:
+            assert covered == raft.SnapshotSkipped(
+                raft.SnapshotSkip.UNCHANGED, index
+            )
 
 
 def check_image(
@@ -155,7 +200,7 @@ def main(
             if transfer:
                 peer.propose(term, b"Steve")
                 assert len(edits) == 1 and edits[0].data == b"Steve"
-                peer.snapshot(edits[0].data.ljust(IMAGE_SIZE, b"\0"))
+                capture(peer, edits, term, transfer=True)
                 peer.propose(term, b"Shirley")
                 change(peer, term, "b", add=True)
                 membership(peer, term)
@@ -164,7 +209,7 @@ def main(
                 raft.Peer.retire("b", last[3], membership(peer, term))
 
                 if phase == "snapshot":
-                    peer.snapshot(b"".join(edit.data for edit in edits))
+                    capture(peer, edits, term, transfer=False)
 
                 peer.propose(term, b"Gus")
             else:

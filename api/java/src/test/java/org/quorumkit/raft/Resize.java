@@ -111,6 +111,47 @@ final class Resize {
         });
   }
 
+  private static SnapshotPool.Request request(long index, long free) {
+    var policy =
+        new SnapshotPolicy(OptionalLong.of(index), OptionalLong.empty(), Optional.empty(), 1);
+    return new SnapshotPool.Request(
+        policy,
+        SnapshotPolicy.Check.ROUTINE,
+        IMAGE_SIZE,
+        128 << 20,
+        8 << 20,
+        4096,
+        index,
+        OptionalLong.of(free));
+  }
+
+  // The same two volume readings reach every host. Only the second
+  // one can pay for the whole stage and leave the reserve intact.
+  private static void capture(Replica<?, ?, ?> owner, long term, long index)
+      throws InterruptedException {
+    var timeout = Duration.ofSeconds(9);
+    try (var pool = new SnapshotPool(1, 512 << 20, 68 << 20, 16 << 20, Optional.empty())) {
+      var low = owner.saveSnapshot(pool, request(index, 16 << 20), timeout);
+      if (!(low instanceof SnapshotPool.Skipped skip)
+          || skip.reason() != SnapshotPool.Reason.RESERVE) {
+        throw new AssertionError(low);
+      }
+      var ready = request(index, 128 << 20);
+      var cut = new CommitPosition(owner.group(), term, index);
+      var saved = owner.saveSnapshot(pool, ready, timeout);
+      if (!saved.equals(new SnapshotPool.Saved(cut, SnapshotPlan.Action.ENTRIES))) {
+        throw new AssertionError(saved);
+      }
+
+      var covered = owner.saveSnapshot(pool, ready, timeout);
+      if (!covered.equals(
+          new SnapshotPool.Skipped(
+              SnapshotPool.Reason.UNCHANGED, Optional.of(cut), Optional.empty()))) {
+        throw new AssertionError(covered);
+      }
+    }
+  }
+
   private static void checkUsage(Replica<?, ?, ?> owner, long cut, long gus, long bytes)
       throws InterruptedException {
     var policy =
@@ -243,7 +284,7 @@ final class Resize {
       var leader = replica.awaitLeadership(WAIT);
       if (transfer) {
         leader.submit("Steve", WAIT);
-        replica.saveSnapshot();
+        capture(replica, leader.term(), 2);
         leader.submit("Shirley", WAIT);
         change(leader, List.of("b"), /* add= */ true);
         membership(leader);
@@ -258,7 +299,7 @@ final class Resize {
         removed.retire(membership(leader));
 
         if (snapshot) {
-          replica.saveSnapshot();
+          capture(replica, leader.term(), 20);
         }
 
         var state = leader.submit("Gus", WAIT);

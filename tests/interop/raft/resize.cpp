@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "quorumkit/raft/capture.hpp"
 #include "quorumkit/raft/peer.hpp"
 
 namespace {
@@ -18,6 +19,37 @@ using quorumkit::raft::MembershipView;
 using quorumkit::raft::Peer;
 
 constexpr size_t kImageSize = 64 * 1024 * 1024;
+
+// No encoder runs at the reserve. The second reading covers a full
+// stage, both rosters and 8 MiB of growth during the save.
+void Capture(Peer& peer, const std::string& edits, uint64_t term, bool transfer) {
+  using Pool = quorumkit::raft::SnapshotPool;
+  const uint64_t index = transfer ? 2 : 20;
+  const Pool pool({1, 512 << 20, 68 << 20, 16 << 20});
+  Pool::Request request{{.max_log_entries = index},
+                        quorumkit::raft::SnapshotCheck::kRoutine,
+                        kImageSize,
+                        128 << 20,
+                        8 << 20,
+                        4096,
+                        Peer::Now() + 9000,
+                        16 << 20,
+                        index};
+  const auto skipped = [&] { return std::get<Pool::Skipped>(pool.Reserve(peer, request)); };
+  assert(skipped().reason == Pool::Reason::kReserve);
+
+  request.free_bytes = 128 << 20;
+  {
+    auto job = std::get<Pool::Ticket>(pool.Reserve(peer, request));
+    assert(job.Index() == index && job.Trigger() == quorumkit::raft::SnapshotPlan::Action::kEntries);
+    auto image = edits;
+    if (transfer) image.resize(kImageSize);
+    const auto cut = job.Publish(peer, image).value();
+    assert(cut.term == term && cut.index == index);
+  }
+  const auto covered = skipped();
+  assert(covered.reason == Pool::Reason::kUnchanged && covered.base == index);
+}
 
 void CheckImage(Peer& peer, uint64_t term, bool transfer, bool restored) {
   const uint64_t cut = transfer ? 2 : 20;
@@ -182,9 +214,7 @@ int main(int argc, char** argv) {
     if (transfer) {
       (void)peer.Propose(term, "Steve");
       assert(edits == "Steve");
-      auto image = edits;
-      image.resize(kImageSize);
-      peer.Snapshot(image);
+      Capture(peer, edits, term, true);
       (void)peer.Propose(term, "Shirley");
       Change(peer, term, Edit::kAdd, "b");
       Membership(peer, term);
@@ -193,7 +223,7 @@ int main(int argc, char** argv) {
       Peer::Retire("b", argv[9], Membership(peer, term));
 
       if (phase == "snapshot") {
-        peer.Snapshot(edits);
+        Capture(peer, edits, term, false);
       }
 
       (void)peer.Propose(term, "Gus");
