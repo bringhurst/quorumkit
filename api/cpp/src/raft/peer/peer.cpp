@@ -1,6 +1,7 @@
 #include "quorumkit/raft/peer.h"
 
 #include <algorithm>
+#include <new>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -43,6 +44,14 @@ quorumkit_raft_bytes Bytes(std::string_view data) {
 }
 
 }  // namespace
+
+struct quorumkit_raft_transfer_pool {
+  raft::peer::OfferPool pool;
+};
+
+struct quorumkit_raft_transfer_hold {
+  raft::detail::OfferCredit credit;
+};
 
 struct quorumkit_raft_peer {
   const std::thread::id owner = std::this_thread::get_id();
@@ -878,11 +887,53 @@ quorumkit_raft_snapshot_save Copy(const raft::peer::SnapshotSave& save) {
 
 }  // namespace
 
-Result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer, uint64_t bytes_per_second,
-                                                   uint64_t burst_bytes) {
+Result quorumkit_raft_transfer_pool_open(const quorumkit_raft_transfer_limits* limits,
+                                         quorumkit_raft_transfer_pool** out) {
+  if (!limits || !out || limits->packet_copies < 2) return QUORUMKIT_RAFT_PEER_INVALID;
+
+  using Pool = raft::peer::OfferPool;
+  const auto clock = limits->shared_ticks ? Pool::Clock::kSharedTicks : Pool::Clock::kMonotonic;
+  try {
+    Pool pool({limits->jobs, limits->memory_bytes, limits->packet_copies, limits->turn_ms}, clock);
+    *out = new quorumkit_raft_transfer_pool{std::move(pool)};
+    return QUORUMKIT_RAFT_PEER_OK;
+  } catch (const std::invalid_argument&) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  } catch (...) {
+    return QUORUMKIT_RAFT_PEER_BUSY;
+  }
+}
+
+void quorumkit_raft_transfer_pool_close(quorumkit_raft_transfer_pool* pool) { delete pool; }
+
+Result quorumkit_raft_peer_hold_transfer(const quorumkit_raft_peer* peer, quorumkit_raft_ticket ticket,
+                                         quorumkit_raft_transfer_hold** out) {
+  if (auto status = Check(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
+  if (!out || !peer->pending || peer->endpoint.Pending() || ticket.instance != peer->instance ||
+      peer->cursor <= peer->updates.size()) {
+    return QUORUMKIT_RAFT_PEER_INVALID;
+  }
+
+  // SEND is the only effect that advances past the updates. Refuse an
+  // earlier call even when the transport has yet to answer its ticket.
+  const auto& call = peer->calls[peer->cursor - peer->updates.size() - 1];
+  if (call.id != ticket.number) return QUORUMKIT_RAFT_PEER_INVALID;
+  if (!call.credit) return QUORUMKIT_RAFT_PEER_EMPTY;
+  auto* hold = new (std::nothrow) quorumkit_raft_transfer_hold{call.credit};
+  if (!hold) return QUORUMKIT_RAFT_PEER_BUSY;
+  *out = hold;
+  return QUORUMKIT_RAFT_PEER_OK;
+}
+
+void quorumkit_raft_transfer_hold_close(quorumkit_raft_transfer_hold* hold) { delete hold; }
+
+namespace {
+
+template <typename Configure>
+Result ConfigureTransfers(quorumkit_raft_peer* peer, Configure configure) {
   if (auto status = Ready(peer); status != QUORUMKIT_RAFT_PEER_OK) return status;
   try {
-    peer->endpoint.PaceTransfers({bytes_per_second, burst_bytes});
+    configure(peer->endpoint);
     return QUORUMKIT_RAFT_PEER_OK;
   } catch (const std::invalid_argument&) {
     return QUORUMKIT_RAFT_PEER_INVALID;
@@ -892,6 +943,19 @@ Result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer, ui
     peer->stopped = true;
     return QUORUMKIT_RAFT_PEER_STOPPED;
   }
+}
+
+}  // namespace
+
+Result quorumkit_raft_peer_share_snapshot_transfers(quorumkit_raft_peer* peer,
+                                                    const quorumkit_raft_transfer_pool* pool) {
+  if (!pool) return QUORUMKIT_RAFT_PEER_INVALID;
+  return ConfigureTransfers(peer, [&](Endpoint& voter) { voter.ShareTransfers(pool->pool); });
+}
+
+Result quorumkit_raft_peer_pace_snapshot_transfers(quorumkit_raft_peer* peer, uint64_t bytes_per_second,
+                                                   uint64_t burst_bytes) {
+  return ConfigureTransfers(peer, [&](Endpoint& voter) { voter.PaceTransfers({bytes_per_second, burst_bytes}); });
 }
 
 Result quorumkit_raft_peer_plan_snapshot(quorumkit_raft_peer* peer, uint64_t now,

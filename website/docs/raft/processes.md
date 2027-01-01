@@ -318,6 +318,49 @@ how fast each packet travels. Leave time for both waits in the learner
 budget. Account for other groups on the same link and keep the
 [local staging rate](./freeze.md#keep-the-slot-with-the-bytes) separate.
 
+### Can two districts send at once?
+
+A sends the north district's book to B. The link stalls. The same
+process also leads the south district. Give the two leaders one slot
+for outgoing snapshots. Which district gets the next slot if B's
+reply gets lost?
+
+In C++, attach the same pool on each voter's thread before the first
+offer. This example allows one job, 204 MiB of packet and image data,
+two packet copies and a 500 ms turn. The last field selects the clock.
+Use `false` for live voters. Use `true` only when every owner shares
+one virtual millisecond clock.
+
+```cpp
+const quorumkit::raft::TransferPool pool({1, 204 << 20, 2, 500, false});
+north.ShareSnapshotTransfers(pool);
+south.ShareSnapshotTransfers(pool);
+```
+
+Reserve one image read and the full packet length for each copy. Count
+the native packet and the `Peer::Request` in this example. Keep that
+request alive while the transport borrows its bytes. Include extra
+copies in the limit if the transport makes any. Give incoming packets,
+application state, scratch space and ordinary Raft traffic separate
+allowances. The pool counts payload bytes. Measure process memory
+separately.
+
+In C, call `quorumkit_raft_transfer_pool_open` and
+`quorumkit_raft_peer_share_snapshot_transfers`. Close the pool handle
+after attaching both voters. On `SEND`, call
+`quorumkit_raft_peer_hold_transfer` with the ticket before advancing
+the cursor. `EMPTY` means the packet needs no slot. On `OK`, keep the
+hold with your copies and call `quorumkit_raft_transfer_hold_close`
+when the last copy goes away. On failure discard the packet and
+complete the failed call after draining the event.
+
+The slot stays busy through call completion and the last packet copy,
+even after voter close. South can then send before north retries. Up
+to 4,096 waiting voters get a place in line. Each checks again on its
+next replication pass. A quiet voter loses its place after a turn with
+space available. Allow time for a heartbeat and the owner's other work.
+A refused offer spends no rate credit and reads no image.
+
 ## Did A send it twice?
 
 | Host | Read the sender counters |

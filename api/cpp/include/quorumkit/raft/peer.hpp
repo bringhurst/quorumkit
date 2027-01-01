@@ -21,6 +21,28 @@
 
 namespace quorumkit::raft {
 
+// One process can give several fee books a common packet allowance.
+// Include the native packet and the host's copy. A transport that keeps
+// more copies needs credit for those too. Give each sender a turn longer
+// than its heartbeat interval. Use shared_ticks on one virtual clock only.
+class TransferPool final {
+ public:
+  using Limits = quorumkit_raft_transfer_limits;
+
+  explicit TransferPool(Limits limits) {
+    quorumkit_raft_transfer_pool* pool = nullptr;
+    const auto result = quorumkit_raft_transfer_pool_open(&limits, &pool);
+    if (result == QUORUMKIT_RAFT_PEER_BUSY) throw std::bad_alloc();
+    if (result != QUORUMKIT_RAFT_PEER_OK) throw std::invalid_argument("Invalid transfer pool limits");
+    pool_.reset(pool);
+  }
+
+ private:
+  friend class Peer;
+  std::unique_ptr<quorumkit_raft_transfer_pool, decltype(&quorumkit_raft_transfer_pool_close)> pool_{
+      nullptr, quorumkit_raft_transfer_pool_close};
+};
+
 // When can B answer A? First save the entry. Apply any commands B has
 // learned are committed. Then return the reply. See Raft §§5.3 and 7.
 //
@@ -184,7 +206,32 @@ class Peer final {
     quorumkit_raft_ticket value_;
   };
 
-  struct Request {
+  // Keep this request alive while the transport borrows data. Copies
+  // share one reservation. Include all copies in the pool limits.
+  class Request {
+   private:
+    friend class Peer;
+    using Hold = std::shared_ptr<quorumkit_raft_transfer_hold>;
+    Request(Hold hold, std::string peer, std::string bytes, Ticket call)
+        : hold_(std::move(hold)), destination(std::move(peer)), data(std::move(bytes)), ticket(call) {}
+
+    // Destroy the bytes before releasing the last reference to the slot.
+    Hold hold_;
+
+   public:
+    Request(const Request&) = default;
+    Request(Request&&) noexcept = default;
+
+    // Keep the old hold through replacement of its packet, including
+    // assignment on a transport thread after the issuing peer closes.
+    Request& operator=(Request other) noexcept {
+      hold_.swap(other.hold_);
+      destination.swap(other.destination);
+      data.swap(other.data);
+      std::swap(ticket, other.ticket);
+      return *this;
+    }
+
     std::string destination;
     std::string data;
     Ticket ticket;
@@ -621,6 +668,19 @@ class Peer final {
     Finish(quorumkit_raft_peer_complete(Handle(), now_ms, Name(sender), ticket.value_, Borrow(reply)));
   }
 
+  // Attach before the first offer on this open. The voter keeps the
+  // pool alive after its caller drops the original handle.
+  void ShareSnapshotTransfers(const TransferPool& pool) {
+    const auto result = quorumkit_raft_peer_share_snapshot_transfers(Handle(), pool.pool_.get());
+    if (result == QUORUMKIT_RAFT_PEER_INVALID) throw std::invalid_argument("Cannot attach transfer pool");
+    if (result == QUORUMKIT_RAFT_PEER_BUSY) throw Busy();
+    if (result != QUORUMKIT_RAFT_PEER_OK) {
+      Stop();
+      throw Stopped();
+    }
+    shared_transfers_ = true;
+  }
+
   // Set once on this open. One sender burst pays for whole packets
   // across all destinations and retries. Allow 68 MiB for any image.
   void PaceSnapshotTransfers(SnapshotRate rate) {
@@ -923,7 +983,17 @@ class Peer final {
 
   void Deliver(const quorumkit_raft_effect& effect, Activate& activate) {
     if (effect.kind == QUORUMKIT_RAFT_SEND) {
-      requests_.push_back({effect.destination, Copy(effect.bytes), Ticket(effect.ticket)});
+      Request::Hold hold;
+      if (shared_transfers_) {
+        quorumkit_raft_transfer_hold* credit = nullptr;
+        const auto result = quorumkit_raft_peer_hold_transfer(handle_.get(), effect.ticket, &credit);
+        if (result == QUORUMKIT_RAFT_PEER_OK) {
+          hold.reset(credit, quorumkit_raft_transfer_hold_close);
+        } else if (result != QUORUMKIT_RAFT_PEER_EMPTY) {
+          throw Stopped();
+        }
+      }
+      requests_.push_back(Request(std::move(hold), effect.destination, Copy(effect.bytes), Ticket(effect.ticket)));
       return;
     }
 
@@ -961,6 +1031,7 @@ class Peer final {
   PrepareRestore restore_;
   Owner handle_{nullptr, quorumkit_raft_peer_close};
   std::vector<Request> requests_;
+  bool shared_transfers_ = false;
   bool draining_ = false;
 };
 

@@ -656,6 +656,48 @@ void Retire(const std::filesystem::path& path) {
   assert(a.GetStatus().leader_ready);
 }
 
+// A lost the reply and closed. The transport still owns the packet.
+// Can another group use the same transfer slot?
+void LastPacket(const std::filesystem::path& path) {
+  const quorumkit::raft::TransferPool pool({1, 272 << 20, 3, 500, true});
+  auto ignore = [](AppliedData) {};
+  const auto prepare = [&](Peer& a, const std::string& group) {
+    a.ShareSnapshotTransfers(pool);
+    a.Tick(2000);
+    const auto term = a.GetStatus().term;
+    assert(a.Propose(term, kEdit, 2000).index == 2);
+    a.Snapshot(kEdit, 2000);
+
+    auto b = Peer::JoinAsLearner({group, "b", path / group / "b", ignore, Sign(ignore), "sign/1"}, 2000);
+    const auto members = a.CheckMembership(a.ReadMembership(term, 2000)).value();
+    (void)a.AddVoter("b", members, 2000);
+    Exchange(a, b, 2000);
+  };
+
+  // Make an extra packet copy and drop the original request and voter.
+  // The ticket has finished. The extra copy still owns the reservation.
+  auto saved = [&] {
+    auto a = Peer::Create({"north", "a", path / "north/a", ignore, Sign(ignore), "sign/1"}, {"a"}, 0);
+    prepare(a, "north");
+    a.Tick(2100);
+    auto calls = a.TakeRequests();
+    assert(calls.size() == 1 && a.GetSnapshotTransfers().encoded == 1);
+    a.Complete(calls.front().ticket, "b", {}, 2100);
+    return calls;
+  }();
+  auto copy = saved;
+  saved.clear();
+
+  auto other = Peer::Create({"south", "a", path / "south/a", ignore, Sign(ignore), "sign/1"}, {"a"}, 0);
+  prepare(other, "south");
+  other.Tick(2100);
+  assert(other.TakeRequests().empty() && !other.GetSnapshotTransfers().encoded);
+  std::thread sender([calls = std::move(copy)] { assert(!calls.front().data.empty()); });
+  sender.join();
+  other.Tick(2200);
+  assert(other.TakeRequests().size() == 1 && other.GetSnapshotTransfers().encoded == 1);
+}
+
 // B installed the image. Its next request needs the first entry above it.
 void ReplayGrace(const std::filesystem::path& path) {
   using Pool = quorumkit::raft::SnapshotPool;
@@ -664,6 +706,14 @@ void ReplayGrace(const std::filesystem::path& path) {
   auto now = a.GetStatus().deadline_ms;
   a.Tick(now);
   const auto term = a.GetStatus().term;
+  using Transfers = quorumkit::raft::TransferPool;
+  Refuses<std::invalid_argument>([] { Transfers pool({1, 68 << 20, 2, 500, true}); });
+  {
+    const Transfers pool({1, 204 << 20, 2, 500, true});
+    a.ShareSnapshotTransfers(pool);
+    Refuses<std::invalid_argument>([&] { a.ShareSnapshotTransfers(pool); });
+  }
+
   Refuses<std::invalid_argument>([&] { a.PaceSnapshotTransfers({4096, 4096}); });
   a.PaceSnapshotTransfers({4096, 68 << 20});
   Refuses<std::invalid_argument>([&] { a.PaceSnapshotTransfers({8192, 68 << 20}); });
@@ -896,6 +946,7 @@ int main() {
 
   SnapshotSizes(root / "sizes");
   FreezeBook(root / "capture");
+  LastPacket(root / "transfer");
   ReplayGrace(root / "grace");
   One(root / "one");
   Three(root / "three");
