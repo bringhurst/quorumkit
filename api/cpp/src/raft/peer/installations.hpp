@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "quorumkit/raft/peer.h"
 #include "quorumkit/raft/snapshot.hpp"
 
 namespace quorumkit::raft::peer {
@@ -11,8 +12,20 @@ namespace quorumkit::raft::peer {
 // All counters start at zero on each open. The latest offer can already
 // be covered while the previous install still explains the log edit.
 struct Installations {
-  enum class Outcome { kNone, kChecking, kRefused, kCovered, kFailed, kReady };
-  enum class Publication { kNone, kUnchanged, kUncertain, kPublished };
+  enum class Outcome : uint8_t {
+    kNone = QUORUMKIT_RAFT_OFFER_NONE,
+    kChecking = QUORUMKIT_RAFT_OFFER_CHECKING,
+    kRefused = QUORUMKIT_RAFT_OFFER_REFUSED,
+    kCovered = QUORUMKIT_RAFT_OFFER_COVERED,
+    kFailed = QUORUMKIT_RAFT_OFFER_FAILED,
+    kReady = QUORUMKIT_RAFT_OFFER_READY,
+  };
+  enum class Publication : uint8_t {
+    kNone = QUORUMKIT_RAFT_INSTALL_NOT_WRITTEN,
+    kUnchanged = QUORUMKIT_RAFT_INSTALL_UNCHANGED,
+    kUncertain = QUORUMKIT_RAFT_INSTALL_UNCERTAIN,
+    kPublished = QUORUMKIT_RAFT_INSTALL_PUBLISHED,
+  };
 
   uint64_t offers = 0;
   uint64_t image_bytes = 0;

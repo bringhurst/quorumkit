@@ -69,6 +69,14 @@ static quorumkit_raft_diagnostics Diagnostics(const Peer* peer) {
   return copy;
 }
 
+static quorumkit_raft_installations Installs(const Peer* peer) {
+  quorumkit_raft_installations copy;
+  assert(quorumkit_raft_peer_installations(peer, &copy) == QUORUMKIT_RAFT_PEER_OK);
+  assert(copy.activated <= copy.ready && copy.ready <= copy.published);
+  assert(copy.published <= copy.validated && copy.validated <= copy.offers);
+  return copy;
+}
+
 static void Progress(Peer* peer, const char* group, Position last) {
   quorumkit_raft_application_progress progress;
   assert(quorumkit_raft_peer_progress(peer, &progress) == QUORUMKIT_RAFT_PEER_OK);
@@ -101,6 +109,9 @@ static void* OtherThread(void* peer) {
   quorumkit_raft_diagnostics copy = {.image_step = 99};
   assert(quorumkit_raft_peer_diagnostics(peer, &copy) == QUORUMKIT_RAFT_PEER_INVALID);
   assert(copy.image_step == 99);
+  quorumkit_raft_installations installs = {.offers = 99};
+  assert(quorumkit_raft_peer_installations(peer, &installs) == QUORUMKIT_RAFT_PEER_INVALID);
+  assert(installs.offers == 99);
 
   quorumkit_raft_snapshot_save last = {.result = 99};
   quorumkit_raft_snapshot_saves saves = {.count = 99};
@@ -630,6 +641,11 @@ static void FailInstall(Peer* b, uint64_t now, Bytes packet, Position cut) {
   assert(failed.stopped && failed.image_step == QUORUMKIT_RAFT_IMAGE_INSTALL_FAILED);
   assert(failed.image.index == cut.index && failed.image.term == cut.term);
   assert(failed.has_log && !failed.log.snapshot.index && !failed.last_restore.index);
+  const quorumkit_raft_installations write = Installs(b);
+  assert(write.offers == 1 && write.validated == 1 && !write.published);
+  assert(write.outcome == QUORUMKIT_RAFT_OFFER_FAILED && write.publication == QUORUMKIT_RAFT_INSTALL_UNCHANGED);
+  assert(write.cut.index == cut.index && write.first_index == 1 && write.suffix == QUORUMKIT_RAFT_SUFFIX_DISCARD);
+  assert(write.through == QUORUMKIT_RAFT_EDIT_NONE);
   Bytes reply = {0};
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_STOPPED);
 }
@@ -674,6 +690,10 @@ static void StopDuringRestore(void) {
   const quorumkit_raft_diagnostics offered = Diagnostics(b);
   assert(offered.has_log && offered.image_step == QUORUMKIT_RAFT_IMAGE_CHECK_INSTALL);
   assert(offered.needs_drain && !offered.log.snapshot.index && offered.image.index == edit.index);
+  assert(quorumkit_raft_peer_installations(b, NULL) == QUORUMKIT_RAFT_PEER_INVALID);
+  const quorumkit_raft_installations checking = Installs(b);
+  assert(checking.offers == 1 && checking.outcome == QUORUMKIT_RAFT_OFFER_CHECKING && !checking.validated);
+  assert(checking.latest.index == edit.index && checking.latest.term == term && !checking.first_index);
   const Effect candidate = Take(b, QUORUMKIT_RAFT_PREPARE_IMAGE);
   assert(candidate.position.index == edit.index && candidate.bytes.size == command.size);
   assert(memcmp(candidate.bytes.data, command.data, command.size) == 0);
@@ -685,6 +705,10 @@ static void StopDuringRestore(void) {
   const quorumkit_raft_diagnostics published = Diagnostics(b);
   assert(published.log.snapshot.index == edit.index && published.log.applied == edit.index);
   assert(published.image_step == QUORUMKIT_RAFT_IMAGE_ACTIVATE_INSTALL && !published.last_restore.index);
+  const quorumkit_raft_installations ready = Installs(b);
+  assert(ready.outcome == QUORUMKIT_RAFT_OFFER_READY && ready.publication == QUORUMKIT_RAFT_INSTALL_PUBLISHED);
+  assert(ready.through == QUORUMKIT_RAFT_EDIT_LOAD_RETURNED && ready.ready == 1 && !ready.activated);
+  assert(ready.cut.index == edit.index && ready.published == 1 && !ready.reopened);
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_NEEDS_DRAIN);
   assert(!reply.data && !reply.size);
   Progress(b, "snapshot", (Position){0});
@@ -699,15 +723,20 @@ static void StopDuringRestore(void) {
   assert(quorumkit_raft_peer_prepared(b, reopened.ticket) == QUORUMKIT_RAFT_PEER_OK);
   assert(Diagnostics(b).image_step == QUORUMKIT_RAFT_IMAGE_ACTIVATE_REOPEN);
   assert(Take(b, QUORUMKIT_RAFT_RESTORE).position.index == edit.index);
-  assert(!Diagnostics(b).last_restore.index);
+  assert(!Diagnostics(b).last_restore.index && !Installs(b).reopened);
   Drained(b);
   Progress(b, "snapshot", edit);
+  assert(Installs(b).reopened == 1 && !Installs(b).offers);
   const quorumkit_raft_diagnostics active = Diagnostics(b);
   assert(active.has_log && !active.needs_drain && active.last_restore.index == edit.index);
   assert(active.image_step == QUORUMKIT_RAFT_IMAGE_IDLE && !active.image.index);
   assert(quorumkit_raft_peer_take_reply(b, &reply) == QUORUMKIT_RAFT_PEER_EMPTY);
   assert(quorumkit_raft_peer_deliver(b, now, "a", send.bytes) == QUORUMKIT_RAFT_PEER_OK);
   Drained(b);  // Already covered. Do not restore a third time.
+  const quorumkit_raft_installations retry = Installs(b);
+  assert(retry.offers == 1 && retry.covered == 1 && retry.outcome == QUORUMKIT_RAFT_OFFER_COVERED);
+  assert(retry.reopened == 1 && !retry.activated && !retry.validated && !retry.cut.index);
+  assert(retry.image_bytes == ready.image_bytes && retry.image_bytes > command.size);
   assert(Reply(b).size);
   quorumkit_raft_peer_close(b);
   quorumkit_raft_peer_close(a);

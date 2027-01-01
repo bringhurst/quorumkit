@@ -112,6 +112,58 @@ typedef struct {
   quorumkit_raft_log_position last_update;
 } quorumkit_raft_diagnostics;
 
+// One remote offer can finish without a second publication. READY says
+// the driver queued RESTORE. Check activated for the host's completion.
+enum {
+  QUORUMKIT_RAFT_OFFER_NONE,
+  QUORUMKIT_RAFT_OFFER_CHECKING,
+  QUORUMKIT_RAFT_OFFER_REFUSED,
+  QUORUMKIT_RAFT_OFFER_COVERED,
+  QUORUMKIT_RAFT_OFFER_FAILED,
+  QUORUMKIT_RAFT_OFFER_READY
+};
+
+enum {
+  QUORUMKIT_RAFT_INSTALL_NOT_WRITTEN,
+  QUORUMKIT_RAFT_INSTALL_UNCHANGED,
+  QUORUMKIT_RAFT_INSTALL_UNCERTAIN,
+  QUORUMKIT_RAFT_INSTALL_PUBLISHED
+};
+
+enum { QUORUMKIT_RAFT_SUFFIX_UNDECIDED, QUORUMKIT_RAFT_SUFFIX_KEEP, QUORUMKIT_RAFT_SUFFIX_DISCARD };
+
+enum {
+  QUORUMKIT_RAFT_EDIT_NONE,
+  QUORUMKIT_RAFT_EDIT_PUBLISHED,
+  QUORUMKIT_RAFT_EDIT_TRUNCATED,
+  QUORUMKIT_RAFT_EDIT_COMPACTED,
+  QUORUMKIT_RAFT_EDIT_LOAD_RETURNED
+};
+
+// Each counter starts at zero on open and stops at UINT64_MAX. A local
+// reopen counts only in reopened. Only complete, checked offers count.
+typedef struct {
+  uint64_t offers;
+  uint64_t image_bytes;  // Encoded records including retries, excluding route headers.
+  uint64_t refused;
+  uint64_t covered;
+  uint64_t validated;  // The host returned the candidate ticket.
+  uint64_t published;
+  uint64_t ready;                      // The native load queued RESTORE.
+  uint64_t activated;                  // The host finished RESTORE on an install.
+  uint64_t reopened;                   // The host finished RESTORE on reopen.
+  quorumkit_raft_log_position latest;  // Most recent remote offer, zero before the first.
+  uint8_t outcome;                     // QUORUMKIT_RAFT_OFFER_*
+
+  // A covered retry or refusal leaves the previous install here. A new
+  // validated candidate clears these fields before the first store call.
+  uint8_t publication;  // QUORUMKIT_RAFT_INSTALL_*
+  uint8_t suffix;       // QUORUMKIT_RAFT_SUFFIX_*
+  uint8_t through;      // Last completed QUORUMKIT_RAFT_EDIT_* step.
+  quorumkit_raft_log_position cut;
+  uint64_t first_index;  // First visible position before that edit, zero if undecided.
+} quorumkit_raft_installations;
+
 typedef struct {
   const char* const* names;
   size_t count;
@@ -212,6 +264,11 @@ quorumkit_raft_peer_result quorumkit_raft_peer_inspect(quorumkit_raft_peer* peer
 // reply. A read of this view gives no authority to serve a client.
 quorumkit_raft_peer_result quorumkit_raft_peer_diagnostics(const quorumkit_raft_peer* peer,
                                                            quorumkit_raft_diagnostics* out);
+
+// Copy local install counts during drain or after STOPPED. This
+// cannot acknowledge an update. Take a fresh copy on each new open.
+quorumkit_raft_peer_result quorumkit_raft_peer_installations(const quorumkit_raft_peer* peer,
+                                                             quorumkit_raft_installations* out);
 
 // For failure reports. Copy the group before close. This call works after
 // STOPPED and during a drain. Asking for the next effect confirms the
