@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "quorumkit/raft/peer.h"
+#include "quorumkit/raft/policy.hpp"
 #include "quorumkit/raft/snapshot.hpp"
 
 namespace quorumkit::raft::peer {
@@ -30,6 +31,7 @@ enum class SaveResult : uint8_t {
 // host work, even when a simulation advances its clock between events.
 struct SnapshotSave {
   SaveResult result;
+  SnapshotPlan::Action trigger;
   LogPosition cut{};
   uint64_t owner_ms;
   uint64_t state_bytes;
@@ -70,8 +72,9 @@ class SnapshotSaves {
 // Unwinding records the attempt without allocating or masking the error.
 class SaveAttempt final {
  public:
-  SaveAttempt(SnapshotSaves& saves, uint64_t now, uint64_t bytes) noexcept
-      : saves_(saves), save_{.result = SaveResult::kSelectionFailed, .owner_ms = now, .state_bytes = bytes} {}
+  SaveAttempt(SnapshotSaves& saves, uint64_t now, uint64_t bytes, SnapshotPlan::Action trigger) noexcept
+      : saves_(saves),
+        save_{.result = SaveResult::kSelectionFailed, .trigger = trigger, .owner_ms = now, .state_bytes = bytes} {}
   SaveAttempt(const SaveAttempt&) = delete;
   SaveAttempt& operator=(const SaveAttempt&) = delete;
 

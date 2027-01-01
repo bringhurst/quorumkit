@@ -86,6 +86,7 @@ void CheckImage(Peer& peer, uint64_t term, bool transfer, bool restored) {
   if (!restored) {
     const auto& saved = batch.records.at(0);
     assert(saved.result == Peer::SaveResult::kComplete && saved.cut.value().term == term && saved.cut->index == cut);
+    assert(saved.trigger == quorumkit::raft::SnapshotPlan::Action::kEntries);
     assert(saved.state_bytes == (transfer ? kImageSize : 12));
     assert(saved.image_bytes == (transfer ? kImageSize + 66 : 77));
   }

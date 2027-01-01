@@ -8,6 +8,7 @@ import org.jspecify.annotations.NullMarked;
 /// measure native host work, even on a virtual clock. A skipped step takes zero time.
 ///
 /// @param result outcome of one local save
+/// @param trigger reason at admission, MANUAL for a direct save
 /// @param cut inclusive position once the driver chose a cut
 /// @param ownerMillis start of the owner event on this replica's millisecond clock
 /// @param stateBytes application bytes offered
@@ -18,6 +19,7 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public record SnapshotSave(
     Result result,
+    SnapshotPlan.Action trigger,
     Optional<Diagnostics.Position> cut,
     long ownerMillis,
     long stateBytes,
@@ -50,6 +52,7 @@ public record SnapshotSave(
   static SnapshotSave tooLarge(long now, int size) {
     return new SnapshotSave(
         Result.TOO_LARGE,
+        SnapshotPlan.Action.MANUAL,
         Optional.empty(),
         now,
         size,

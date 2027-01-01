@@ -849,6 +849,7 @@ namespace {
 
 quorumkit_raft_snapshot_save Copy(const raft::peer::SnapshotSave& save) {
   return {static_cast<uint8_t>(save.result),
+          static_cast<uint8_t>(save.trigger),
           {save.cut.term, save.cut.index},
           save.owner_ms,
           save.state_bytes,
@@ -1016,7 +1017,7 @@ Result quorumkit_raft_peer_snapshot(quorumkit_raft_peer* peer, uint64_t now, quo
     // Refuse before borrowing the buffer. An invalid owner or clock
     // cannot change the observation, even through this fast path.
     if (Ready(peer) == QUORUMKIT_RAFT_PEER_OK && now >= peer->now) {
-      raft::peer::SaveAttempt attempt(peer->endpoint.Saves(), now, state.size);
+      raft::peer::SaveAttempt attempt(peer->endpoint.Saves(), now, state.size, raft::SnapshotPlan::Action::kManual);
       attempt.Result(raft::peer::SaveResult::kTooLarge);
     }
     return QUORUMKIT_RAFT_PEER_SNAPSHOT_TOO_LARGE;

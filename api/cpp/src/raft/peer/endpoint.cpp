@@ -121,17 +121,17 @@ void Endpoint::Open(TimeMs now, std::optional<SnapshotMetadata> saved) {
 std::error_code Endpoint::SaveSnapshot(TimeMs now, std::string_view data) {
   // A manual save uses the same writer as an admitted capture.
   if (!capture_.expired()) return std::make_error_code(std::errc::operation_in_progress);
-  return WriteSnapshot(now, data);
+  return WriteSnapshot(now, data, SnapshotPlan::Action::kManual);
 }
 
-std::error_code Endpoint::WriteSnapshot(TimeMs now, std::string_view data) {
+std::error_code Endpoint::WriteSnapshot(TimeMs now, std::string_view data, SnapshotPlan::Action trigger) {
   // An offer queued during encoding still needs the current image.
   // TakeRequests copies the bytes. After that the reply can wait.
   if (detail::DriverAccess::QueuedSnapshot(driver())) {
     return std::make_error_code(std::errc::operation_in_progress);
   }
 
-  SaveAttempt attempt(saves_, now, data.size());
+  SaveAttempt attempt(saves_, now, data.size(), trigger);
   if (store_->Format().empty()) {
     attempt.Result(SaveResult::kNoReader);
     return std::make_error_code(std::errc::operation_not_supported);

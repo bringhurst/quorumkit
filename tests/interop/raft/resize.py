@@ -137,6 +137,7 @@ def check_image(
         (saved,) = batch.records
         assert peer.latest_snapshot_save == saved
         assert saved.result is raft.SaveResult.COMPLETE and saved.cut == cut
+        assert saved.trigger is raft.SnapshotAction.ENTRIES
         assert saved.state_bytes == (IMAGE_SIZE if transfer else 12)
         assert saved.image_bytes == (IMAGE_SIZE + 66 if transfer else 77)
 

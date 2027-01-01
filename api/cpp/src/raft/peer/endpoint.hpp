@@ -93,7 +93,7 @@ class Endpoint final {
  private:
   void Open(TimeMs now, std::optional<SnapshotMetadata> saved);
   std::error_code MergeCapture(TimeMs now, const LogUsage& usage, uint64_t minimum, CaptureInterest& out);
-  std::error_code WriteSnapshot(TimeMs now, std::string_view data);
+  std::error_code WriteSnapshot(TimeMs now, std::string_view data, SnapshotPlan::Action trigger);
 
   ReplicaConfig config_;
   DriverOptions options_;

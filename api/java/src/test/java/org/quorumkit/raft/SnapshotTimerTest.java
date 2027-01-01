@@ -96,7 +96,9 @@ class SnapshotTimerTest {
       var saved = a.snapshotSchedule();
       assertEquals(State.IDLE, saved.state());
       assertEquals(new SnapshotPool.Saved(fee, Action.AGE), saved.last().orElseThrow());
-      assertEquals(first + 10, a.latestSnapshotSave().orElseThrow().ownerMillis());
+      var save = a.latestSnapshotSave().orElseThrow();
+      assertEquals(first + 10, save.ownerMillis());
+      assertEquals(Action.AGE, save.trigger());
       group.advanceTime(Duration.ofSeconds(1));
       assertEquals(1, a.takeSnapshotSaves().records().size());
       group.crash(a);

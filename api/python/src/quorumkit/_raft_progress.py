@@ -186,11 +186,13 @@ class SaveResult(Enum):
 class SnapshotSave:
     """A local save at owner_ms. Host durations use nanoseconds.
 
+    trigger records the reason at admission. Direct saves use MANUAL.
     cut is absent until the driver chooses a position. image_bytes
     excludes file framing and is zero if encoding never finished.
     """
 
     result: SaveResult
+    trigger: SnapshotAction
     cut: LogPosition | None
     owner_ms: int
     state_bytes: int
@@ -211,6 +213,7 @@ class SnapshotSaves:
 def _save(row: native.SnapshotSave) -> SnapshotSave:
     return SnapshotSave(
         SaveResult(row.result),
+        SnapshotAction(row.trigger),
         _position(row.cut),
         row.owner_ms,
         row.state_bytes,

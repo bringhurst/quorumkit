@@ -471,6 +471,7 @@ final class NativeDriver implements AutoCloseable {
           };
       return new SnapshotSave(
           result,
+          action(tag()),
           Response.position(number(), number()),
           number(),
           number(),
