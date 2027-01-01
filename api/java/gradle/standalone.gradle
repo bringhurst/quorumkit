@@ -1,4 +1,11 @@
+// The checker writes qualifiers on public methods such as close().
+// javac needs their declarations when a caller checks the class files.
+def qualifiers = configurations.create('standaloneQualifiers')
+dependencies.add(qualifiers.name, libs.checker.qual)
+
 shadowJar {
+    configurations = [project.configurations.runtimeClasspath, qualifiers]
+    relocate 'org.checkerframework', 'org.quorumkit.internal.checkerframework'
     relocate 'tools.jackson', 'org.quorumkit.internal.jackson'
     relocate 'com.fasterxml.jackson', 'org.quorumkit.internal.fasterxml.jackson'
 
