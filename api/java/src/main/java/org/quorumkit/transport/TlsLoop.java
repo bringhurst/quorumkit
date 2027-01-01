@@ -32,6 +32,7 @@ final class TlsLoop {
     final long deadline;
     final CompletableFuture<byte[]> result = new CompletableFuture<>();
     long number;
+    boolean expiring;
 
     Call(String peer, long deadline) {
       this.peer = peer;
@@ -209,16 +210,19 @@ final class TlsLoop {
   }
 
   private int expire(NativeTls tls) {
-    while (!pending.isEmpty()) {
-      var first = pending.sequencedValues().getFirst();
-      long left = first.deadline - System.nanoTime();
+    for (var call : pending.values()) {
+      if (call.expiring) {
+        continue;
+      }
+      long left = call.deadline - System.nanoTime();
       if (left > 0) {
         return Math.toIntExact(TimeUnit.NANOSECONDS.toMillis(left - 1) + 1);
       }
 
-      pending.remove(first.number);
-      tls.cancel(first.number);
-      fail(first, new TimeoutException("TLS call timed out"));
+      // A canceled write can still own its request buffer. Let deliver
+      // finish the stage once the native loop has released that copy.
+      tls.expire(call.number);
+      call.expiring = true;
     }
     return 60000;
   }

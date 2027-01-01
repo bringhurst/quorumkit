@@ -45,6 +45,7 @@ class Network {
   void Listen();
   Result Send(const char* peer, std::string_view data, uint64_t& number);
   Result Reply(uint64_t number, std::string_view data);
+  Result Expire(uint64_t number);
   Result Cancel(uint64_t number);
   Result Next(uint32_t wait_ms, quorumkit_transport_event& event);
   void Wake();

@@ -67,6 +67,8 @@ final class NativeTls implements AutoCloseable {
       bind("next", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
   private static final MethodHandle REPLY =
       bind("reply", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
+  private static final MethodHandle EXPIRE =
+      bind("expire", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
   private static final MethodHandle CANCEL =
       bind("cancel", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
   private static final MethodHandle WAKE = bind("wake", FunctionDescriptor.ofVoid(ADDRESS));
@@ -200,6 +202,20 @@ final class NativeTls implements AutoCloseable {
       } else if (result != OK && result != EXPIRED) {
         throw new IllegalStateException("TLS reply failed");
       }
+    }
+  }
+
+  // Only an outstanding call can reach the owner deadline. C returns
+  // its terminal event after the socket releases the packet.
+  void expire(long number) {
+    int result;
+    try {
+      result = (int) EXPIRE.invokeExact(handle, number);
+    } catch (Throwable failure) {
+      throw new IllegalStateException(failure);
+    }
+    if (result != OK) {
+      throw new IllegalStateException("Unknown TLS call at expiry");
     }
   }
 

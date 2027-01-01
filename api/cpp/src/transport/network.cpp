@@ -101,6 +101,15 @@ class Connection : public std::enable_shared_from_this<Connection> {
 
   bool Expired() const { return Clock::now() >= timer_.expiry(); }
 
+  Result Expire() {
+    if (!client_) return QUORUMKIT_TRANSPORT_EXPIRED;
+
+    // Only Next may replace the last borrowed event. Shorten the timer
+    // here. A ready socket callback checks the same deadline before use.
+    if (!closed_ && !Expired()) Arm(Clock::duration::zero());
+    return QUORUMKIT_TRANSPORT_OK;
+  }
+
   void Close(std::optional<Kind> failure = QUORUMKIT_TRANSPORT_LOST) {
     if (closed_) {
       // An owner deadline can cancel a timed-out write before the
@@ -387,6 +396,11 @@ Result Network::Reply(uint64_t number, std::string_view data) {
 
   auto connection = found->second;
   return connection->Reply(data);
+}
+
+Result Network::Expire(uint64_t number) {
+  const auto found = waiting_.find(number);
+  return found == waiting_.end() ? QUORUMKIT_TRANSPORT_EXPIRED : found->second->Expire();
 }
 
 Result Network::Cancel(uint64_t number) {

@@ -66,6 +66,8 @@ static void RoundTrip(const char* left, const char* right) {
 
   pthread_t thread;
   assert(pthread_create(&thread, NULL, Wake, caller) == 0);
+  assert(quorumkit_transport_expire(caller, 0) == QUORUMKIT_TRANSPORT_INVALID);
+  assert(quorumkit_transport_expire(NULL, 1) == QUORUMKIT_TRANSPORT_INVALID);
   Event event = {.number = 123};
   assert(quorumkit_transport_next(caller, 60000, &event) == QUORUMKIT_TRANSPORT_IDLE);
   assert(pthread_join(thread, NULL) == 0 && event.number == 123);
@@ -96,6 +98,7 @@ static void RoundTrip(const char* left, const char* right) {
       assert(!memcmp(y.data, payload, y.size));
     }
 
+    assert(quorumkit_transport_expire(server, x.number) == QUORUMKIT_TRANSPORT_EXPIRED);
     assert(quorumkit_transport_reply(caller, x.number, NULL, 0) == QUORUMKIT_TRANSPORT_EXPIRED);
     assert(quorumkit_transport_reply(server, y.number, y.data, y.size) == QUORUMKIT_TRANSPORT_OK);
     assert(quorumkit_transport_reply(server, y.number, NULL, 0) == QUORUMKIT_TRANSPORT_EXPIRED);
@@ -184,12 +187,12 @@ static void Congestion(const char* left, const char* right) {
   quorumkit_transport_close(stalled);
 }
 
-enum Interruption { kHandshake, kWrite, kCancel };
+enum Interruption { kHandshake, kWrite, kCancel, kOwner };
 
 // The caller starts another large transfer as soon as the timeout
 // arrives. Two 68 MiB packets cannot fit in the 128 MiB send budget.
 static void Retry(const char* left, const char* right, enum Interruption stop) {
-  Transport* caller = Open(group, a, left, 500);
+  Transport* caller = Open(group, a, left, stop == kOwner ? 60000 : 500);
   Transport* stalled = Open(group, b, right, 2000);
   const size_t size = 68 * 1024 * 1024;
   uint8_t* data = calloc(size, 1);
@@ -205,6 +208,14 @@ static void Retry(const char* left, const char* right, enum Interruption stop) {
   }
 
   const uint64_t lost = Send(caller, data, size);
+  if (stop == kOwner) {
+    // The host's deadline includes time in its queue. Expire a busy
+    // write without waiting for the transport's full minute to pass.
+    Event event;
+    assert(quorumkit_transport_next(caller, 5, &event) == QUORUMKIT_TRANSPORT_IDLE);
+    assert(quorumkit_transport_expire(caller, lost) == QUORUMKIT_TRANSPORT_OK);
+    assert(quorumkit_transport_expire(caller, lost) == QUORUMKIT_TRANSPORT_OK);
+  }
   if (stop == kCancel) {
     // Let the socket start writing, then cancel with the receiver still
     // paused. Draining the canceled write may not deliver a late event.
@@ -221,7 +232,11 @@ static void Retry(const char* left, const char* right, enum Interruption stop) {
   uint64_t retry = 0;
   assert(quorumkit_transport_send(caller, b, data, size, &retry) == QUORUMKIT_TRANSPORT_OK);
   assert(retry && retry != lost);
+  assert(quorumkit_transport_expire(caller, lost) == QUORUMKIT_TRANSPORT_EXPIRED);
+  assert(quorumkit_transport_expire(caller, retry) == QUORUMKIT_TRANSPORT_OK);
   assert(quorumkit_transport_cancel(caller, retry) == QUORUMKIT_TRANSPORT_OK);
+  Event event;
+  assert(quorumkit_transport_next(caller, 10, &event) == QUORUMKIT_TRANSPORT_IDLE);
 
   free(data);
   quorumkit_transport_close(caller);
@@ -292,6 +307,7 @@ int main(int argc, char** argv) {
     Retry(argv[1], argv[2], kHandshake);
     Retry(argv[1], argv[2], kWrite);
     Retry(argv[1], argv[2], kCancel);
+    Retry(argv[1], argv[2], kOwner);
     Limit(argv[1]);
     WrongRoute(argv[1], argv[2]);
   }

@@ -95,6 +95,14 @@ Result quorumkit_transport_reply(quorumkit_transport* transport, uint64_t number
   return Run(transport, [&](Network& net) { return net.Reply(number, View(data, size)); });
 }
 
+Result quorumkit_transport_expire(quorumkit_transport* transport, uint64_t number) {
+  if (!number) {
+    return QUORUMKIT_TRANSPORT_INVALID;
+  }
+
+  return Run(transport, [&](Network& net) { return net.Expire(number); });
+}
+
 Result quorumkit_transport_cancel(quorumkit_transport* transport, uint64_t number) {
   if (!number) {
     return QUORUMKIT_TRANSPORT_INVALID;
