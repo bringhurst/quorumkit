@@ -42,6 +42,7 @@ import QuorumKit.Raft.History.Replication.DeferredAppend
 import QuorumKit.Raft.History.Replication.DurableMatches
 import QuorumKit.Raft.History.Replication.PrefixPreservation
 import QuorumKit.Raft.History.Snapshot.Capture
+import QuorumKit.Raft.History.Snapshot.CaptureNative
 import QuorumKit.Raft.History.Snapshot.ChangingSnapshots
 import QuorumKit.Raft.History.Snapshot.SnapshotPrefix
 import QuorumKit.Raft.History.Snapshot.SnapshotRecovery
