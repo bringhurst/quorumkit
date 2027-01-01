@@ -1,5 +1,5 @@
 import QuorumKit.Raft.Snapshot
-import QuorumKit.Raft.Capture
+import QuorumKit.Raft.Capture.Demand
 import QuorumKit.Raft.AppendProbe
 
 /-!
@@ -153,6 +153,26 @@ def snapshotAction : Capture.Decision → UInt8
 def snapshotDeadline : Capture.Decision → UInt64
   | .wait (some tick) _ => tick.toUInt64
   | _ => 0
+
+/-- The host owns the worker lease and observes the durable base. Pass
+one current sample to the rule before queuing a caller's minimum. -/
+@[export quorumkit_lean_snapshot_order]
+def snapshotOrder (base applied running wanted minimum : UInt64) : Capture.Order :=
+  let d : Capture.Demand := ⟨base.toNat, applied.toNat, running.toNat, wanted.toNat⟩
+  d.request minimum.toNat
+
+@[export quorumkit_lean_snapshot_place]
+def snapshotPlace (order : Capture.Order) : UInt8 :=
+  match order.place with
+  | .invalid => 0
+  | .behind => 1
+  | .covered => 2
+  | .join => 3
+  | .defer => 4
+  | .ready => 5
+
+@[export quorumkit_lean_snapshot_wanted]
+def snapshotWanted (order : Capture.Order) : UInt64 := order.wanted.toUInt64
 
 @[export quorumkit_lean_append_local]
 def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState × Bool :=

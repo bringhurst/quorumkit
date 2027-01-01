@@ -1,5 +1,6 @@
 import QuorumKit.Raft.Native
 import QuorumKit.Raft.History.Snapshot.Capture
+import QuorumKit.Raft.History.Snapshot.Demand
 
 /-!
 # Can the owner distinguish a missing clock from the last possible tick?
@@ -92,5 +93,44 @@ theorem native_inputs (entries bytes age gap base applied size oldest now : UInt
 theorem native_measurement (size : UInt64) :
     Native.optionalCount true size = some size.toNat ∧ Native.optionalCount false size = none := by
   exact ⟨rfl, rfl⟩
+
+private def readOrder (code : UInt8) (wanted : UInt64) : Order :=
+  let place := match code with
+    | 1 => Place.behind
+    | 2 => Place.covered
+    | 3 => Place.join
+    | 4 => Place.defer
+    | 5 => Place.ready
+    | _ => Place.invalid
+  ⟨place, wanted.toNat⟩
+
+/-- The owner can reconstruct the decision and the next queue from
+both C fields. This includes a refusal at the last unsigned index. -/
+theorem native_order (base applied running wanted minimum : UInt64) :
+    let d : Demand := ⟨base.toNat, applied.toNat, running.toNat, wanted.toNat⟩
+    let order := Native.snapshotOrder base applied running wanted minimum
+    readOrder (Native.snapshotPlace order) (Native.snapshotWanted order) = d.request minimum.toNat := by
+  let d : Demand := ⟨base.toNat, applied.toNat, running.toNat, wanted.toNat⟩
+  -- On invalid input the queue keeps its old word. Otherwise a missing
+  -- request cannot increase it and an accepted one fits below applied.
+  have fits : (d.request minimum.toNat).wanted < UInt64.size := by
+    have old : d.wanted < UInt64.size := UInt64.toNat_lt wanted
+    by_cases valid : d.valid
+    · by_cases reached : minimum.toNat ≤ d.applied
+      · exact Nat.lt_of_le_of_lt (Demand.coalesced valid reached).1 (UInt64.toNat_lt applied)
+      · by_cases legal : minimum.toNat ≤ lastCut
+        · rw [Demand.behind valid (Nat.lt_of_not_ge reached) legal]
+          dsimp only [Demand.pending]
+          split
+          · decide
+          · exact old
+        · simp [Demand.request, Nat.lt_of_not_ge legal, old]
+    · simp [Demand.request, valid, old]
+  change readOrder (Native.snapshotPlace (d.request minimum.toNat))
+    (Native.snapshotWanted (d.request minimum.toNat)) = d.request minimum.toNat
+  generalize h : d.request minimum.toNat = result at fits ⊢
+  obtain ⟨place, index⟩ := result
+  have same : index.toUInt64.toNat = index := UInt64.toNat_ofNat_of_lt' fits
+  cases place <;> simp [Native.snapshotPlace, Native.snapshotWanted, readOrder, same]
 
 end QuorumKit.Raft.Capture

@@ -109,8 +109,61 @@ static void Boundaries(void) {
   assert(out.action == 255 && out.deadline_ms == 123);
 }
 
+// Compare the one-index queue with the individual requests. Every
+// subset of the first six applied entries can still be waiting.
+static void Orders(void) {
+  typedef quorumkit_raft_snapshot_demand Demand;
+  typedef quorumkit_raft_snapshot_order Order;
+  for (uint64_t base = 0; base <= 6; ++base) {
+    for (uint64_t worker = 0; worker <= 6; ++worker) {
+      for (unsigned mask = 0; mask < 64; ++mask) {
+        Demand work = {base, 6, worker, 0};
+        for (unsigned i = 1; i <= 6; ++i) {
+          if (mask & (1u << (i - 1))) work.wanted = i;
+        }
+        for (unsigned minimum = 0; minimum <= 7; ++minimum) {
+          Order order;
+          assert(quorumkit_raft_merge_snapshot_request(&work, minimum, &order));
+          const unsigned target = minimum ? minimum : 6;
+          unsigned need = 0;
+          for (unsigned i = 1; i <= 6; ++i) {
+            if (i > base && (i == target || (mask & (1u << (i - 1))))) need = i;
+          }
+          assert(order.wanted == need);
+
+          if (target == 7) {
+            assert(order.place == QUORUMKIT_RAFT_DEMAND_BEHIND);
+          } else if (target <= base) {
+            assert(order.place == QUORUMKIT_RAFT_DEMAND_COVERED);
+          } else if (!worker) {
+            assert(order.place == QUORUMKIT_RAFT_DEMAND_READY);
+          } else if (worker == 6) {
+            assert(order.place == QUORUMKIT_RAFT_DEMAND_JOIN);
+          } else {
+            assert(order.place == QUORUMKIT_RAFT_DEMAND_DEFER);
+          }
+        }
+      }
+    }
+  }
+
+  Demand last = {0, INT64_MAX - 1, 0, 0};
+  Order out;
+  assert(quorumkit_raft_merge_snapshot_request(&last, 0, &out));
+  assert(out.place == QUORUMKIT_RAFT_DEMAND_READY && out.wanted == INT64_MAX - 1);
+  assert(!quorumkit_raft_merge_snapshot_request(NULL, 1, &out));
+  assert(!quorumkit_raft_merge_snapshot_request(&last, 1, NULL));
+  assert(!quorumkit_raft_merge_snapshot_request(&last, INT64_MAX, &out));
+  const Demand invalid[] = {{4, 3, 0, 0}, {1, 2, 3, 0}, {1, 2, 0, 3}, {0, INT64_MAX, 0, 0}};
+  for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+    assert(!quorumkit_raft_merge_snapshot_request(&invalid[i], 1, &out));
+  }
+  assert(out.place == QUORUMKIT_RAFT_DEMAND_READY && out.wanted == INT64_MAX - 1);
+}
+
 int main(void) {
   Limits();
   Boundaries();
+  Orders();
   return 0;
 }

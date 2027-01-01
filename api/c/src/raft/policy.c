@@ -11,6 +11,10 @@ lean_obj_res quorumkit_lean_snapshot_plan(uint64_t entries, uint64_t bytes, uint
                                           uint8_t change, uint8_t request);
 uint8_t quorumkit_lean_snapshot_action(lean_obj_arg result);
 uint64_t quorumkit_lean_snapshot_deadline(lean_obj_arg result);
+lean_obj_res quorumkit_lean_snapshot_order(uint64_t base, uint64_t applied, uint64_t running, uint64_t wanted,
+                                           uint64_t minimum);
+uint8_t quorumkit_lean_snapshot_place(lean_obj_arg order);
+uint64_t quorumkit_lean_snapshot_wanted(lean_obj_arg order);
 
 bool quorumkit_raft_plan_snapshot(const quorumkit_raft_snapshot_policy* policy,
                                   const quorumkit_raft_snapshot_sample* sample, uint8_t request,
@@ -33,5 +37,21 @@ bool quorumkit_raft_plan_snapshot(const quorumkit_raft_snapshot_policy* policy,
   if (!action) return false;
 
   *out = (quorumkit_raft_snapshot_plan){action, deadline};
+  return true;
+}
+
+bool quorumkit_raft_merge_snapshot_request(const quorumkit_raft_snapshot_demand* demand, uint64_t minimum,
+                                           quorumkit_raft_snapshot_order* out) {
+  if (!demand || !out || !quorumkit_initialize()) return false;
+
+  lean_object* order =
+      quorumkit_lean_snapshot_order(demand->base, demand->applied, demand->running, demand->wanted, minimum);
+  // Both fields belong to the same check. Each accessor takes one reference.
+  lean_inc(order);
+  const uint8_t place = quorumkit_lean_snapshot_place(order);
+  const uint64_t wanted = quorumkit_lean_snapshot_wanted(order);
+  if (!place) return false;
+
+  *out = (quorumkit_raft_snapshot_order){place, wanted};
   return true;
 }
