@@ -73,12 +73,15 @@ from quorumkit._snapshot_policy import (
     SnapshotPolicy,
 )
 from quorumkit._snapshot_pool import (
+    SnapshotInterest,
+    SnapshotPlace,
     SnapshotPool,
     SnapshotRate,
     SnapshotRequest,
     SnapshotSkip,
     SnapshotSkipped,
     SnapshotTicket,
+    SnapshotWait,
 )
 from quorumkit._voters import Voters
 
@@ -123,6 +126,8 @@ __all__ = [
     "Simulation",
     "SnapshotAction",
     "SnapshotCheck",
+    "SnapshotInterest",
+    "SnapshotPlace",
     "SnapshotPlan",
     "SnapshotPolicy",
     "SnapshotPool",
@@ -133,6 +138,7 @@ __all__ = [
     "SnapshotSkip",
     "SnapshotSkipped",
     "SnapshotTicket",
+    "SnapshotWait",
     "StaleMembershipError",
     "Status",
     "SuffixDecision",

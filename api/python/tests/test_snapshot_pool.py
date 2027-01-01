@@ -118,6 +118,47 @@ def test_frozen_prefix(book: Book, pool: raft.SnapshotPool) -> None:
         assert book.total == 9 and reopened.diagnostics.last_restore == later
 
 
+def test_two_waiters(book: Book, pool: raft.SnapshotPool) -> None:
+    place = raft.SnapshotPlace
+    with book.open(create=True) as a:
+        first = book.charge(a)
+        assert pool.ask(a, 3) == raft.SnapshotInterest(
+            place.BEHIND, None, None, None
+        )
+        request = book.request()
+        with pool.reserve(a, request) as job:
+            assert isinstance(job, raft.SnapshotTicket)
+            joined = pool.ask(a)
+            assert joined.place is place.JOIN and joined.wait is not None
+            bob = joined.wait
+            assert bob.target == first.index
+            later = a.propose(a.status.term, b"2")
+            queued = pool.ask(a)
+            assert queued.place is place.DEFER and queued.wait is not None
+            carol = queued.wait
+            assert carol.target == later.index
+            assert job.publish(b"\0\x07") is None
+
+        retry = pool.check(a, bob)
+        assert retry == raft.SnapshotInterest(
+            place.READY, None, later.index, bob
+        )
+        with pool.reserve(a, replace(request, minimum=later.index)) as current:
+            assert isinstance(current, raft.SnapshotTicket)
+            assert current.publish(book.total.to_bytes(2, "big")) == later
+        for wait in (bob, carol):
+            assert pool.check(a, wait) == raft.SnapshotInterest(
+                place.COVERED, later, None, None
+            )
+        with pytest.raises(OverflowError):
+            pool.check(a, replace(carol, target=1 << 64))
+
+    with book.open(create=False) as back:
+        with pytest.raises(ValueError, match="different voter"):
+            pool.check(back, bob)
+        assert pool.ask(back, first.index).base == later
+
+
 def test_abandon(book: Book, pool: raft.SnapshotPool) -> None:
     with book.open(create=True) as a:
         edit = book.charge(a)
