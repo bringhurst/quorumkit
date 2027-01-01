@@ -1,6 +1,7 @@
 import QuorumKit.Raft.Native
 import QuorumKit.Raft.History.Snapshot.Capture
 import QuorumKit.Raft.History.Snapshot.Demand
+import QuorumKit.Raft.History.Snapshot.Grace
 
 /-!
 # Can the owner distinguish a missing clock from the last possible tick?
@@ -132,5 +133,33 @@ theorem native_order (base applied running wanted minimum : UInt64) :
   obtain ⟨place, index⟩ := result
   have same : index.toUInt64.toNat = index := UInt64.toNat_ofNat_of_lt' fits
   cases place <;> simp [Native.snapshotPlace, Native.snapshotWanted, readOrder, same]
+
+/-- A hold can expire at the last tick. A zero result always means
+release, including on a pressure cut or an unrepresentable deadline. -/
+theorem native_grace (delay limit first now applied waiting oldest age : UInt64)
+    (active known : Bool) (why : Trigger) :
+    let limits : Grace := ⟨delay.toNat, limit.toNat⟩
+    let r : Replay := ⟨active, first.toNat, now.toNat,
+      if known then some (applied.toNat + waiting.toNat) else none,
+      if age = 0 then none else some (oldest.toNat + age.toNat)⟩
+    let tick := Native.snapshotGrace delay limit first now applied waiting oldest age active known
+      (Native.snapshotAction (.capture why))
+    (if tick = 0 then none else some tick.toNat) = limits.hold r why := by
+  intro limits r tick
+  have same : tick = ((limits.hold r why).getD 0).toUInt64 := by
+    cases why <;> rfl
+  rw [same]
+  cases wait : limits.hold r why with
+  | none => rfl
+  | some wake =>
+    -- The checked alarm is later than now and fits in an unsigned word.
+    obtain ⟨_, _, _, _, future, fits, _⟩ := Grace.held wait
+    have exactTick : wake.toUInt64.toNat = wake :=
+      UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt fits (by decide : lastTick < UInt64.size))
+    have nonzero : wake.toUInt64 ≠ 0 := by
+      intro zero
+      rw [zero] at exactTick
+      exact (Nat.ne_of_lt (Nat.zero_lt_of_lt future)) exactTick
+    simp [nonzero, exactTick]
 
 end QuorumKit.Raft.Capture

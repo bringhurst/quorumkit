@@ -1,5 +1,6 @@
 import QuorumKit.Raft.Snapshot
 import QuorumKit.Raft.Capture.Demand
+import QuorumKit.Raft.Capture.Grace
 import QuorumKit.Raft.AppendProbe
 
 /-!
@@ -173,6 +174,21 @@ def snapshotPlace (order : Capture.Order) : UInt8 :=
 
 @[export quorumkit_lean_snapshot_wanted]
 def snapshotWanted (order : Capture.Order) : UInt64 := order.wanted.toUInt64
+
+/-- Delay only a due local capture. Add both byte counts and both
+clock intervals in naturals before converting a future alarm to C. -/
+@[export quorumkit_lean_snapshot_grace]
+def snapshotGrace (delay limit first now applied waiting oldest age : UInt64)
+    (active known : Bool) (action : UInt8) : UInt64 := Id.run do
+  let why : Capture.Trigger ← match action with
+    | 9 => pure .entries
+    | 10 => pure .bytes
+    | _ => return 0
+  let limits : Capture.Grace := ⟨delay.toNat, limit.toNat⟩
+  let r : Capture.Replay := ⟨active, first.toNat, now.toNat,
+    if known then some (applied.toNat + waiting.toNat) else none,
+    if age = 0 then none else some (oldest.toNat + age.toNat)⟩
+  return ((limits.hold r why).getD 0).toUInt64
 
 @[export quorumkit_lean_append_local]
 def appendLocalEntry (state : ReplicaState) (maxIndex : UInt64) : ReplicaState × Bool :=

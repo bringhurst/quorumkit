@@ -109,6 +109,68 @@ static void Boundaries(void) {
   assert(out.action == 255 && out.deadline_ms == 123);
 }
 
+static void Grace(void) {
+  quorumkit_raft_snapshot_grace limits = {10, 100};
+  quorumkit_raft_snapshot_lag lag = {.active = true, .first_ms = 30, .has_bytes = true, .applied_bytes = 52};
+  uint64_t until = 0;
+
+  // A second peer starts at 39. It still has to finish by 40. An older
+  // fee reaches its age limit at 36 and can shorten that allowance.
+  for (uint8_t trigger = QUORUMKIT_RAFT_PLAN_MANUAL; trigger <= QUORUMKIT_RAFT_PLAN_BYTES; ++trigger) {
+    lag.trigger = trigger;
+    const bool routine = trigger == QUORUMKIT_RAFT_PLAN_ENTRIES || trigger == QUORUMKIT_RAFT_PLAN_BYTES;
+    for (lag.now_ms = 30; lag.now_ms <= 41; ++lag.now_ms) {
+      for (lag.waiting_bytes = 47; lag.waiting_bytes <= 49; ++lag.waiting_bytes) {
+        for (unsigned age = 0; age < 2; ++age) {
+          lag.oldest_ms = 20;
+          lag.max_age_ms = age ? 16 : 0;
+          const uint64_t stop = age ? 36 : 40;
+          const bool wait = routine && lag.waiting_bytes < 48 && lag.now_ms < stop;
+          assert(quorumkit_raft_snapshot_grace_until(&limits, &lag, &until));
+          assert(until == (wait ? stop : 0));
+        }
+      }
+    }
+  }
+
+  lag = (quorumkit_raft_snapshot_lag){.trigger = QUORUMKIT_RAFT_PLAN_BYTES, .active = true};
+  assert(quorumkit_raft_snapshot_grace_until(&limits, &lag, &until) && until == 0);
+  lag.has_bytes = true;
+  lag.active = false;
+  assert(quorumkit_raft_snapshot_grace_until(&limits, &lag, &until) && until == 0);
+  lag.active = true;
+  assert(quorumkit_raft_snapshot_grace_until(&limits, &lag, &until) && until == 10);
+
+  // Neither a byte sum nor an alarm can wrap to a plausible small value.
+  lag.applied_bytes = UINT64_MAX;
+  lag.waiting_bytes = 1;
+  assert(quorumkit_raft_snapshot_grace_until(&limits, &lag, &until) && until == 0);
+  lag.applied_bytes = 1;
+  lag.first_ms = lag.now_ms = UINT64_MAX - 9;
+  assert(quorumkit_raft_snapshot_grace_until(&limits, &lag, &until) && until == 0);
+  lag.oldest_ms = lag.first_ms;
+  lag.max_age_ms = 9;
+  assert(quorumkit_raft_snapshot_grace_until(&limits, &lag, &until) && until == UINT64_MAX);
+
+  assert(!quorumkit_raft_snapshot_grace_until(NULL, &lag, &until));
+  assert(!quorumkit_raft_snapshot_grace_until(&limits, NULL, &until));
+  assert(!quorumkit_raft_snapshot_grace_until(&limits, &lag, NULL));
+  ++lag.oldest_ms;
+  assert(!quorumkit_raft_snapshot_grace_until(&limits, &lag, &until));
+  lag.max_age_ms = 0;
+  ++lag.first_ms;
+  assert(!quorumkit_raft_snapshot_grace_until(&limits, &lag, &until));
+  --lag.first_ms;
+  lag.trigger = QUORUMKIT_RAFT_PLAN_WAIT;
+  assert(!quorumkit_raft_snapshot_grace_until(&limits, &lag, &until));
+  lag.trigger = QUORUMKIT_RAFT_PLAN_ENTRIES;
+  limits.max_delay_ms = 0;
+  assert(!quorumkit_raft_snapshot_grace_until(&limits, &lag, &until));
+  limits = (quorumkit_raft_snapshot_grace){10, 0};
+  assert(!quorumkit_raft_snapshot_grace_until(&limits, &lag, &until));
+  assert(until == UINT64_MAX);
+}
+
 // Compare the one-index queue with the individual requests. Every
 // subset of the first six applied entries can still be waiting.
 static void Orders(void) {
@@ -164,6 +226,7 @@ static void Orders(void) {
 int main(void) {
   Limits();
   Boundaries();
+  Grace();
   Orders();
   return 0;
 }
