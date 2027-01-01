@@ -128,17 +128,30 @@ version. Opening the session also takes a place in the log.
 
 Before the client closes the session, the test copies the four committed
 proposals to files. [Lean][replay] replays the broadcast steps for one
-voter, simulates each save and writes the ACK, COMMIT and delivered
-transaction. Jute reads both replies. The test compares each transaction
-with ZooKeeper's log on disk and applies it to a fresh ZooKeeper data
-tree. Each read must give the same name, version and `zxid`.
+voter. It records each simulated save before writing the ACK. After the
+four commits it reads those saved records again. Try the second COMMIT
+first. The printer still needs the first one. Jute checks the replies.
+The test compares each save and delivery with ZooKeeper's transaction
+log and applies the delivery to a fresh ZooKeeper data tree. Each read
+must give the same name, version and `zxid`.
+
+On one local run the log file measured 67,108,880 bytes. The four
+transactions occupied 279 bytes. ZooKeeper can reserve file space in
+advance and the client closes its session after those four changes.
+`log_bytes` sums the lengths of the log files after shutdown.
+`transaction_bytes` counts only the records checked and replayed.
+`replay_ns` measures elapsed nanoseconds from opening the log through
+the file checks, replay and closing the tree's watcher. Timing has no
+part in the verdict. Expect the run to end with:
 
 ```text
 Matched four ZooKeeper transactions and three page versions
 ```
 
 Only the Apache client and server talk over the network. Lean reads
-the files after the server stops.
+the files after the server stops. The saved files model completed
+writes in one synchronized epoch. They carry no authority to rejoin
+an ensemble after a crash.
 
 ## What does Lean check?
 
