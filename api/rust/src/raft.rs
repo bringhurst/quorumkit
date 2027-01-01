@@ -30,10 +30,10 @@ use native::Group;
 #[cfg(feature = "raft-peer")]
 pub use peer::{
     ApplicationProgress, Applied, Backup, BackupError, BackupOptions, CommitPosition, Diagnostics,
-    Entry, ImageStep, LogPosition, LogProgress, Membership, MembershipRead, Peer, PeerError,
-    QuorumRead, Request, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
-    SnapshotSave, SnapshotSaves, StateMachine, Status, Ticket, VoterChange, Write, WriteOutcome,
-    restore_seed,
+    Entry, ImageStep, InstallPublication, InstallStep, Installations, LogPosition, LogProgress,
+    Membership, MembershipRead, OfferOutcome, Peer, PeerError, QuorumRead, Request, SaveResult,
+    SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt, SnapshotSave, SnapshotSaves,
+    StateMachine, Status, SuffixDecision, Ticket, VoterChange, Write, WriteOutcome, restore_seed,
 };
 use std::fmt;
 use std::ops::RangeInclusive;

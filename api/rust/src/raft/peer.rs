@@ -5,8 +5,9 @@
 mod native;
 
 pub use native::{
-    Backup, BackupError, BackupOptions, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions,
-    SeedReceipt, SnapshotSave, SnapshotSaves, restore_seed,
+    Backup, BackupError, BackupOptions, InstallPublication, InstallStep, Installations,
+    OfferOutcome, SaveResult, SeedCheck, SeedError, SeedMode, SeedOptions, SeedReceipt,
+    SnapshotSave, SnapshotSaves, SuffixDecision, restore_seed,
 };
 use native::{Edit, Effect, Handle, Start};
 use std::path::Path;
@@ -350,6 +351,7 @@ pub struct Peer<M> {
     state: M,
     progress: ApplicationProgress,
     final_view: Option<Diagnostics>,
+    final_installs: Option<Installations>,
     final_save: Option<SnapshotSave>,
     final_batch: Option<native::Batch>,
     requests: Vec<Request>,
@@ -374,6 +376,7 @@ impl<M> Peer<M> {
     fn record_stop(&mut self, handle: &mut Handle) {
         // Drop can run during an application panic. Copy only fixed
         // fields here and allocate the vector when the caller asks.
+        self.final_installs = handle.installations().ok();
         self.final_save = handle.latest_save().ok().flatten();
         self.final_batch = handle.take_saves().ok();
         self.final_view = handle.diagnostics().ok().map(|view| Diagnostics {
@@ -459,6 +462,7 @@ impl<M: StateMachine> Peer<M> {
                 last_update: None,
             },
             final_view: None,
+            final_installs: None,
             final_save: None,
             final_batch: None,
             requests: Vec::new(),
@@ -549,6 +553,14 @@ impl<M: StateMachine> Peer<M> {
         match &self.handle {
             Some(handle) => handle.diagnostics(),
             None => self.final_view.ok_or(PeerError::Stopped),
+        }
+    }
+
+    /// Copy receiver progress, including after the host stopped during a restore.
+    pub fn installations(&self) -> Result<Installations, PeerError> {
+        match &self.handle {
+            Some(handle) => handle.installations(),
+            None => self.final_installs.ok_or(PeerError::Stopped),
         }
     }
 
