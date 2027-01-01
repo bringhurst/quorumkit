@@ -22,6 +22,12 @@ interface EventLoop {
   /// Schedule an action at an absolute time on this clock. Run the returned action to cancel it.
   Runnable schedule(long at, Runnable action);
 
+  // A failing application can start shutdown between the caller's
+  // decision to close and this post. The caller still joins the owner.
+  default void postStop(Runnable action) {
+    post(action);
+  }
+
   void shutdown();
 
   /// Check before queuing work. A close that joins its own thread would wait forever.
@@ -78,15 +84,32 @@ interface EventLoop {
       return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - origin);
     }
 
+    private void execute(Runnable action) {
+      executor.execute(() -> {
+        owner = Thread.currentThread();
+        action.run();
+      });
+    }
+
     @Override
     public void post(Runnable action) {
       try {
-        executor.execute(() -> {
-          owner = Thread.currentThread();
-          action.run();
-        });
+        execute(action);
       } catch (RejectedExecutionException closed) {
         throw new IllegalStateException("Replica closed", closed);
+      }
+    }
+
+    @Override
+    public void postStop(Runnable action) {
+      try {
+        execute(action);
+      } catch (RejectedExecutionException closed) {
+        // The owner can shut down the executor before close posts its
+        // request. Engine.close still waits for that owner to finish.
+        if (!executor.isShutdown()) {
+          throw closed;
+        }
       }
     }
 

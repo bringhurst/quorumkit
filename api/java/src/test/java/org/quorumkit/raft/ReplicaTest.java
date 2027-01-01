@@ -14,6 +14,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -403,6 +404,39 @@ class ReplicaTest {
     }
     assertEquals(3, a.latestSnapshotSave().orElseThrow().cut().orElseThrow().index());
     assertTrue(a.takeSnapshotSaves().records().isEmpty());
+  }
+
+  @Test
+  void closeJoinsAnOwnerAlreadyStopping() throws InterruptedException {
+    var loop = new EventLoop.Live("a");
+    var stopped = new CompletableFuture<Boolean>();
+    var closing = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var calls = new AtomicInteger();
+    loop.post(() -> {
+      loop.shutdown();
+      closing.countDown();
+      try {
+        release.await();
+        stopped.complete(true);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        stopped.completeExceptionally(interrupted);
+      }
+    });
+
+    try {
+      // Close decided to post, then the failed application shut down
+      // the executor before the request reached its queue.
+      assertTrue(closing.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+      loop.postStop(calls::incrementAndGet);
+      assertThrows(IllegalStateException.class, () -> loop.post(calls::incrementAndGet));
+      assertFalse(stopped.isDone());
+    } finally {
+      release.countDown();
+    }
+    loop.awaitStop(stopped);
+    assertEquals(0, calls.get());
   }
 
   @Test
