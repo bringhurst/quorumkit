@@ -131,6 +131,41 @@ representable successor and that each alarm lies in the future.
 [trigger]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/Capture.lean
 [trigger-proof]: https://github.com/bringhurst/quorumkit/blob/master/lean/QuorumKit/Raft/History/Snapshot/Capture.lean
 
+### Reserve before encoding
+
+A fee book and a printer share a volume. A freezes the book at 7. Can
+the printer take the same memory if the book's encoder times out? Keep
+the slot charged until the worker gives up its buffers. The printer can
+still save a required vote while it waits.
+
+In C, include `<quorumkit/raft/capture.h>`. Open one pool per process
+and volume with `quorumkit_raft_capture_pool_open`. Set the maximum
+number of encoders, total memory, staging bytes and the reserve for
+required writes. Measure free space outside the voter. Account for
+other processes and the log growth you expect during this job.
+
+Call `quorumkit_raft_peer_reserve_capture` on the voter after draining
+its application work. `RESERVED` returns the inclusive applied index
+and a ticket. Freeze the matching state before the next voter event.
+Check the encoded candidate and call `quorumkit_raft_peer_publish_capture`
+on the original owner. Drain the effects. Release the buffers before
+`quorumkit_raft_capture_ticket_close`, even after an error. Close the
+pool when all reservation calls have returned.
+
+In C++, include `<quorumkit/raft/capture.hpp>` and share a
+`raft::SnapshotPool`. `Reserve` returns a `Skipped` reason or a move-only
+`Ticket`. Keep the ticket with the immutable copy. `Publish` returns the
+actual cut. An empty result means the voter changed, the applied prefix
+moved or the ticket expired. Drop the ticket and check again. A caller
+asking for a minimum can also get `kUnchanged` with the published base
+that already covers it.
+
+Use one monotone millisecond clock per pool. A byte rate needs a burst
+large enough for a whole stage. Only elapsed time refills the bucket.
+For C voters that count from separate opens, pass the shared `pool_ms`
+with `has_pool_ms` set. The pacing alarm uses the pool clock. Job and
+age deadlines use the voter clock. A tie expires the job.
+
 ### Install on a follower
 
 Suppose the ferry (C) has been offline since entry 6. The leader may
